@@ -1,0 +1,786 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  buildRenderEngineUrl,
+  rewriteMetaRefreshTags,
+  stripCrossoriginAttribute,
+  extractWaybackSnapshotUrl,
+  isLikelyBinaryOrGameAssetPath,
+  normalizeProxiedContentType,
+  sanitizeNestedIframeTag,
+  buildWorkerProxyBootstrap,
+  parseDuckDuckGoLiteResults,
+  buildFallbackFaviconSvg,
+  sanitizeProxyQueryOriginLeak,
+  rewriteJsModuleImports,
+  buildIsolatedStoragePrefix,
+  filterForwardableProxyHeaders,
+  resolveUpstreamOriginHeader,
+  isCacheableStaticAsset,
+  buildOriginCookieHeader,
+  isAudioMediaPath,
+  computeEffectiveMediaVolume,
+  isDirectFrameBlockedHost,
+  resolveSafeRenderEngine,
+  isResponseFrameBlocked,
+  shouldInterceptProxyNavigation,
+  prioritizeOfficialSearchResults,
+  extractHtmlBaseUrl,
+  isGoogleImaSdkUrl,
+  buildGoogleImaCompatShim,
+  isPokiGameHost,
+  patchGameSdkJavaScript,
+  parseWsProxyOriginParam,
+  resolveProxiedClickAction,
+  mergeFormQueryParams,
+  sanitizeContextMenuPayload,
+  TRANSPARENT_1X1_GIF_BASE64,
+  isLikelyImageRequest,
+  recoverUpstreamReferer,
+  getProxyRequestTimeoutMs,
+  isRawPrecompressedResponse,
+  looksLikeBinaryPayload,
+  resolveGoogleSorrySearchFallback,
+  normalizeEmbeddedProxyPath,
+  shouldPreserveProxyResponseUrl,
+} from './siteCompatibility';
+import { isBlockedAdOrTrackerUrl } from './linwizeFeatures';
+
+test('buildRenderEngineUrl routes proxy, direct, mobile, and archive modes accurately', () => {
+  assert.equal(
+    buildRenderEngineUrl('https://example.com/page', 'proxy'),
+    '/proxy/https/example.com/page'
+  );
+  assert.equal(
+    buildRenderEngineUrl('https://example.com/page', 'direct'),
+    'https://example.com/page'
+  );
+  assert.equal(
+    buildRenderEngineUrl('https://example.com/page', 'mobile'),
+    '/proxy/https/example.com/page?__lw_mobile=1'
+  );
+  assert.equal(
+    buildRenderEngineUrl('https://example.com/page?a=1', 'mobile'),
+    '/proxy/https/example.com/page?a=1&__lw_mobile=1'
+  );
+  assert.equal(
+    buildRenderEngineUrl('https://example.com/page', 'archive'),
+    '/api/site-archive?url=https%3A%2F%2Fexample.com%2Fpage'
+  );
+});
+
+test('rewriteMetaRefreshTags keeps meta refresh redirects inside the proxy', () => {
+  const html = '<meta http-equiv="refresh" content="0;url=https://news.example.com/home">';
+  const rewritten = rewriteMetaRefreshTags(html, 'https://example.com/', (raw) =>
+    `/proxy/https/${raw.replace(/^https?:\/\//, '')}`
+  );
+  assert.equal(
+    rewritten,
+    '<meta http-equiv="refresh" content="0;url=/proxy/https/news.example.com/home">'
+  );
+});
+
+test('stripCrossoriginAttribute removes boolean and valued crossorigin attributes safely', () => {
+  assert.equal(
+    stripCrossoriginAttribute('<script src="/a.js" crossorigin="anonymous" defer>'),
+    '<script src="/a.js" defer>'
+  );
+  assert.equal(
+    stripCrossoriginAttribute('<link rel="stylesheet" href="/a.css" crossorigin>'),
+    '<link rel="stylesheet" href="/a.css">'
+  );
+});
+
+test('extractWaybackSnapshotUrl upgrades http archive URLs and ignores unavailable responses', () => {
+  assert.equal(
+    extractWaybackSnapshotUrl({
+      archived_snapshots: {
+        closest: {
+          available: true,
+          url: 'http://web.archive.org/web/20250101000000/https://example.com/',
+        },
+      },
+    }),
+    'https://web.archive.org/web/20250101000000/https://example.com/'
+  );
+  assert.equal(extractWaybackSnapshotUrl({ archived_snapshots: {} }), null);
+});
+
+test('isLikelyBinaryOrGameAssetPath recognizes WebAssembly, Unity, Godot, 3D, and audio assets', () => {
+  assert.equal(isLikelyBinaryOrGameAssetPath('/build/game.wasm'), true);
+  assert.equal(isLikelyBinaryOrGameAssetPath('/build/game.wasm.br'), true);
+  assert.equal(isLikelyBinaryOrGameAssetPath('/build/game.data.gz'), true);
+  assert.equal(isLikelyBinaryOrGameAssetPath('/build/app.unityweb'), true);
+  assert.equal(isLikelyBinaryOrGameAssetPath('/assets/hero.glb'), true);
+  assert.equal(isLikelyBinaryOrGameAssetPath('/audio/sfx.ogg'), true);
+  assert.equal(isLikelyBinaryOrGameAssetPath('/play/slope'), false);
+  assert.equal(isLikelyBinaryOrGameAssetPath('/'), false);
+});
+
+test('normalizeProxiedContentType guarantees application/wasm and fixes generic CDN MIME types', () => {
+  assert.equal(
+    normalizeProxiedContentType('/build/engine.wasm', 'application/octet-stream'),
+    'application/wasm'
+  );
+  assert.equal(
+    normalizeProxiedContentType('/build/engine.wasm.br', 'binary/octet-stream'),
+    'application/wasm'
+  );
+  assert.equal(
+    normalizeProxiedContentType('/build/game.framework.js.gz', 'application/octet-stream'),
+    'application/javascript; charset=utf-8'
+  );
+  assert.equal(
+    normalizeProxiedContentType('/assets/model.glb', 'application/octet-stream'),
+    'model/gltf-binary'
+  );
+  assert.equal(
+    normalizeProxiedContentType('/index.html', 'text/html; charset=utf-8'),
+    'text/html; charset=utf-8'
+  );
+});
+
+test('sanitizeNestedIframeTag unlocks sandbox/csp and grants interactive game permissions', () => {
+  const input =
+    '<iframe src="/proxy/https/games.cdn.example/run/index.html" sandbox="allow-scripts" csp="default-src none" credentialless referrerpolicy="no-referrer">';
+  const out = sanitizeNestedIframeTag(input, 'https://portal.example/');
+  assert.equal(/\bsandbox\b/i.test(out), false);
+  assert.equal(/\bcsp\b/i.test(out), false);
+  assert.equal(/\bcredentialless\b/i.test(out), false);
+  assert.equal(out.includes('gamepad'), true);
+  assert.equal(out.includes('fullscreen'), true);
+  assert.equal(out.includes('autoplay'), true);
+  assert.equal(/\ballowfullscreen\b/i.test(out), false);
+
+  // Non-iframe tags and internal embed frames stay untouched
+  assert.equal(sanitizeNestedIframeTag('<div sandbox="x">', 'https://portal.example/'), '<div sandbox="x">');
+  const ytEmbed = '<iframe data-linwize-embed="true" src="/proxy/https/youtube-nocookie.com/embed/abc">';
+  assert.equal(sanitizeNestedIframeTag(ytEmbed, 'https://youtube.com/'), ytEmbed);
+});
+
+test('buildWorkerProxyBootstrap includes importScripts for classic workers and omits it for module workers', () => {
+  const classic = buildWorkerProxyBootstrap('https://cdn.games.example/worker.js', false);
+  assert.equal(classic.includes('self.importScripts'), true);
+  assert.equal(classic.includes('instantiateStreaming'), true);
+  assert.equal(classic.includes('https://cdn.games.example/worker.js'), true);
+
+  const mod = buildWorkerProxyBootstrap('https://cdn.games.example/worker.mjs', true);
+  assert.equal(mod.includes('self.importScripts'), false);
+  assert.equal(mod.includes('self.fetch'), true);
+});
+
+test('parseDuckDuckGoLiteResults extracts clean target URLs and snippets', () => {
+  const sample = `
+    <table>
+      <tr><td><a rel="nofollow" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fpoki.com%2F&amp;rut=1" class="result-link">Poki - Free Online Games</a></td></tr>
+      <tr><td class="result-snippet">Play free online games instantly in your browser.</td></tr>
+    </table>
+  `;
+  const parsed = parseDuckDuckGoLiteResults(sample);
+  assert.equal(parsed.length, 1);
+  assert.equal(parsed[0].url, 'https://poki.com/');
+  assert.equal(parsed[0].title, 'Poki - Free Online Games');
+  assert.equal(parsed[0].snippet, 'Play free online games instantly in your browser.');
+});
+
+test('stripCrossoriginAttribute preserves crossorigin on font preload link tags', () => {
+  const fontPreload = '<link rel="preload" href="/proxy/https/play2048.co/Rubik.woff2" as="font" type="font/woff2" crossorigin="anonymous">';
+  assert.equal(stripCrossoriginAttribute(fontPreload), fontPreload);
+});
+
+test('buildFallbackFaviconSvg produces deterministic XSS-safe SVG icons', () => {
+  const svg = buildFallbackFaviconSvg('example.com');
+  assert.equal(svg.startsWith('<svg '), true);
+  assert.equal(svg.includes('>E</text>'), true);
+  const evil = buildFallbackFaviconSvg('<script>alert(1)</script>.com');
+  assert.equal(evil.includes('<script>'), false);
+  assert.equal(evil.includes('alert'), false);
+});
+
+test('sanitizeProxyQueryOriginLeak replaces localhost leaks in query params with upstream URL', () => {
+  const leaked = 'https://api.partner.example/v1?pageUrl=http%3A%2F%2Flocalhost%3A3000%2F&origin=http%3A%2F%2Flocalhost%3A3000&keep=ok';
+  const cleaned = sanitizeProxyQueryOriginLeak(leaked, 'http://localhost:3000', 'https://play2048.co/game');
+  const parsed = new URL(cleaned);
+  assert.equal(parsed.searchParams.get('pageUrl'), 'https://play2048.co/game');
+  assert.equal(parsed.searchParams.get('origin'), 'https://play2048.co');
+  assert.equal(parsed.searchParams.get('keep'), 'ok');
+
+  const nestedProxyLeak = 'https://api.partner.example/v1?ref=http%3A%2F%2Flocalhost%3A3000%2Fproxy%2Fhttps%2Fgithub.com%2Ftorvalds%2Flinux';
+  const cleanedNested = sanitizeProxyQueryOriginLeak(nestedProxyLeak, 'http://localhost:3000', 'https://github.com/torvalds/linux');
+  assert.equal(new URL(cleanedNested).searchParams.get('ref'), 'https://github.com/torvalds/linux');
+});
+
+test('rewriteJsModuleImports rewrites static, bare, and dynamic absolute ES module URLs cleanly', () => {
+  const src = `
+import React from "https://esm.sh/react@19";
+export { render } from 'https://esm.sh/react-dom@19';
+import "https://cdn.example.com/polyfill.mjs";
+const mod = await import("https://cdn.example.com/chunk.js");
+const text = "not an import https://example.com/keep";
+`;
+  const rewritten = rewriteJsModuleImports(src, 'https://app.example.com/main.js', (raw) =>
+    `/proxy/https/${raw.replace(/^https?:\/\//, '')}`
+  );
+  assert.equal(rewritten.includes('from "/proxy/https/esm.sh/react@19"'), true);
+  assert.equal(rewritten.includes("from '/proxy/https/esm.sh/react-dom@19'"), true);
+  assert.equal(rewritten.includes('import "/proxy/https/cdn.example.com/polyfill.mjs"'), true);
+  assert.equal(rewritten.includes('import("/proxy/https/cdn.example.com/chunk.js")'), true);
+  assert.equal(rewritten.includes('const text = "not an import https://example.com/keep"'), true);
+});
+
+test('buildIsolatedStoragePrefix scopes localStorage and sessionStorage by upstream origin', () => {
+  assert.equal(
+    buildIsolatedStoragePrefix('https://play2048.co/game?level=2', 'local'),
+    '__lw_ls__https://play2048.co__'
+  );
+  assert.equal(
+    buildIsolatedStoragePrefix('https://GITHUB.COM/torvalds/linux', 'session'),
+    '__lw_ss__https://github.com__'
+  );
+  assert.notEqual(
+    buildIsolatedStoragePrefix('https://site-a.example', 'local'),
+    buildIsolatedStoragePrefix('https://site-b.example', 'local')
+  );
+});
+
+test('isBlockedAdOrTrackerUrl blocks mediavine, CMP wrappers, and Sentry ingest without blocking core game CDNs', () => {
+  assert.equal(isBlockedAdOrTrackerUrl('https://keywords.mediavine.com/keyword?pageUrl=https://play2048.co/'), true);
+  assert.equal(isBlockedAdOrTrackerUrl('https://scripts.mediavine.com/tags/game.js'), true);
+  assert.equal(isBlockedAdOrTrackerUrl('https://cdn.privacy-mgmt.com/unified/wrapper.js'), true);
+  assert.equal(isBlockedAdOrTrackerUrl('https://o293668.ingest.us.sentry.io/api/123/envelope/'), true);
+  assert.equal(isBlockedAdOrTrackerUrl('https://play2048.co/app.js'), false);
+  assert.equal(isBlockedAdOrTrackerUrl('https://poki-gdn.com/game/bundle.wasm'), false);
+});
+
+test('filterForwardableProxyHeaders forwards Twitch/API custom headers and strips hop-by-hop/host headers', () => {
+  const out = filterForwardableProxyHeaders(
+    {
+      host: 'localhost:3000',
+      cookie: '__linwize_origin=https%3A%2F%2Fwww.twitch.tv',
+      'x-forwarded-for': '1.2.3.4',
+      'sec-fetch-site': 'same-origin',
+      'client-id': 'kimne78kx3ncx6brgo4mv6wki5h1ko',
+      'client-version': '1.2.3',
+      'x-device-id': 'abc123',
+      authorization: 'OAuth token',
+      origin: 'http://localhost:3000',
+    },
+    'https://gql.twitch.tv/gql',
+    'https://www.twitch.tv/'
+  );
+  assert.equal(out['client-id'], 'kimne78kx3ncx6brgo4mv6wki5h1ko');
+  assert.equal(out['client-version'], '1.2.3');
+  assert.equal(out['x-device-id'], 'abc123');
+  assert.equal(out['authorization'], 'OAuth token');
+  assert.equal(out['Origin'], 'https://www.twitch.tv');
+  assert.equal(out['host'], undefined);
+  assert.equal(out['cookie'], undefined);
+  assert.equal(out['x-forwarded-for'], undefined);
+  assert.equal(out['sec-fetch-site'], undefined);
+});
+
+test('resolveUpstreamOriginHeader preserves page origin for same-site subdomain APIs', () => {
+  assert.equal(
+    resolveUpstreamOriginHeader('https://gql.twitch.tv/gql', 'https://www.twitch.tv/directory'),
+    'https://www.twitch.tv'
+  );
+  assert.equal(
+    resolveUpstreamOriginHeader('https://apis.roblox.com/v1/users', 'https://www.roblox.com/home'),
+    'https://www.roblox.com'
+  );
+  assert.equal(
+    resolveUpstreamOriginHeader('https://api.external.org/v1', 'https://www.twitch.tv/'),
+    'https://api.external.org'
+  );
+  assert.equal(
+    resolveUpstreamOriginHeader(
+      'https://rr1---sn-qja5mc-5w.googlevideo.com/videoplayback?sabr=1',
+      'https://www.youtube.com/watch?v=dQw4w9WgXcQ'
+    ),
+    'https://www.youtube.com'
+  );
+  assert.equal(
+    resolveUpstreamOriginHeader(
+      'https://jnn-pa.googleapis.com/$rpc/google.internal.waa.v1.Waa/GenerateIT',
+      'http://localhost:3000/watch?v=dQw4w9WgXcQ'
+    ),
+    'https://www.youtube.com'
+  );
+});
+
+test('isCacheableStaticAsset caches public static assets and skips HTML, private, or cookie-setting responses', () => {
+  assert.equal(isCacheableStaticAsset('https://scratch.mit.edu/common.css', 'text/css; charset=utf-8', 'public, max-age=3600', false), true);
+  assert.equal(isCacheableStaticAsset('https://cdn.example/app.wasm', 'application/wasm', '', false), true);
+  assert.equal(isCacheableStaticAsset('https://scratch.mit.edu/common.css', 'text/css', 'private', false), false);
+  assert.equal(isCacheableStaticAsset('https://scratch.mit.edu/common.css', 'text/css', 'public', true), false);
+  assert.equal(isCacheableStaticAsset('https://scratch.mit.edu/', 'text/html; charset=utf-8', 'public', false), false);
+});
+
+test('buildOriginCookieHeader uses SameSite=None; Secure; Partitioned on HTTPS and SameSite=Lax on local HTTP', () => {
+  const httpsCookie = buildOriginCookieHeader('https://www.twitch.tv', true);
+  assert.equal(httpsCookie.includes('SameSite=None'), true);
+  assert.equal(httpsCookie.includes('Secure'), true);
+  assert.equal(httpsCookie.includes('Partitioned'), true);
+  assert.equal(httpsCookie.includes('HttpOnly'), true);
+
+  const httpCookie = buildOriginCookieHeader('https://www.twitch.tv', false);
+  assert.equal(httpCookie.includes('SameSite=Lax'), true);
+  assert.equal(httpCookie.includes('Secure'), false);
+  assert.equal(httpCookie.includes('HttpOnly'), true);
+});
+
+test('rewriteJsModuleImports finishes in linear time (<100ms) on a 2MB single-line minified JS bundle', () => {
+  const repeatedChunk = 'var a={import:1,export:2,u:"https://cdn.example/x"};function f(){return "export x"}';
+  const bigMinified = repeatedChunk.repeat(24000) + ';import m from "https://esm.sh/pkg@1";';
+  const t0 = Date.now();
+  const out = rewriteJsModuleImports(bigMinified, 'https://app.example/bundle.js', (raw) =>
+    `/proxy/https/${raw.replace(/^https?:\/\//, '')}`
+  );
+  const elapsed = Date.now() - t0;
+  assert.equal(elapsed < 100, true, `Expected linear-time rewrite (<100ms), got ${elapsed}ms`);
+  assert.equal(out.includes('from "/proxy/https/esm.sh/pkg@1"'), true);
+});
+
+test('normalizeProxiedContentType and isAudioMediaPath recognize modern web game audio formats', () => {
+  assert.equal(normalizeProxiedContentType('/sfx/jump.m4a', 'application/octet-stream'), 'audio/mp4');
+  assert.equal(normalizeProxiedContentType('/sfx/theme.opus', 'application/octet-stream'), 'audio/opus');
+  assert.equal(normalizeProxiedContentType('/sfx/chime.aac', 'text/plain'), 'audio/aac');
+  assert.equal(normalizeProxiedContentType('/sfx/bgm.flac', 'application/octet-stream'), 'audio/flac');
+  assert.equal(normalizeProxiedContentType('/sfx/voice.weba', 'application/octet-stream'), 'audio/webm');
+  assert.equal(normalizeProxiedContentType('/sfx/track.mid', 'application/octet-stream'), 'audio/midi');
+  assert.equal(isAudioMediaPath('/assets/sounds/coin.mp3?v=2'), true);
+  assert.equal(isAudioMediaPath('/assets/sounds/bgm.opus.gz'), true);
+  assert.equal(isAudioMediaPath('/assets/app.js'), false);
+});
+
+test('computeEffectiveMediaVolume preserves site relative volume and respects tab mute and system volume', () => {
+  assert.deepEqual(computeEffectiveMediaVolume(0.5, 80, false, false), { volume: 0.4, muted: false });
+  assert.deepEqual(computeEffectiveMediaVolume(1, 65, false, false), { volume: 0.65, muted: false });
+  assert.deepEqual(computeEffectiveMediaVolume(0.8, 100, true, false), { volume: 0, muted: true });
+  assert.deepEqual(computeEffectiveMediaVolume(0.8, 100, false, true), { volume: 0, muted: true });
+  assert.deepEqual(computeEffectiveMediaVolume(0.8, 0, false, false), { volume: 0, muted: true });
+  assert.deepEqual(computeEffectiveMediaVolume(Number.NaN, 50, false, false), { volume: 0.5, muted: false });
+});
+
+test('isDirectFrameBlockedHost and buildRenderEngineUrl prevent Poki and CrazyGames from loading in raw Direct Frame', () => {
+  assert.equal(isDirectFrameBlockedHost('https://poki.com/en/g/subway-surfers'), true);
+  assert.equal(isDirectFrameBlockedHost('https://www.crazygames.com/game/smash-karts'), true);
+  assert.equal(isDirectFrameBlockedHost('https://games.poki.com/458768/index.html'), true);
+  assert.equal(isDirectFrameBlockedHost('https://example.com/embed'), false);
+
+  assert.deepEqual(resolveSafeRenderEngine('https://poki.com', 'direct'), {
+    effectiveEngine: 'proxy',
+    blockedDirect: true,
+  });
+  assert.deepEqual(resolveSafeRenderEngine('https://www.crazygames.com', 'direct'), {
+    effectiveEngine: 'proxy',
+    blockedDirect: true,
+  });
+  assert.deepEqual(resolveSafeRenderEngine('https://example.com', 'direct'), {
+    effectiveEngine: 'direct',
+    blockedDirect: false,
+  });
+
+  // Even if 'direct' is requested, poki.com and crazygames.com stay routed through /proxy/
+  assert.equal(buildRenderEngineUrl('https://poki.com/', 'direct'), '/proxy/https/poki.com/');
+  assert.equal(
+    buildRenderEngineUrl('https://www.crazygames.com/game/smash-karts', 'direct'),
+    '/proxy/https/www.crazygames.com/game/smash-karts'
+  );
+});
+
+test('isResponseFrameBlocked detects X-Frame-Options and restrictive CSP frame-ancestors', () => {
+  assert.equal(isResponseFrameBlocked({ xFrameOptions: 'SAMEORIGIN' }), true);
+  assert.equal(isResponseFrameBlocked({ xFrameOptions: 'DENY' }), true);
+  assert.equal(
+    isResponseFrameBlocked({
+      contentSecurityPolicy: 'frame-ancestors https://*.poki.io http://localhost:1234',
+    }),
+    true
+  );
+  assert.equal(isResponseFrameBlocked({ contentSecurityPolicy: "default-src 'self'; frame-ancestors *" }), false);
+  assert.equal(isResponseFrameBlocked({ contentSecurityPolicy: "default-src 'self'" }), false);
+  assert.equal(isResponseFrameBlocked({}), false);
+});
+
+test('shouldInterceptProxyNavigation catches cross-origin sitelock redirects including location.replace', () => {
+  // Cross-origin location.replace('https://poki.com/...') MUST be intercepted even though navigationType is 'replace'
+  assert.deepEqual(
+    shouldInterceptProxyNavigation({
+      destUrl: 'https://poki.com/en/g/subway-surfers',
+      localOrigin: 'https://ais-dev-example.run.app',
+      currentProxyUrl: 'https://games.poki.com/458768/index.html',
+      navigationType: 'replace',
+      isInsideHistoryHook: false,
+      cancelable: true,
+      hashChange: false,
+      downloadRequest: false,
+    }),
+    { intercept: true, isCrossOriginEscape: true }
+  );
+
+  // Cross-origin location.href = 'https://www.crazygames.com/game/smash-karts' MUST be intercepted
+  assert.deepEqual(
+    shouldInterceptProxyNavigation({
+      destUrl: 'https://www.crazygames.com/game/smash-karts',
+      localOrigin: 'http://localhost:3000',
+      currentProxyUrl: 'https://www.crazygames.com/',
+      navigationType: 'push',
+      isInsideHistoryHook: false,
+      cancelable: true,
+      hashChange: false,
+      downloadRequest: false,
+    }),
+    { intercept: true, isCrossOriginEscape: true }
+  );
+
+  // Already-proxied navigation on localOrigin should proceed naturally
+  assert.deepEqual(
+    shouldInterceptProxyNavigation({
+      destUrl: 'http://localhost:3000/proxy/https/poki.com/en/g/drive-mad',
+      localOrigin: 'http://localhost:3000',
+      currentProxyUrl: 'https://poki.com/',
+      navigationType: 'push',
+      isInsideHistoryHook: false,
+      cancelable: true,
+      hashChange: false,
+      downloadRequest: false,
+    }),
+    { intercept: false, isCrossOriginEscape: false }
+  );
+
+  // Same-origin non-proxy path replace (e.g. location.replace('/en/g/drive-mad')) MUST be intercepted
+  assert.deepEqual(
+    shouldInterceptProxyNavigation({
+      destUrl: 'http://localhost:3000/en/g/drive-mad',
+      localOrigin: 'http://localhost:3000',
+      currentProxyUrl: 'https://poki.com/',
+      navigationType: 'replace',
+      isInsideHistoryHook: false,
+      cancelable: true,
+      hashChange: false,
+      downloadRequest: false,
+    }),
+    { intercept: true, isCrossOriginEscape: false }
+  );
+});
+
+test('prioritizeOfficialSearchResults promotes official poki.com and crazygames.com above third-party mirrors', () => {
+  const pokiMirrors = [
+    { title: 'Poki Mirror', url: 'https://poki.to', displayUrl: 'poki.to', snippet: 'Mirror' },
+    { title: 'Poki UK', url: 'https://poki.uk.com', displayUrl: 'poki.uk.com', snippet: 'Mirror 2' },
+  ];
+  const topicCards = [
+    { title: 'Poki — Free Online Games', url: 'https://poki.com', displayUrl: 'poki.com', snippet: 'Official' },
+    { title: 'CrazyGames — Free Online Games', url: 'https://www.crazygames.com', displayUrl: 'crazygames.com', snippet: 'Official' },
+  ];
+
+  const pokiOut = prioritizeOfficialSearchResults('poki', pokiMirrors, topicCards);
+  assert.equal(pokiOut.results[0].url, 'https://poki.com');
+  assert.equal(pokiOut.officialUrl, 'https://poki.com');
+
+  const cgOut = prioritizeOfficialSearchResults(
+    'crazy games',
+    [{ title: 'CG Mirror', url: 'https://crazygames.game', displayUrl: 'crazygames.game', snippet: 'Mirror' }],
+    topicCards
+  );
+  assert.equal(cgOut.results[0].url, 'https://www.crazygames.com');
+  assert.equal(cgOut.officialUrl, 'https://www.crazygames.com');
+});
+
+test('extractHtmlBaseUrl resolves protocol-relative, relative, and ignores commented or unsafe <base> tags', () => {
+  const coolmathHtml = `<!DOCTYPE html><html><head><base href='//www.coolmathgames.com/sites/default/files/public_games/47685/' /><script src="assets/lib/phaser.min.js"></script></head></html>`;
+  assert.equal(
+    extractHtmlBaseUrl(coolmathHtml, 'https://www.coolmathgames.com/0-moto-x3m/play'),
+    'https://www.coolmathgames.com/sites/default/files/public_games/47685/'
+  );
+
+  const relativeBaseHtml = `<html><head><base href="build/v2/"></head></html>`;
+  assert.equal(
+    extractHtmlBaseUrl(relativeBaseHtml, 'https://games.example.com/arcade/index.html'),
+    'https://games.example.com/arcade/build/v2/'
+  );
+
+  const commentedAndScriptHtml = `<html><head><!-- <base href="https://evil.example/"> --><script>var s = "<base href='https://wrong.example/'>";</script></head></html>`;
+  assert.equal(
+    extractHtmlBaseUrl(commentedAndScriptHtml, 'https://games.example.com/play'),
+    'https://games.example.com/play'
+  );
+
+  const unsafeBaseHtml = `<html><head><base href="javascript:alert(1)"></head></html>`;
+  assert.equal(
+    extractHtmlBaseUrl(unsafeBaseHtml, 'https://games.example.com/play'),
+    'https://games.example.com/play'
+  );
+});
+
+test('isGoogleImaSdkUrl and buildGoogleImaCompatShim provide a syntactically valid, working IMA shim', async () => {
+  assert.equal(isGoogleImaSdkUrl('https://imasdk.googleapis.com/js/sdkloader/ima3.js'), true);
+  assert.equal(isGoogleImaSdkUrl('https://imasdk.googleapis.com/js/sdkloader/ima3_debug.js?v=1'), true);
+  assert.equal(isGoogleImaSdkUrl('https://imasdk.googleapis.com/other/script.js'), false);
+  assert.equal(isGoogleImaSdkUrl('https://cdn.example.com/ima3.js'), false);
+
+  const shimCode = buildGoogleImaCompatShim();
+  const fakeWindow: Record<string, any> = {};
+  const runner = new Function('window', shimCode);
+  runner(fakeWindow);
+
+  assert.equal(typeof fakeWindow.google?.ima?.AdsLoader, 'function');
+  assert.equal(typeof fakeWindow.google?.ima?.AdDisplayContainer, 'function');
+  assert.equal(typeof fakeWindow.google?.ima?.AdsRequest, 'function');
+
+  const loader = new fakeWindow.google.ima.AdsLoader(new fakeWindow.google.ima.AdDisplayContainer());
+  const adErrorEvent: any = await new Promise((resolve) => {
+    loader.addEventListener(fakeWindow.google.ima.AdErrorEvent.Type.AD_ERROR, resolve);
+    loader.requestAds(new fakeWindow.google.ima.AdsRequest(), { tag: 'pre-roll' });
+  });
+  assert.equal(adErrorEvent.getError().getErrorCode(), 1009);
+  assert.deepEqual(adErrorEvent.getUserRequestContext(), { tag: 'pre-roll' });
+});
+
+test('isPokiGameHost matches Poki portal and game CDN domains only', () => {
+  assert.equal(isPokiGameHost('https://poki.com/en/g/drive-mad'), true);
+  assert.equal(isPokiGameHost('https://games.poki.com/458768/index.html'), true);
+  assert.equal(isPokiGameHost('https://b93c620a.poki-gdn.com/index.html'), true);
+  assert.equal(isPokiGameHost('https://www.coolmathgames.com/0-moto-x3m'), false);
+  assert.equal(isPokiGameHost('https://notpoki.com/'), false);
+});
+
+test('patchGameSdkJavaScript disables CrazyGames SDK localhost mock banner mode without altering unrelated JS', () => {
+  const cgSdkSnippet = `const isLocal = ["localhost","127.0.0.1","preview.construct.net"].includes(window.location.hostname);`;
+  const patched = patchGameSdkJavaScript(
+    cgSdkSnippet,
+    'https://sdk.crazygames.com/crazygames-sdk-v3.js'
+  );
+  assert.equal(patched.includes('["__linwize_never_local__"].includes(window.location.hostname)'), true);
+  assert.equal(patched.includes('"localhost"'), false);
+
+  // Unrelated scripts must remain untouched
+  assert.equal(
+    patchGameSdkJavaScript(cgSdkSnippet, 'https://cdn.example.com/game.js'),
+    cgSdkSnippet
+  );
+});
+
+test('parseWsProxyOriginParam strips __lw_origin cleanly and validates public HTTP origins', () => {
+  assert.deepEqual(
+    parseWsProxyOriginParam(
+      '/socket?room=42&__lw_origin=https%3A%2F%2Fbloxd.io&token=abc',
+      'https://gs-1.bloxd.io'
+    ),
+    {
+      upstreamTail: '/socket?room=42&token=abc',
+      origin: 'https://bloxd.io',
+    }
+  );
+
+  // Single param case strips trailing ?
+  assert.deepEqual(
+    parseWsProxyOriginParam('/?__lw_origin=https%3A%2F%2Fwww.crazygames.com%2Fgame%2Fbloxd', 'https://ws.example.com'),
+    {
+      upstreamTail: '/',
+      origin: 'https://www.crazygames.com',
+    }
+  );
+
+  // Rejects private/localhost/non-HTTP origins and falls back safely while still stripping __lw_origin
+  assert.deepEqual(
+    parseWsProxyOriginParam('/ws?__lw_origin=http%3A%2F%2F127.0.0.1%3A3000&v=1', 'https://ws.example.com'),
+    {
+      upstreamTail: '/ws?v=1',
+      origin: 'https://ws.example.com',
+    }
+  );
+  assert.deepEqual(
+    parseWsProxyOriginParam('/ws?__lw_origin=javascript%3Aalert(1)', 'https://ws.example.com'),
+    {
+      upstreamTail: '/ws',
+      origin: 'https://ws.example.com',
+    }
+  );
+});
+
+test('resolveProxiedClickAction supports SPA defaultPrevented, Ctrl/middle-click background tabs, and target=_blank', () => {
+  assert.equal(resolveProxiedClickAction({ href: 'https://example.com/a', defaultPrevented: true }), 'ignore');
+  assert.equal(resolveProxiedClickAction({ href: 'https://example.com/a', defaultPrevented: false }), 'navigate');
+  assert.equal(resolveProxiedClickAction({ href: 'https://example.com/a', ctrlKey: true }), 'open-tab-background');
+  assert.equal(resolveProxiedClickAction({ href: 'https://example.com/a', metaKey: true }), 'open-tab-background');
+  assert.equal(resolveProxiedClickAction({ href: 'https://example.com/a', button: 1 }), 'open-tab-background');
+  assert.equal(resolveProxiedClickAction({ href: 'https://example.com/a', target: '_blank' }), 'open-tab-foreground');
+  assert.equal(resolveProxiedClickAction({ href: 'https://example.com/a', shiftKey: true }), 'open-tab-foreground');
+  assert.equal(resolveProxiedClickAction({ href: 'https://example.com/app.zip', isLikelyDownload: true }), 'download');
+  assert.equal(resolveProxiedClickAction({ href: 'roblox-player:1', isCustomProtocol: true }), 'protocol');
+  assert.equal(resolveProxiedClickAction({ href: '#section' }), 'ignore');
+  assert.equal(resolveProxiedClickAction({ href: 'javascript:void(0)' }), 'ignore');
+});
+
+test('mergeFormQueryParams builds clean upstream GET form URLs including submitter parameters', () => {
+  assert.equal(
+    mergeFormQueryParams('/w/index.php', 'https://en.wikipedia.org/wiki/Main_Page', [
+      ['search', 'Windows 11'],
+      ['go', 'Go'],
+    ]),
+    'https://en.wikipedia.org/w/index.php?search=Windows+11&go=Go'
+  );
+  assert.equal(
+    mergeFormQueryParams('https://duckduckgo.com/', 'https://duckduckgo.com/', [['q', 'linwize proxy']]),
+    'https://duckduckgo.com/?q=linwize+proxy'
+  );
+});
+
+test('sanitizeContextMenuPayload clamps coordinates to viewport and strips unsafe non-HTTP URLs', () => {
+  const safe = sanitizeContextMenuPayload(
+    {
+      clientX: 1380,
+      clientY: 850,
+      linkUrl: 'https://github.com/torvalds/linux',
+      imageUrl: 'javascript:alert(1)',
+      selectionText: '  Linux   kernel  ',
+      pageUrl: 'https://github.com/',
+    },
+    { left: 20, top: 80 },
+    { width: 1440, height: 900 }
+  );
+  assert.equal(safe.x <= 1440 - 236 - 8, true);
+  assert.equal(safe.y <= 900 - 320 - 8, true);
+  assert.equal(safe.linkUrl, 'https://github.com/torvalds/linux');
+  assert.equal(safe.imageUrl, '');
+  assert.equal(safe.selectionText, 'Linux kernel');
+  assert.equal(safe.pageUrl, 'https://github.com/');
+});
+
+test('isLikelyImageRequest detects image URLs, Cloudflare image resizers, and image headers', () => {
+  assert.equal(
+    isLikelyImageRequest('https://ads.poki-cdn.com/cdn-cgi/image/width=300/banner.png', '*/*', ''),
+    true
+  );
+  assert.equal(
+    isLikelyImageRequest('https://example.com/pixel?id=1', 'image/avif,image/webp,*/*', 'image'),
+    true
+  );
+  assert.equal(
+    isLikelyImageRequest('https://example.com/app.js', '*/*', 'script'),
+    false
+  );
+  const gifBuf = Buffer.from(TRANSPARENT_1X1_GIF_BASE64, 'base64');
+  assert.equal(gifBuf.subarray(0, 6).toString('ascii'), 'GIF89a');
+});
+
+test('recoverUpstreamReferer reconstructs upstream page URL after history.replaceState virtualization', () => {
+  const unwrap = (raw: string) => {
+    const m = raw.match(/\/proxy\/(https?)\/(.+)$/i);
+    return m ? `${m[1]}://${m[2]}` : raw;
+  };
+  assert.equal(
+    recoverUpstreamReferer('http://localhost:3000/en/g/subway-surfers', 'https://poki.com', unwrap),
+    'https://poki.com/en/g/subway-surfers'
+  );
+  assert.equal(
+    recoverUpstreamReferer('http://localhost:3000/proxy/https/www.crazygames.com/game/smash-karts', 'https://poki.com', unwrap),
+    'https://www.crazygames.com/game/smash-karts'
+  );
+  assert.equal(
+    recoverUpstreamReferer('', 'https://en.wikipedia.org', unwrap),
+    'https://en.wikipedia.org/'
+  );
+});
+
+test('isRawPrecompressedResponse and looksLikeBinaryPayload protect raw Unity .br/.gz/.unityweb assets from JS text corruption', () => {
+  assert.equal(isRawPrecompressedResponse('/Build/game.framework.js.br', null), true);
+  assert.equal(isRawPrecompressedResponse('/Build/game.framework.js.br', 'br'), false);
+  assert.equal(isRawPrecompressedResponse('/Build/game.wasm.gz', ''), true);
+  assert.equal(isRawPrecompressedResponse('/Build/game.wasm.gz', 'gzip'), false);
+  assert.equal(
+    normalizeProxiedContentType('/Build/game.framework.js.br', 'application/octet-stream', null),
+    'application/octet-stream'
+  );
+  assert.equal(
+    normalizeProxiedContentType('/Build/game.framework.js.br', 'application/octet-stream', 'br'),
+    'application/javascript; charset=utf-8'
+  );
+
+  assert.equal(looksLikeBinaryPayload(Buffer.from([0x1f, 0x8b, 0x08, 0x00])), true);
+  assert.equal(looksLikeBinaryPayload(Buffer.from([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00])), true);
+  assert.equal(looksLikeBinaryPayload(Buffer.from('export function bootGame() { return 42; }', 'utf8')), false);
+});
+
+test('getProxyRequestTimeoutMs extends timeout for large game/WASM/media payloads', () => {
+  assert.equal(
+    getProxyRequestTimeoutMs('https://smashkartsgc.b-cdn.net/Build2020New/game.data.br'),
+    90_000
+  );
+  assert.equal(
+    getProxyRequestTimeoutMs('https://example.com/build/engine.wasm'),
+    90_000
+  );
+  assert.equal(
+    getProxyRequestTimeoutMs('https://en.wikipedia.org/wiki/Cat'),
+    30_000
+  );
+});
+
+test('resolveGoogleSorrySearchFallback routes blocked Google Web/Images CAPTCHAs and JS gates to real Bing Images / DuckDuckGo', () => {
+  assert.equal(
+    resolveGoogleSorrySearchFallback(
+      'https://www.google.com/sorry/index?continue=https%3A%2F%2Fwww.google.com%2Fsearch%3Fq%3Dcats%26udm%3D2'
+    ),
+    'https://www.bing.com/images/search?q=cats'
+  );
+  assert.equal(
+    resolveGoogleSorrySearchFallback(
+      'https://www.google.com/search?q=puppies&udm=2',
+      '<html><body><noscript><meta http-equiv="refresh" content="0;url=/httpservice/retry/enablejs"></noscript></body></html>'
+    ),
+    'https://www.bing.com/images/search?q=puppies'
+  );
+  assert.equal(
+    resolveGoogleSorrySearchFallback(
+      'https://www.google.com/sorry/index?continue=https%3A%2F%2Fwww.google.com%2Fsearch%3Fq%3Dminecraft'
+    ),
+    'https://duckduckgo.com/?q=minecraft'
+  );
+  assert.equal(
+    resolveGoogleSorrySearchFallback('https://www.google.com/search?q=cats', '<html><body><div id="search">Real results</div></body></html>'),
+    null
+  );
+});
+
+test('normalizeEmbeddedProxyPath recovers local /proxy/ paths accidentally prefixed with foreign origins by HLS loaders', () => {
+  assert.equal(
+    normalizeEmbeddedProxyPath(
+      'https://manifest.googlevideo.com/proxy/https/manifest.googlevideo.com/api/manifest/hls_playlist/index.m3u8?__lw_hls=1'
+    ),
+    '/proxy/https/manifest.googlevideo.com/api/manifest/hls_playlist/index.m3u8?__lw_hls=1'
+  );
+  assert.equal(normalizeEmbeddedProxyPath('/proxy/https/example.com/a'), null);
+  assert.equal(normalizeEmbeddedProxyPath('https://example.com/normal/path'), null);
+});
+
+test('shouldPreserveProxyResponseUrl keeps /proxy/ responseURL for HLS manifests so hls.js resolves segments same-origin', () => {
+  assert.equal(
+    shouldPreserveProxyResponseUrl(
+      'http://localhost:3000/proxy/https/manifest.googlevideo.com/api/manifest/hls_variant/index.m3u8'
+    ),
+    true
+  );
+  assert.equal(
+    shouldPreserveProxyResponseUrl('http://localhost:3000/proxy/https/cdn.example.com/stream.m3u8?__lw_hls=1'),
+    true
+  );
+  assert.equal(
+    shouldPreserveProxyResponseUrl('http://localhost:3000/proxy/https/en.wikipedia.org/wiki/Chrome'),
+    false
+  );
+});
+
+
+
+
+
+
+

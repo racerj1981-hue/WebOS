@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" width="1920" height="1080" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="sky" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#2b3a67" />
+      <stop offset="42%" stop-color="#6b5b95" />
+      <stop offset="72%" stop-color="#e07a5f" />
+      <stop offset="100%" stop-color="#f2cc8f" />
+    </linearGradient>
+    <radialGradient id="sun" cx="52%" cy="66%" r="34%">
+      <stop offset="0%" stop-color="#fff8dc" stop-opacity="0.95" />
+      <stop offset="35%" stop-color="#fbd38d" stop-opacity="0.65" />
+      <stop offset="100%" stop-color="#e07a5f" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="ridge1" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#3d405b" stop-opacity="0.72" />
+      <stop offset="100%" stop-color="#5c4d7d" stop-opacity="0.78" />
+    </linearGradient>
+    <linearGradient id="ridge2" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#22223b" stop-opacity="0.9" />
+      <stop offset="100%" stop-color="#3c3756" stop-opacity="0.92" />
+    </linearGradient>
+  </defs>
+  <rect width="1920" height="1080" fill="url(#sky)" />
+  <rect width="1920" height="1080" fill="url(#sun)" />
+  <path d="M0,740 Q360,640 720,710 T1440,680 T1920,730 L1920,1080 L0,1080 Z" fill="url(#ridge1)" />
+  <path d="M0,840 Q460,760 920,830 T1600,800 T1920,850 L1920,1080 L0,1080 Z" fill="url(#ridge2)" />
+</svg>

@@ -1,0 +1,639 @@
+import { values, route, appPresets, appIcon, cipherText } from 'build:invisiproxy';
+import { BareCompatibleClient } from '@mercuryworkshop/proxy-transports';
+import { frameUrlPrefix, proxiedFrameUrl } from '../../../src/browser/frame-url.ts';
+/* -----------------------------------------------
+/* Authors: QuiteAFancyEmerald, Yoct, b4kt, and OlyB
+/* GNU Affero General Public License v3.0: https://www.gnu.org/licenses/agpl-3.0.en.html
+/* MAIN InvisiProxy LTS Common Script
+/* ----------------------------------------------- */
+
+// Encase everything in a new scope so that variables are not accidentally
+// attached to the global scope.
+(() => {
+
+/* GENERAL URL HANDLERS */
+
+// To be defined after the document has fully loaded.
+let sjBundle = null;
+const FRAME_URL_KEY = `${values.storageNamespace}-frame-url`;
+const OPEN_URL_KEY = `${values.storageNamespace}-open-url`;
+
+// This is used for stealth mode when visiting external sites.
+const goFrame = (url) => {
+    try {
+      localStorage.setItem(FRAME_URL_KEY, url);
+    } catch {}
+    if (location.pathname !== route("/s")) {
+      try {
+        localStorage.setItem(OPEN_URL_KEY, url);
+      } catch {}
+      location.href =
+        route("/s") +
+        (values.development ? '' : `?cache=${values.cacheKey}`) +
+        `#open=${encodeURIComponent(url)}`;
+    } else navigateLocalFrame(url);
+  },
+  navigateLocalFrame = (target) => {
+    const tabFrames = document.getElementById('tab-frames');
+    const rawUrl = proxiedFrameUrl(target);
+    if (!tabFrames || !rawUrl) return;
+    if (typeof window.$invisiFrameNavigate === 'function') {
+      window.$invisiFrameNavigate(rawUrl);
+      return;
+    }
+    document.getElementsByClassName('loader')[0]?.classList.add('loader-active');
+    const tryGo = () => {
+      if (typeof window.$invisiFrameNavigate === 'function') {
+        window.$invisiFrameNavigate(rawUrl);
+        return;
+      }
+      const f = sjBundle && sjBundle.frame;
+      if (f && typeof f.go === 'function') f.go(rawUrl);
+    };
+    if (sjBundle && sjBundle.ready) tryGo();
+    else
+      window.addEventListener('s-ready', tryGo, { once: true });
+  },
+  /* Used to set functions for the goProx object at the bottom.
+   * See the goProx object at the bottom for some usage examples
+   * on the URL handlers, omnibox functions, and the sjUrl function.
+   */
+  urlHandler = (parser) => (url, mode) => {
+    if (!url) return;
+    if (parser === sjUrl) mode = 'stealth';
+    url = parser(url);
+    mode = `${mode}`.toLowerCase();
+    if (mode === 'stealth' || mode == 1) goFrame(url);
+    else if (mode === 'window' || mode == 0) location.href = url;
+    else return url;
+  },
+  openBlankCloak = () => {
+      try {
+        const newWindow = window.open('about:blank', '_blank');
+        if (!newWindow) return null;
+        const doc = newWindow.document;
+        doc.documentElement.style.cssText = doc.body.style.cssText =
+          'margin:0;padding:0;overflow:hidden;';
+        const iframe = doc.createElement('iframe');
+        const styles = {
+          position: 'fixed',
+          inset: '0',
+          display: 'block',
+          border: 'none',
+          width: '100%',
+          height: '100%',
+          margin: '0',
+          padding: '0',
+          overflow: 'hidden',
+        };
+        Object.assign(iframe.style, styles);
+        iframe.allow = 'fullscreen';
+        iframe.src = location.href;
+        // A closed shadow root keeps the frame and its URL out of reach of
+        // scripts scanning this window's document.
+        const host = doc.createElement('div');
+        doc.body.appendChild(host);
+        host.attachShadow({ mode: 'closed' }).appendChild(iframe);
+        return newWindow;
+      } catch (e) {
+        console.error('Blank cloaking failed:', e);
+        return null;
+      }
+    },
+  openBlobCloak = () => {
+    try {
+      const icon =
+        (document.querySelector("link[rel*='icon']") || {}).href || '';
+      // The frame sits in a declarative closed shadow root, as in the
+      // about:blank window above.
+      const html =`<!DOCTYPE html><html><head><title>${
+        document.title
+      }</title><link rel="icon" href="${icon}"><style>html,body{height:100%;margin:0;padding:0;overflow:hidden;}</style></head><body><div><template shadowrootmode="closed"><iframe allow="fullscreen" style="position:fixed;inset:0;display:block;border:none;width:100%;height:100%;margin:0;padding:0;overflow:hidden;" src="${
+        location.href
+      }"></iframe></template></div></body></html>`;
+      const blob = new Blob([html], { type: 'text/html' });
+      const blobUrl = URL.createObjectURL(blob);
+      const newWindow = window.open(blobUrl, '_blank');
+      return newWindow;
+    } catch (e) {
+      console.error('Blob cloaking failed:', e);
+      return null;
+    }
+  };
+
+/* READ SETTINGS */
+
+const storageId = `${values.storageNamespace}-storage`,
+  storageObject = () => {
+    try {
+      return JSON.parse(localStorage.getItem(storageId)) || {};
+    } catch {
+      return {};
+    }
+  },
+  readStorage = (name) => storageObject()[name];
+
+/* OMNIBOX */
+
+const searchEngines = Object.freeze({
+    [values.labels["InvisiSearch"]]: 'InvisiSearch',
+    [values.labels["Startpage"]]: 'Startpage',
+    [values.labels["Google"]]: 'Google',
+    [values.labels["Bing"]]: 'Bing',
+    [values.labels["DuckDuckGo"]]: 'DuckDuckGo',
+    [values.labels["Brave"]]: 'Brave',
+  }),
+  defaultSearch = values.defaultSearch,
+  autocompletes = Object.freeze({
+    // Startpage has used both Google's and Bing's autocomplete.
+    // For now, just use Bing.
+    [values.labels["InvisiSearch"]]: 'www.bing.com/AS/Suggestions?csr=1&cvid=0&qry=',
+    [values.labels["Startpage"]]: 'www.bing.com/AS/Suggestions?csr=1&cvid=0&qry=',
+    [values.labels["Google"]]: 'www.google.com/complete/search?client=gws-wiz&callback=_&q=',
+    [values.labels["Bing"]]: 'www.bing.com/AS/Suggestions?csr=1&cvid=0&qry=',
+    [values.labels["DuckDuckGo"]]: 'duckduckgo.com/ac/?q=',
+    [values.labels["Brave"]]: 'search.brave.com/api/suggest?q=',
+  }),
+  autocompleteUrls = Object.values(autocompletes).map(
+    (url) => 'https://' + url
+  ),
+  responseDelimiter = '\ue000',
+  formatSuggestion = (
+    suggestion,
+    delimiters,
+    newDelimiters = [responseDelimiter]
+  ) => {
+    for (let i = 0; i < delimiters.length; i++)
+      suggestion = suggestion.replaceAll(
+        delimiters[i],
+        newDelimiters[i] || newDelimiters[0]
+      );
+    return suggestion;
+  },
+  responseHandlers = Object.freeze({
+    [values.labels["InvisiSearch"]]: (jsonData) => responseHandlers[values.labels["Bing"]](jsonData),
+    [values.labels["Startpage"]]: (jsonData) => responseHandlers[values.labels["Bing"]](jsonData),
+    [values.labels["Google"]]: (jsonData) =>
+      jsonData[0].map(([suggestion]) =>
+        formatSuggestion(suggestion, ['<b>', '</b>'])
+      ),
+    [values.labels["Bing"]]: (jsonData) =>
+      jsonData.s.map(({ q }) => formatSuggestion(q, ['\ue000', '\ue001'])),
+    [values.labels["DuckDuckGo"]]: (jsonData) => jsonData.map(({ phrase }) => phrase),
+    [values.labels["Brave"]]: (jsonData) => jsonData[1],
+  });
+
+// Get the autocomplete results for a given search query in JSON format.
+let activeACController = null;
+const requestAC = async (baseUrl, query, params = {}) => {
+  if (!sjBundle?.ready || !sjBundle.frame) return;
+
+  const transport =
+    sjBundle.frame.fetchHandler?.client?.transport ||
+    sjBundle.controller?.transport;
+  if (!transport || typeof transport.request !== 'function') return;
+
+  if (transport.ready === false && typeof transport.init === 'function') {
+    try {
+      await transport.init();
+    } catch {
+      return;
+    }
+  }
+
+  if (activeACController) {
+    try {
+      activeACController.abort();
+    } catch {}
+  }
+  const controller = new AbortController();
+  activeACController = controller;
+
+  const targetUrl = baseUrl + encodeURIComponent(query);
+  let remoteUrl;
+  try {
+    remoteUrl = new URL(targetUrl);
+  } catch {
+    return;
+  }
+
+  let responseJSON;
+  try {
+    const response = await transport.request(
+      remoteUrl,
+      'GET',
+      null,
+      [['accept', 'application/json, text/plain, */*']],
+      controller.signal
+    );
+    if (controller.signal.aborted) return;
+
+    const status = typeof response.status === 'number' ? response.status : 0;
+    if (status < 200 || status >= 300) return;
+
+    let text;
+    if (response.body instanceof ReadableStream) {
+      text = await new Response(response.body).text();
+    } else if (response.body instanceof ArrayBuffer) {
+      text = new TextDecoder().decode(response.body);
+    } else if (typeof response.body === 'string') {
+      text = response.body;
+    } else {
+      text = await new Response(response.body).text();
+    }
+
+    try {
+      responseJSON = JSON.parse(text);
+    } catch {
+      try {
+        responseJSON = JSON.parse(text.replace(/^[^[{]*|[^\]}]*$/g, ''));
+      } catch {
+        return;
+      }
+    }
+  } catch {
+    return;
+  }
+
+  if (controller.signal.aborted) return;
+
+  updateAC(
+    params.listElement,
+    responseHandlers[params.searchType](responseJSON),
+    Date.parse(params.time)
+  );
+};
+
+let lastUpdated = Date.parse(new Date().toUTCString());
+// Suggestions are rendered through the font cipher like the rest of the page,
+// so the readable query only lives here and never in the DOM.
+const suggestionText = new WeakMap();
+const cipherNode = (text) => {
+  const node = document.createElement(values.fontCipher.tag || 'span');
+  node.textContent = cipherText(text);
+  return node;
+};
+const updateAC = (listElement, searchResults, time) => {
+  if (time < lastUpdated) return;
+  else lastUpdated = time;
+  // Update the data for the results.
+  listElement.textContent = '';
+  for (let i = 0; i < searchResults.length; i++) {
+    let suggestion = document.createElement('li');
+    suggestion.tabIndex = 0;
+    const parts = searchResults[i].split(responseDelimiter);
+    suggestionText.set(suggestion, parts.join(''));
+    suggestion.append(
+      ...parts.map((text, bolded) => {
+        if (bolded % 2) {
+          let node = document.createElement('b');
+          node.append(cipherNode(text));
+          return node;
+        }
+        return cipherNode(text);
+      })
+    );
+    listElement.appendChild(suggestion);
+  }
+};
+
+// Route search queries through the resilient first-party InvisiSearch results page
+// so datacenter CAPTCHAs and blank-page redirects never break search.
+const getSearchTemplate = (
+    searchEngine = searchEngines[readStorage('SearchEngine')] ||
+      searchEngines[defaultSearch] ||
+      'InvisiSearch'
+  ) => `${location.origin}${route('/search')}?engine=${encodeURIComponent(searchEngine)}&q=%s`,
+  // Like an omnibox, return the results of a search engine if search terms are
+  // provided instead of a URL.
+  search = (input) => {
+    const trimmed = String(input ?? '').trim();
+    if (!trimmed) return `${location.origin}${route('/search')}`;
+    try {
+      // Return the input if it is already a valid URL.
+      // eg: https://example.com, https://example.com/test?q=param
+      const parsed = new URL(trimmed);
+      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') return parsed + '';
+    } catch (e) {
+      // Continue if it is invalid.
+    }
+
+    if (!/\s/.test(trimmed)) {
+      try {
+        // Check if the input is valid when http:// is added to the start.
+        // eg: example.com, en.wikipedia.org/wiki/Cat
+        const url = new URL(`http://${trimmed}`);
+        // Return only if the hostname has a TLD or a subdomain.
+        if (url.hostname.indexOf('.') != -1) return url + '';
+      } catch (e) {
+        // Continue if it is invalid.
+      }
+    }
+
+    // Treat the input as a search query instead of a website.
+    return getSearchTemplate().replace('%s', encodeURIComponent(trimmed));
+  },
+  sjUrl = (url) => frameUrlPrefix + search(url)
+
+// frame.js moves the /s search box into a closed shadow root, so it is found
+// now, while it is still in the document.
+const sjSearchInput = document.querySelector('#pr-sj input[type=text]');
+
+const preparePage = () => {
+  if (window.$invisiScramjet?.ready) sjBundle = window.$invisiScramjet;
+  else
+    window.addEventListener(
+      's-ready',
+      () => {
+        sjBundle = window.$invisiScramjet;
+      },
+      { once: true }
+    );
+
+  // Object.freeze prevents goProx from accidentally being edited.
+  const goProx = Object.freeze({
+    scramjet: urlHandler(sjUrl),
+  });
+
+  const iconLifetime = 7 * 24 * 60 * 60 * 1000;
+  const iconCache =
+    'caches' in window
+      ? caches.open(`${values.storageNamespace}-app-icons`).catch(() => null)
+      : Promise.resolve(null);
+  try {
+    for (const key of Object.keys(localStorage))
+      if (key.startsWith(`${values.storageNamespace}-app-icon-`)) localStorage.removeItem(key);
+  } catch {}
+
+  const showIcon = (image, blob) => {
+    const objectUrl = URL.createObjectURL(blob);
+    image.addEventListener('load', () => URL.revokeObjectURL(objectUrl), { once: true });
+    image.addEventListener('error', () => URL.revokeObjectURL(objectUrl), { once: true });
+    image.src = objectUrl;
+  };
+
+  // Attach event listeners using goProx to specific app menus that need it.
+  const loadAppIcon = async (image, destination, iconUrl) => {
+    const cacheKey = `${location.origin}/${values.storageNamespace}-icon/${encodeURIComponent(`${destination} ${iconUrl}`)}`;
+    const cache = await iconCache;
+    try {
+      const cached = await cache?.match(cacheKey);
+      if (cached && Date.now() - Number(cached.headers.get('x-saved')) < iconLifetime) {
+        showIcon(image, await cached.blob());
+        return;
+      }
+    } catch {}
+
+    try {
+      if (!window.$invisiScramjet?.ready) {
+        if (window.$invisiScramjetError) return;
+        await new Promise((resolve) => {
+          let settled = false;
+          const done = () => {
+            if (settled) return;
+            settled = true;
+            window.removeEventListener('s-ready', done);
+            window.removeEventListener('s-error', done);
+            clearTimeout(timer);
+            resolve();
+          };
+          const timer = setTimeout(done, 2000);
+          window.addEventListener('s-ready', done, { once: true });
+          window.addEventListener('s-error', done, { once: true });
+        });
+      }
+      if (!window.$invisiScramjet?.ready || !window.$invisiScramjet.controller?.transport) return;
+      const client = new BareCompatibleClient(window.$invisiScramjet.controller.transport);
+      const siteUrl = new URL(destination);
+      const fetchIcon = async (url) => {
+        if (!['https:', 'http:'].includes(url.protocol)) return null;
+        try {
+          const response = await client.fetch(url.href);
+          if (!response.ok || !response.headers.get('content-type')?.startsWith('image/')) return null;
+          return await response.blob();
+        } catch {
+          return null;
+        }
+      };
+      const pageIcon = async () => {
+        try {
+          const page = await client.fetch(siteUrl.href);
+          if (!page.ok) return null;
+          const html = new DOMParser().parseFromString(await page.text(), 'text/html');
+          const icon = html.querySelector('link[rel~="icon"][href], link[rel="apple-touch-icon"][href]');
+          if (!icon) return null;
+          const pageUrl = page.url || siteUrl.href;
+          const base = html.querySelector('base[href]');
+          return fetchIcon(new URL(icon.getAttribute('href'), base ? new URL(base.getAttribute('href'), pageUrl) : pageUrl));
+        } catch {
+          return null;
+        }
+      };
+      const parent = siteUrl.hostname.split('.').slice(-2).join('.');
+
+      let blob =
+        (iconUrl && (await fetchIcon(new URL(iconUrl, siteUrl)))) ||
+        (await fetchIcon(new URL('/favicon.ico', siteUrl))) ||
+        (await pageIcon());
+      if (!blob && parent !== siteUrl.hostname)
+        blob = await fetchIcon(new URL(`https://www.google.com/s2/favicons?domain=${parent}&sz=128`));
+      if (!blob) return;
+      showIcon(image, blob);
+
+      // Keep icons across visits, including before the proxy initializes.
+      if (blob.size <= 256 * 1024)
+        cache
+          ?.put(cacheKey, new Response(blob, { headers: { 'content-type': blob.type, 'x-saved': String(Date.now()) } }))
+          .catch(() => {});
+    } catch (error) {
+      console.warn('Unable to load application icon:', destination, error);
+    }
+  };
+
+  const prSet = (id, type) => {
+    const formElement = document.getElementById(id);
+    if (!formElement) return;
+
+    let prUrl =
+        (id === 'pr-sj' && sjSearchInput) ||
+        formElement.querySelector('input[type=text]'),
+      prAC = formElement.querySelector('#autocomplete'),
+      prGo2 = document.querySelectorAll(`#${id}.pr-go2, #${id} .pr-go2`);
+
+    const goProxMethod = (mode) => () => {
+        goProx[type](prUrl.value, mode);
+      },
+      searchMode = type === 'scramjet' ? 'stealth' : 'window';
+
+    if (prUrl) {
+      let enableSearch = false,
+        onCooldown = false;
+
+      prUrl.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.code === 'Enter' || e.code === 'NumpadEnter') {
+          e.preventDefault();
+          goProxMethod(searchMode)();
+        }
+      });
+
+      if (prAC) {
+        // Get autocomplete search results when typing in the omnibox.
+        prUrl.addEventListener('input', async (e) => {
+          // Prevent excessive fetch requests by restricting when requests are made.
+          if (enableSearch && !onCooldown) {
+            if (!e.target.value) {
+              prAC.textContent = '';
+              return;
+            }
+            const query = e.target.value;
+            if (e.isTrusted) {
+              onCooldown = true;
+              setTimeout(() => {
+                onCooldown = false;
+                // Refresh the autocomplete results after the cooldown ends.
+                if (query !== e.target.value)
+                  e.target.dispatchEvent(new Event('input'));
+              }, 600);
+            }
+
+            // Get autocomplete results from the selected search engine.
+            let searchType = readStorage('SearchEngine');
+            if (!(searchType in autocompletes)) searchType = defaultSearch;
+            const requestTime = new Date().toUTCString();
+            requestAC('https://' + autocompletes[searchType], query, {
+              searchType: searchType,
+              listElement: prAC,
+              time: requestTime,
+            });
+          }
+        });
+
+        // Show autocomplete results only if the omnibox is in focus.
+        prUrl.addEventListener('focus', () => {
+          // Don't show results if they were disabled by the user.
+          if (readStorage('UseAC') !== false) {
+            enableSearch = true;
+            prAC.classList.toggle('display-off', false);
+          }
+          prUrl.select();
+        });
+        prUrl.addEventListener('blur', (e) => {
+          enableSearch = false;
+
+          // Do not remove the autocomplete result list if it was being clicked.
+          if (e.relatedTarget) {
+            e.relatedTarget.focus();
+            if (document.activeElement.parentNode === prAC) return;
+          }
+
+          prAC.classList.toggle('display-off', true);
+        });
+
+        // Make the corresponding search query if a given suggestion was clicked.
+        prAC.addEventListener('click', (e) => {
+          const suggestion = e.target.closest('li');
+          if (!suggestionText.has(suggestion)) return;
+          suggestion.focus();
+          prUrl.value = suggestionText.get(suggestion);
+          goProxMethod(searchMode)();
+        });
+      }
+    }
+
+    prGo2.forEach((element) => {
+      element.addEventListener('click', goProxMethod('stealth'));
+    });
+  };
+
+  const iconSettled = (image) =>
+    !image.src || image.complete
+      ? Promise.resolve()
+      : new Promise((resolve) => {
+          image.addEventListener('load', resolve, { once: true });
+          image.addEventListener('error', resolve, { once: true });
+        });
+
+  const letterIcon = (name) =>
+    `data:image/svg+xml,${encodeURIComponent(
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#d5484f"/><text x="32" y="43" font-family="sans-serif" font-size="30" font-weight="700" fill="#fff" text-anchor="middle">${
+        [...name][0]?.toUpperCase().replace(/[&<>]/g, '') || '?'
+      }</text></svg>`
+    )}`;
+
+  const appIcons = [...document.querySelectorAll('[data-app]')].map((button) => {
+    const app = appPresets[button.dataset.app];
+    if (!app) return null;
+    if (button.tagName === 'BUTTON')
+      button.addEventListener('click', () => goProx.scramjet(app.url, 'stealth'));
+    const image = button.querySelector('img');
+    // Locally hosted apps ship their favicon inside the document, so only
+    // remote apps are loaded through the proxied icon loader here.
+    return (
+      image &&
+      (image.src
+        ? Promise.resolve()
+        : loadAppIcon(image, app.url, appIcon(app)).then(() => {
+            if (!image.src) image.src = letterIcon(app.name);
+            return iconSettled(image);
+          }))
+    );
+  });
+
+  const appTabs = [...document.querySelectorAll('.app-tab')];
+  appTabs.forEach((tab, index) =>
+    tab.addEventListener('click', () => {
+      appTabs.forEach((other) => {
+        other.classList.toggle('is-active', other === tab);
+        other.setAttribute('aria-selected', String(other === tab));
+      });
+      document.querySelectorAll('.app-grid [data-group]').forEach((card) => {
+        card.hidden = index > 0 && card.dataset.group !== String(index - 1);
+      });
+    })
+  );
+
+  const appsLoader = document.getElementById('apps-loader');
+  if (appsLoader) {
+    let loaderGone = false;
+    appsLoader.addEventListener('animationend', () => (loaderGone = true), { once: true });
+    Promise.allSettled(appIcons).then(() => {
+      if (!loaderGone) appsLoader.classList.add('apps-loader-done');
+    });
+  }
+
+  prSet('pr-sj', 'scramjet');
+
+  const banner = document.getElementById('banner');
+  if (banner) {
+    fetch(route("/assets/json/splash.json"), {
+      mode: 'same-origin',
+    }).then((response) => {
+      response.json().then((splashList) => {
+        banner.firstElementChild.innerHTML =
+          splashList[(Math.random() * splashList.length) | 0];
+      });
+    });
+  }
+
+  if (window.self === window.top) {
+    const launchType = readStorage('LaunchType');
+    let newWindow = null;
+
+    if (launchType === 'blank') {
+      newWindow = openBlankCloak();
+    } else if (launchType === 'blob') {
+      newWindow = openBlobCloak();
+    }
+
+    if (newWindow) {
+      window.location.replace('about:blank');
+      setTimeout(() => {
+        window.close();
+      }, 100);
+    }
+  }
+};
+if ('loading' === document.readyState)
+  addEventListener('DOMContentLoaded', preparePage);
+else preparePage();
+})();

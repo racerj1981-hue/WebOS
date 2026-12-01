@@ -1,0 +1,230 @@
+export const YOUTUBE_VIDEO_ID_RE = /^[a-zA-Z0-9_-]{11}$/;
+
+export interface YouTubeShortItem {
+  videoId: string;
+  title: string;
+  views: string;
+  thumbnail: string;
+}
+
+export interface ReelViewportRect {
+  top: number;
+  bottom: number;
+  height: number;
+  isActive?: boolean;
+}
+
+export function isValidYouTubeVideoId(videoId: unknown): videoId is string {
+  return typeof videoId === 'string' && YOUTUBE_VIDEO_ID_RE.test(videoId.trim());
+}
+
+export function isYouTubeHostname(hostname: string): boolean {
+  const clean = hostname.trim().toLowerCase();
+  return clean === 'youtube.com' || clean.endsWith('.youtube.com');
+}
+
+/**
+ * Returns true when the URL targets bare YouTube Shorts (`/shorts` or `/shorts/`)
+ * without an 11-character videoId.
+ */
+export function isBareYouTubeShortsUrl(rawUrl: string): boolean {
+  if (!rawUrl || typeof rawUrl !== 'string') return false;
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
+    if (!isYouTubeHostname(parsed.hostname)) return false;
+    return /^\/shorts\/?$/i.test(parsed.pathname);
+  } catch {
+    return false;
+  }
+}
+
+export function extractShortVideoIdFromLockup(lockup: unknown): string {
+  if (!lockup || typeof lockup !== 'object') return '';
+  const lv = lockup as Record<string, any>;
+  const fromEndpoint = lv?.onTap?.innertubeCommand?.reelWatchEndpoint?.videoId;
+  if (isValidYouTubeVideoId(fromEndpoint)) return fromEndpoint.trim();
+
+  const urlPath = lv?.onTap?.innertubeCommand?.commandMetadata?.webCommandMetadata?.url;
+  if (typeof urlPath === 'string') {
+    const match = urlPath.match(/\/shorts\/([a-zA-Z0-9_-]{11})(?:[/?#]|$)/);
+    if (match && isValidYouTubeVideoId(match[1])) return match[1];
+  }
+
+  const entityId = lv?.entityId;
+  if (typeof entityId === 'string') {
+    const m = entityId.match(/shorts-lockup-(?:item-)?([a-zA-Z0-9_-]{11})$/);
+    if (m && isValidYouTubeVideoId(m[1])) return m[1];
+  }
+  return '';
+}
+
+export function extractShortsQueueFromLockups(lockups: unknown[], limit = 24): YouTubeShortItem[] {
+  if (!Array.isArray(lockups) || limit <= 0) return [];
+  const seen = new Set<string>();
+  const out: YouTubeShortItem[] = [];
+
+  for (const raw of lockups) {
+    if (out.length >= limit) break;
+    const videoId = extractShortVideoIdFromLockup(raw);
+    if (!videoId || seen.has(videoId)) continue;
+    seen.add(videoId);
+
+    const lv = raw as Record<string, any>;
+    const rawTitle =
+      lv?.overlayMetadata?.primaryText?.content ||
+      lv?.accessibilityText ||
+      `YouTube Short (${videoId})`;
+    const rawViews = lv?.overlayMetadata?.secondaryText?.content || '';
+    const thumbSources = lv?.thumbnail?.sources;
+    const rawThumb =
+      (Array.isArray(thumbSources) && typeof thumbSources[0]?.url === 'string' && thumbSources[0].url) ||
+      `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
+
+    out.push({
+      videoId,
+      title: String(rawTitle).trim().slice(0, 140),
+      views: String(rawViews).trim().slice(0, 64),
+      thumbnail: rawThumb,
+    });
+  }
+  return out;
+}
+
+export function buildYouTubeShortsRedirectProxyPath(videoId: string): string | null {
+  const clean = typeof videoId === 'string' ? videoId.trim() : '';
+  if (!isValidYouTubeVideoId(clean)) return null;
+  return `/proxy/https/www.youtube.com/shorts/${clean}`;
+}
+
+export function extractYouTubeShortIdFromUrl(rawUrl: string): string | null {
+  if (!rawUrl || typeof rawUrl !== 'string') return null;
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+    if (!isYouTubeHostname(parsed.hostname)) return null;
+    const match = parsed.pathname.match(/^\/shorts\/([a-zA-Z0-9_-]{11})(?:\/|$)/i);
+    if (!match) return null;
+    return isValidYouTubeVideoId(match[1]) ? match[1] : null;
+  } catch {
+    return null;
+  }
+}
+
+export function escapeHtmlText(input: unknown): string {
+  return String(input ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+export function safeSerializeJsonForInlineScript(data: unknown): string {
+  return JSON.stringify(data)
+    .replace(/</g, '\\u003c')
+    .replace(/>/g, '\\u003e')
+    .replace(/&/g, '\\u0026')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
+}
+
+export function buildYouTubeShortsEmbedUrl(
+  videoId: string,
+  options?: {
+    origin?: string;
+    muted?: boolean;
+    useNoCookieProxy?: boolean;
+    nestedCrossOrigin?: boolean;
+  }
+): string | null {
+  const clean = typeof videoId === 'string' ? videoId.trim() : '';
+  if (!isValidYouTubeVideoId(clean)) return null;
+  const encodedId = encodeURIComponent(clean);
+  const base = options?.useNoCookieProxy
+    ? `/proxy/https/www.youtube-nocookie.com/embed/${encodedId}`
+    : `https://www.youtube.com/embed/${encodedId}`;
+  const params = [
+    'autoplay=1',
+    'controls=1',
+    'rel=0',
+    'playsinline=1',
+    'fs=1',
+    'modestbranding=1',
+  ];
+  if (!options?.nestedCrossOrigin && options?.origin && /^https?:\/\/[^/\s]+$/i.test(options.origin)) {
+    params.push('enablejsapi=1');
+    params.push(`origin=${encodeURIComponent(options.origin)}`);
+  }
+  if (options?.muted) {
+    params.push('mute=1');
+  }
+  return `${base}?${params.join('&')}`;
+}
+
+/**
+ * Picks the next or previous Short ID from a deduplicated queue.
+ * Never returns the same ID unless the queue has <= 1 distinct valid entry.
+ */
+export function pickNextShortVideoId(
+  queue: string[],
+  currentId: string,
+  direction: 'next' | 'prev'
+): string | null {
+  const validQueue: string[] = [];
+  const seen = new Set<string>();
+  for (const id of queue) {
+    const clean = typeof id === 'string' ? id.trim() : '';
+    if (!isValidYouTubeVideoId(clean) || seen.has(clean)) continue;
+    seen.add(clean);
+    validQueue.push(clean);
+  }
+  if (validQueue.length === 0) return null;
+
+  const cleanCurrent = typeof currentId === 'string' ? currentId.trim() : '';
+  const idx = validQueue.indexOf(cleanCurrent);
+  if (idx === -1) {
+    return direction === 'next' ? validQueue[0] : validQueue[validQueue.length - 1];
+  }
+  if (validQueue.length === 1) return null;
+  const nextIdx =
+    direction === 'next'
+      ? (idx + 1) % validQueue.length
+      : (idx - 1 + validQueue.length) % validQueue.length;
+  return validQueue[nextIdx];
+}
+
+/**
+ * Chooses the reel renderer index with the largest vertical overlap inside the viewport,
+ * preferring the reel closest to viewport center (and breaking ties with `isActive`).
+ */
+export function pickMostVisibleReelIndex(
+  rects: ReelViewportRect[],
+  viewportHeight: number
+): number {
+  if (!Array.isArray(rects) || rects.length === 0) return -1;
+  const vh = viewportHeight > 0 ? viewportHeight : 800;
+  const centerY = vh / 2;
+
+  let bestIndex = -1;
+  let bestScore = -Infinity;
+
+  for (let i = 0; i < rects.length; i++) {
+    const r = rects[i];
+    if (!r || r.height < 120) continue;
+    const visibleTop = Math.max(0, r.top);
+    const visibleBottom = Math.min(vh, r.bottom);
+    const visibleHeight = Math.max(0, visibleBottom - visibleTop);
+    if (visibleHeight <= 0) continue;
+
+    const midY = (r.top + r.bottom) / 2;
+    const centerPenalty = Math.abs(midY - centerY) * 0.35;
+    const activeBonus = r.isActive ? 24 : 0;
+    const score = visibleHeight - centerPenalty + activeBonus;
+    if (score > bestScore) {
+      bestScore = score;
+      bestIndex = i;
+    }
+  }
+  return bestIndex;
+}

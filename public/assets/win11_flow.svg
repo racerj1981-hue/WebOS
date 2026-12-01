@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" width="1920" height="1080" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#e8f1fb" />
+      <stop offset="45%" stop-color="#d5e6fa" />
+      <stop offset="100%" stop-color="#bfd9f8" />
+    </linearGradient>
+    <radialGradient id="glow1" cx="62%" cy="48%" r="48%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.9" />
+      <stop offset="55%" stop-color="#9cc6f8" stop-opacity="0.4" />
+      <stop offset="100%" stop-color="#9cc6f8" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="ribbon1" x1="15%" y1="85%" x2="88%" y2="12%">
+      <stop offset="0%" stop-color="#0f6cbd" stop-opacity="0.88" />
+      <stop offset="35%" stop-color="#3aa0f3" stop-opacity="0.92" />
+      <stop offset="70%" stop-color="#8764b8" stop-opacity="0.85" />
+      <stop offset="100%" stop-color="#e3a0d8" stop-opacity="0.9" />
+    </linearGradient>
+    <linearGradient id="ribbon2" x1="10%" y1="20%" x2="90%" y2="85%">
+      <stop offset="0%" stop-color="#60cdff" stop-opacity="0.85" />
+      <stop offset="50%" stop-color="#2b88d8" stop-opacity="0.9" />
+      <stop offset="100%" stop-color="#005a9e" stop-opacity="0.85" />
+    </linearGradient>
+    <linearGradient id="ribbon3" x1="0%" y1="60%" x2="100%" y2="40%">
+      <stop offset="0%" stop-color="#b4d6fa" stop-opacity="0.7" />
+      <stop offset="50%" stop-color="#ffffff" stop-opacity="0.82" />
+      <stop offset="100%" stop-color="#71afe5" stop-opacity="0.75" />
+    </linearGradient>
+  </defs>
+  <rect width="1920" height="1080" fill="url(#bg)" />
+  <rect width="1920" height="1080" fill="url(#glow1)" />
+  <path d="M-120,820 C240,560 560,920 960,540 C1320,190 1620,420 2060,160 L2060,440 C1640,680 1320,430 980,780 C620,1150 260,780 -120,1040 Z" fill="url(#ribbon2)" />
+  <path d="M-80,960 C340,620 640,340 1040,520 C1400,680 1660,260 2020,380 L2020,640 C1640,510 1380,920 1000,740 C620,560 320,840 -80,1120 Z" fill="url(#ribbon1)" />
+  <path d="M180,1140 C520,760 760,420 1120,460 C1420,490 1640,760 1980,580 L1980,760 C1620,930 1380,670 1100,640 C780,605 560,910 340,1140 Z" fill="url(#ribbon3)" />
+</svg>

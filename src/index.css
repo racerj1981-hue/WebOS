@@ -1,0 +1,1032 @@
+@import "tailwindcss";
+@custom-variant dark (&:is(.dark, .dark *));
+
+@layer base {
+  body {
+    margin: 0;
+    padding: 0;
+    user-select: none;
+    -webkit-user-select: none;
+    overflow: hidden;
+    font-family: 'Segoe UI Variable', 'Segoe UI', 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+
+  code, pre, .font-mono {
+    font-family: 'Cascadia Code', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+
+  .dark {
+    color-scheme: dark;
+  }
+
+  button:focus-visible,
+  [role="button"]:focus-visible,
+  a:focus-visible {
+    outline: 2px solid rgba(0, 103, 192, 0.72);
+    outline-offset: 1px;
+  }
+
+  .dark button:focus-visible,
+  .dark [role="button"]:focus-visible,
+  .dark a:focus-visible {
+    outline: 2px solid rgba(96, 205, 255, 0.78);
+    outline-offset: 1px;
+  }
+}
+
+/* Windows 11 Fluent progressive circular spinner */
+@keyframes win11-ring-spin {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes win11-ring-dash {
+  0% {
+    stroke-dasharray: 24, 120;
+    stroke-dashoffset: 0;
+  }
+  50% {
+    stroke-dasharray: 84, 120;
+    stroke-dashoffset: -24;
+  }
+  100% {
+    stroke-dasharray: 24, 120;
+    stroke-dashoffset: -113;
+  }
+}
+
+.win11-spinner-svg {
+  animation: win11-ring-spin 1.65s linear infinite;
+}
+
+.win11-spinner-circle {
+  stroke-dasharray: 24, 120;
+  stroke-dashoffset: 0;
+  stroke-linecap: round;
+  animation: win11-ring-dash 1.35s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+/* Custom slim scrollbar matching Windows 11 Fluent 2 style */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(110, 110, 118, 0.34);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(110, 110, 118, 0.56);
+}
+
+.dark ::-webkit-scrollbar-thumb {
+  background: rgba(180, 180, 190, 0.24);
+}
+
+.dark ::-webkit-scrollbar-thumb:hover {
+  background: rgba(180, 180, 190, 0.42);
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Windows 11 23H2/24H2 Fluent 2 Design System Tokens & Motion Curves */
+:root {
+  --win-accent: #0067C0;
+  --win-mica-light: rgba(243, 243, 243, 0.88);
+  --win-mica-dark: rgba(32, 32, 32, 0.88);
+}
+
+.win11-mica-card {
+  border-radius: 8px;
+  border: 1px solid rgba(0, 0, 0, 0.06);
+  background-color: rgba(255, 255, 255, 0.72);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
+}
+
+.dark .win11-mica-card {
+  border-color: rgba(255, 255, 255, 0.075);
+  background-color: rgba(255, 255, 255, 0.055);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.22);
+}
+
+@keyframes win11-window-open {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, var(--win-open-y, 10px), 0) scale(var(--win-open-scale, 0.935));
+  }
+  38% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes win11-window-close {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, var(--win-close-y, 8px), 0) scale(var(--win-close-scale, 0.935));
+  }
+}
+
+@keyframes win11-window-minimize {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  40% {
+    opacity: 0.92;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--min-dx, 0px), var(--min-dy, 180px), 0) scale(var(--min-scale, 0.42));
+  }
+}
+
+@keyframes win11-window-restore {
+  0% {
+    opacity: 0.001;
+    transform: translate3d(var(--min-dx, 0px), var(--min-dy, 180px), 0) scale(var(--min-scale, 0.42));
+  }
+  28% {
+    opacity: 0.96;
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes win11-wallpaper-fade-out {
+  0% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+.win11-wallpaper-fade-out {
+  will-change: opacity;
+  animation: win11-wallpaper-fade-out 320ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes win11-flyout-bottom {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 18px, 0) scale(0.988);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes win11-flyout-up {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 20px, 0) scale(0.985);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes win11-flyout-right {
+  0% {
+    opacity: 0;
+    transform: translate3d(26px, 0, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes win11-flyout-left {
+  0% {
+    opacity: 0;
+    transform: translate3d(-24px, 0, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes win11-slide-in-right {
+  0% {
+    opacity: 0;
+    transform: translate3d(16px, 0, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes win11-slide-in-left {
+  0% {
+    opacity: 0;
+    transform: translate3d(-16px, 0, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes win11-desktop-switch-right {
+  0% {
+    opacity: 0.72;
+    transform: translate3d(36px, 0, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes win11-desktop-switch-left {
+  0% {
+    opacity: 0.72;
+    transform: translate3d(-36px, 0, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+/* Authentic Windows 11 Taskbar Micro-Spring (subtle single lift on launch/focus, subtle single dip on minimize) */
+@keyframes win11-taskbar-bounce {
+  0% {
+    transform: translate3d(0, 1px, 0) scale(0.84);
+    animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  52% {
+    transform: translate3d(0, -2px, 0) scale(1.03);
+    animation-timing-function: cubic-bezier(0.33, 1, 0.68, 1);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes win11-taskbar-minimize-dip {
+  0% {
+    transform: translate3d(0, 0.5px, 0) scale(0.86);
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  45% {
+    transform: translate3d(0, 2.5px, 0) scale(0.92);
+    animation-timing-function: cubic-bezier(0.33, 1, 0.68, 1);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes win11-menu-pop {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -6px, 0) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes win11-topbar-drop {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -18px, 0) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes win11-snap-preview {
+  0% {
+    opacity: 0;
+    transform: scale(0.95);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes win11-osd-pop {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes win11-lock-curtain-up {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, -100%, 0);
+  }
+}
+
+@keyframes win11-fade-zoom {
+  0% {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.win11-window-prime {
+  transform-origin: var(--win-motion-origin, 50% 56%);
+  will-change: transform, opacity;
+  transition: none !important;
+  opacity: 0.001;
+  transform: translate3d(0, var(--win-open-y, 10px), 0) scale(var(--win-open-scale, 0.935));
+}
+
+.win11-window-open {
+  transform-origin: var(--win-motion-origin, 50% 56%);
+  will-change: transform, opacity;
+  transition: none !important;
+  animation: win11-window-open var(--win-open-duration, 240ms) cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.win11-window-close {
+  transform-origin: var(--win-motion-origin, 50% 56%);
+  will-change: transform, opacity;
+  transition: none !important;
+  pointer-events: none !important;
+  animation: win11-window-close var(--win-close-duration, 175ms) cubic-bezier(0.55, 0.055, 0.675, 0.19) forwards;
+}
+
+.win11-window-minimize {
+  transform-origin: center center;
+  will-change: transform, opacity;
+  transition: none !important;
+  pointer-events: none !important;
+  animation: win11-window-minimize 205ms cubic-bezier(0.36, 0, 0.66, 0.56) forwards;
+}
+
+.win11-window-minimized-hidden {
+  visibility: hidden !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+  transition: none !important;
+  transform: translate3d(var(--min-dx, 0px), var(--min-dy, 180px), 0) scale(var(--min-scale, 0.42));
+}
+
+.win11-window-restore-prime {
+  transform-origin: center center;
+  will-change: transform, opacity;
+  transition: none !important;
+  pointer-events: none !important;
+  opacity: 0.001;
+  transform: translate3d(var(--min-dx, 0px), var(--min-dy, 180px), 0) scale(var(--min-scale, 0.42));
+}
+
+.win11-window-restore {
+  transform-origin: center center;
+  will-change: transform, opacity;
+  transition: none !important;
+  animation: win11-window-restore 225ms cubic-bezier(0.1, 0.9, 0.2, 1) both;
+}
+
+.win11-flyout-bottom {
+  will-change: transform, opacity;
+  animation: win11-flyout-bottom 210ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.win11-flyout-up {
+  will-change: transform, opacity;
+  animation: win11-flyout-up 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.win11-flyout-right {
+  will-change: transform, opacity;
+  animation: win11-flyout-right 215ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.win11-flyout-left {
+  will-change: transform, opacity;
+  animation: win11-flyout-left 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.win11-slide-in-right {
+  will-change: transform, opacity;
+  animation: win11-slide-in-right 175ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.win11-slide-in-left {
+  will-change: transform, opacity;
+  animation: win11-slide-in-left 175ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.win11-desktop-switch-right {
+  will-change: transform, opacity;
+  animation: win11-desktop-switch-right 210ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.win11-desktop-switch-left {
+  will-change: transform, opacity;
+  animation: win11-desktop-switch-left 210ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.win11-taskbar-bounce {
+  transform-origin: center center;
+  will-change: transform;
+  animation: win11-taskbar-bounce 240ms both;
+}
+
+.win11-taskbar-minimize-dip {
+  transform-origin: center center;
+  will-change: transform;
+  animation: win11-taskbar-minimize-dip 210ms both;
+}
+
+/* Taskbar-only Fluent press feedback (desktop icons never use this) */
+.win11-icon-press-shell {
+  transform-origin: center center;
+  transition: transform 80ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.group:active .win11-icon-press-shell {
+  transform: scale(0.83);
+}
+
+.win11-running-pill {
+  transform-origin: center center;
+  will-change: transform, opacity, width;
+}
+
+.win11-running-pill-visible {
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scaleX(1);
+  transition:
+    opacity 220ms cubic-bezier(0.1, 0.9, 0.2, 1),
+    transform 240ms cubic-bezier(0.1, 0.9, 0.2, 1),
+    width 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 180ms ease;
+}
+
+.win11-running-pill-hidden {
+  opacity: 0;
+  transform: translate3d(0, 1.5px, 0) scaleX(0);
+  transition:
+    opacity 190ms cubic-bezier(0.1, 0.9, 0.2, 1),
+    transform 210ms cubic-bezier(0.1, 0.9, 0.2, 1),
+    width 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 180ms ease;
+}
+
+.win11-menu-pop {
+  will-change: transform, opacity;
+  animation: win11-menu-pop 145ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.win11-topbar-drop {
+  will-change: transform, opacity;
+  animation: win11-topbar-drop 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.win11-snap-preview {
+  will-change: transform, opacity;
+  animation: win11-snap-preview 160ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.win11-osd-pop {
+  will-change: transform, opacity;
+  animation: win11-osd-pop 160ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.win11-lock-curtain-up {
+  will-change: transform, opacity;
+  animation: win11-lock-curtain-up 340ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.win11-fade-zoom {
+  will-change: transform, opacity;
+  animation: win11-fade-zoom 210ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* Authentic Windows 11 23H2/24H2 Neutral Acrylic & Mica Materials */
+.win11-acrylic {
+  backdrop-filter: blur(44px) saturate(185%) brightness(1.02);
+  -webkit-backdrop-filter: blur(44px) saturate(185%) brightness(1.02);
+  background-image: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.28) 0%,
+    rgba(255, 255, 255, 0.05) 42%,
+    rgba(255, 255, 255, 0) 100%
+  );
+}
+
+.dark .win11-acrylic {
+  backdrop-filter: blur(44px) saturate(175%) brightness(0.96);
+  -webkit-backdrop-filter: blur(44px) saturate(175%) brightness(0.96);
+  background-image: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.055) 0%,
+    rgba(255, 255, 255, 0.012) 38%,
+    rgba(0, 0, 0, 0.04) 100%
+  );
+}
+
+/* Crystal Glass mode: brighter, silkier translucency with heightened wallpaper refraction */
+[data-glass-material="crystal"] .win11-acrylic {
+  backdrop-filter: blur(46px) saturate(215%) brightness(1.04);
+  -webkit-backdrop-filter: blur(46px) saturate(215%) brightness(1.04);
+  background-image:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.42) 0%, rgba(255, 255, 255, 0.09) 42%, rgba(255, 255, 255, 0.01) 100%),
+    radial-gradient(140% 90% at 50% 0%, rgba(255, 255, 255, 0.26) 0%, rgba(255, 255, 255, 0) 68%);
+}
+
+[data-glass-material="crystal"].dark .win11-acrylic,
+.dark [data-glass-material="crystal"] .win11-acrylic {
+  backdrop-filter: blur(46px) saturate(205%) brightness(1.02);
+  -webkit-backdrop-filter: blur(46px) saturate(205%) brightness(1.02);
+  background-image:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.1) 0%, rgba(255, 255, 255, 0.025) 40%, rgba(0, 0, 0, 0.06) 100%),
+    radial-gradient(140% 90% at 50% 0%, rgba(255, 255, 255, 0.07) 0%, rgba(255, 255, 255, 0) 68%);
+}
+
+/* Authentic Windows 11 Neutral Mica Window Luminosity */
+.win11-mica-window {
+  backdrop-filter: blur(44px) saturate(155%);
+  -webkit-backdrop-filter: blur(44px) saturate(155%);
+}
+
+[data-glass-material="crystal"] .win11-mica-window {
+  backdrop-filter: blur(48px) saturate(205%) brightness(1.02);
+  -webkit-backdrop-filter: blur(48px) saturate(205%) brightness(1.02);
+}
+
+/* Windows 11 Aero Peek (hover Show Desktop sliver) */
+.win11-aero-peek {
+  opacity: 0.07 !important;
+  pointer-events: none !important;
+  filter: blur(1px);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.55) !important;
+  transition: opacity 150ms cubic-bezier(0.1, 0.9, 0.2, 1), filter 150ms ease !important;
+}
+
+.window-frame {
+  contain: layout style;
+}
+
+[data-transparency="false"] .win11-acrylic,
+[data-transparency="false"] .win11-mica-window,
+[data-transparency="false"] .backdrop-blur-3xl,
+[data-transparency="false"] .backdrop-blur-2xl,
+[data-transparency="false"] .backdrop-blur-xl,
+[data-reduce-blur="true"] .win11-acrylic,
+[data-reduce-blur="true"] .win11-mica-window,
+[data-reduce-blur="true"] .backdrop-blur-3xl,
+[data-reduce-blur="true"] .backdrop-blur-2xl,
+[data-reduce-blur="true"] .backdrop-blur-xl,
+[data-reduce-blur="true"] .backdrop-blur-lg,
+[data-reduce-blur="true"] .backdrop-blur-md,
+[data-reduce-blur="true"] .backdrop-blur-sm,
+[data-reduce-blur="true"] .backdrop-blur-xs,
+[data-fps-boost="true"] .win11-acrylic,
+[data-fps-boost="true"] .win11-mica-window,
+[data-fps-boost="true"] .backdrop-blur-3xl,
+[data-fps-boost="true"] .backdrop-blur-2xl,
+[data-fps-boost="true"] .backdrop-blur-xl,
+[data-fps-boost="true"] .backdrop-blur-lg,
+[data-fps-boost="true"] .backdrop-blur-md,
+[data-fps-boost="true"] .backdrop-blur-xs {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+[data-reduce-blur="true"] .win11-acrylic,
+[data-reduce-blur="true"] .win11-mica-window {
+  background-color: #f3f3f3 !important;
+  background-image: none !important;
+}
+
+[data-reduce-blur="true"].dark .win11-acrylic,
+.dark [data-reduce-blur="true"] .win11-acrylic,
+[data-reduce-blur="true"].dark .win11-mica-window,
+.dark [data-reduce-blur="true"] .win11-mica-window {
+  background-color: #202020 !important;
+  background-image: none !important;
+}
+
+[data-animations="false"] .win11-window-open,
+[data-animations="false"] .win11-window-close,
+[data-animations="false"] .win11-window-minimize,
+[data-animations="false"] .win11-window-restore,
+[data-animations="false"] .win11-flyout-bottom,
+[data-animations="false"] .win11-flyout-up,
+[data-animations="false"] .win11-flyout-right,
+[data-animations="false"] .win11-flyout-left,
+[data-animations="false"] .win11-slide-in-right,
+[data-animations="false"] .win11-slide-in-left,
+[data-animations="false"] .win11-desktop-switch-right,
+[data-animations="false"] .win11-desktop-switch-left,
+[data-animations="false"] .win11-taskbar-bounce,
+[data-animations="false"] .win11-taskbar-minimize-dip,
+[data-animations="false"] .win11-menu-pop,
+[data-animations="false"] .win11-topbar-drop,
+[data-animations="false"] .win11-snap-preview,
+[data-animations="false"] .win11-osd-pop,
+[data-animations="false"] .win11-fade-zoom,
+[data-reduce-animations="true"] .win11-window-open,
+[data-reduce-animations="true"] .win11-window-close,
+[data-reduce-animations="true"] .win11-window-minimize,
+[data-reduce-animations="true"] .win11-window-restore,
+[data-reduce-animations="true"] .win11-flyout-bottom,
+[data-reduce-animations="true"] .win11-flyout-up,
+[data-reduce-animations="true"] .win11-flyout-right,
+[data-reduce-animations="true"] .win11-flyout-left,
+[data-reduce-animations="true"] .win11-slide-in-right,
+[data-reduce-animations="true"] .win11-slide-in-left,
+[data-reduce-animations="true"] .win11-desktop-switch-right,
+[data-reduce-animations="true"] .win11-desktop-switch-left,
+[data-reduce-animations="true"] .win11-taskbar-bounce,
+[data-reduce-animations="true"] .win11-taskbar-minimize-dip,
+[data-reduce-animations="true"] .win11-menu-pop,
+[data-reduce-animations="true"] .win11-topbar-drop,
+[data-reduce-animations="true"] .win11-snap-preview,
+[data-reduce-animations="true"] .win11-osd-pop,
+[data-reduce-animations="true"] .win11-fade-zoom,
+[data-fps-boost="true"] .win11-window-open,
+[data-fps-boost="true"] .win11-window-close,
+[data-fps-boost="true"] .win11-window-minimize,
+[data-fps-boost="true"] .win11-window-restore,
+[data-fps-boost="true"] .win11-flyout-bottom,
+[data-fps-boost="true"] .win11-flyout-up,
+[data-fps-boost="true"] .win11-flyout-right,
+[data-fps-boost="true"] .win11-flyout-left,
+[data-fps-boost="true"] .win11-slide-in-right,
+[data-fps-boost="true"] .win11-slide-in-left,
+[data-fps-boost="true"] .win11-desktop-switch-right,
+[data-fps-boost="true"] .win11-desktop-switch-left,
+[data-fps-boost="true"] .win11-taskbar-bounce,
+[data-fps-boost="true"] .win11-taskbar-minimize-dip,
+[data-fps-boost="true"] .win11-menu-pop,
+[data-fps-boost="true"] .win11-topbar-drop,
+[data-fps-boost="true"] .win11-snap-preview,
+[data-fps-boost="true"] .win11-osd-pop,
+[data-fps-boost="true"] .win11-fade-zoom {
+  animation: none !important;
+}
+
+[data-animations="false"] .window-frame,
+[data-reduce-animations="true"] .window-frame,
+[data-fps-boost="true"] .window-frame {
+  transition: none !important;
+}
+
+[data-reduce-shadows="true"] .window-frame,
+[data-fps-boost="true"] .window-frame {
+  contain: layout style paint;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.16) !important;
+}
+
+[data-reduce-shadows="true"] .desktop-shortcut div,
+[data-reduce-shadows="true"] .drop-shadow,
+[data-reduce-shadows="true"] .drop-shadow-md,
+[data-reduce-shadows="true"] .drop-shadow-lg {
+  filter: none !important;
+}
+
+[data-reduce-animations="true"] .win11-taskbar-hover,
+[data-reduce-animations="true"] .win11-tile-hover,
+[data-reduce-animations="true"] .win11-control,
+[data-reduce-animations="true"] .win11-menu-item,
+[data-fps-boost="true"] .win11-taskbar-hover,
+[data-fps-boost="true"] .win11-tile-hover,
+[data-fps-boost="true"] .win11-control,
+[data-fps-boost="true"] .win11-menu-item {
+  transition: none !important;
+}
+
+[data-reduce-wallpaper="true"] .window-frame {
+  will-change: auto !important;
+}
+
+[data-reduce-wallpaper="true"] img {
+  image-rendering: auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .win11-window-open,
+  .win11-window-close,
+  .win11-window-minimize,
+  .win11-window-restore,
+  .win11-wallpaper-fade-out,
+  .win11-flyout-bottom,
+  .win11-flyout-up,
+  .win11-flyout-right,
+  .win11-flyout-left,
+  .win11-slide-in-right,
+  .win11-slide-in-left,
+  .win11-desktop-switch-right,
+  .win11-desktop-switch-left,
+  .win11-taskbar-bounce,
+  .win11-taskbar-minimize-dip,
+  .win11-menu-pop,
+  .win11-topbar-drop,
+  .win11-snap-preview,
+  .win11-osd-pop,
+  .win11-fade-zoom {
+    animation: none !important;
+  }
+}
+
+@layer components {
+  /* Authentic Windows 11 24H2 Taskbar Button Hover & Pressed Surfaces (crisp 4px plate, specular top edge) */
+  .win11-taskbar-hover {
+    border-radius: 4px;
+    border: 1px solid transparent;
+    transition: background-color 90ms cubic-bezier(0.16, 1, 0.3, 1), border-color 90ms ease;
+  }
+
+  .win11-taskbar-hover:hover {
+    background-color: rgba(255, 255, 255, 0.72);
+    border-color: rgba(0, 0, 0, 0.055);
+    border-top-color: rgba(255, 255, 255, 0.9);
+  }
+
+  .dark .win11-taskbar-hover:hover {
+    background-color: rgba(255, 255, 255, 0.082);
+    border-color: rgba(255, 255, 255, 0.075);
+    border-top-color: rgba(255, 255, 255, 0.13);
+  }
+
+  .win11-taskbar-hover:active {
+    background-color: rgba(255, 255, 255, 0.48);
+    border-color: rgba(0, 0, 0, 0.045);
+  }
+
+  .dark .win11-taskbar-hover:active {
+    background-color: rgba(255, 255, 255, 0.048);
+    border-color: rgba(255, 255, 255, 0.05);
+  }
+
+  /* Authentic Windows 11 multi-window stacked card peeking edge behind active/open taskbar button */
+  .win11-taskbar-multi-stack::after {
+    content: '';
+    position: absolute;
+    top: 1px;
+    bottom: 1px;
+    right: -3.5px;
+    width: 3.5px;
+    border-top-right-radius: 4px;
+    border-bottom-right-radius: 4px;
+    background-color: rgba(255, 255, 255, 0.44);
+    border: 1px solid rgba(0, 0, 0, 0.075);
+    border-left: none;
+    pointer-events: none;
+  }
+
+  .dark .win11-taskbar-multi-stack::after {
+    background-color: rgba(255, 255, 255, 0.06);
+    border-color: rgba(255, 255, 255, 0.09);
+  }
+
+  /* Authentic Windows 11 Start / Search / Flyout Tile Surface */
+  .win11-tile-hover {
+    border-radius: 4px;
+    border: 1px solid transparent;
+    transition: background-color 90ms cubic-bezier(0.16, 1, 0.3, 1), border-color 90ms ease;
+  }
+
+  .win11-tile-hover:hover {
+    background-color: rgba(255, 255, 255, 0.66);
+    border-color: rgba(0, 0, 0, 0.05);
+  }
+
+  .dark .win11-tile-hover:hover {
+    background-color: rgba(255, 255, 255, 0.075);
+    border-color: rgba(255, 255, 255, 0.06);
+  }
+
+  .win11-tile-hover:active {
+    background-color: rgba(255, 255, 255, 0.42);
+  }
+
+  .dark .win11-tile-hover:active {
+    background-color: rgba(255, 255, 255, 0.045);
+  }
+
+  /* Suppress any hover/active/focus box highlight while grabbing, dragging, or settling pinned apps, while letting the active glass plate dissolve smoothly */
+  .win11-drag-no-highlight,
+  .win11-drag-no-highlight:hover,
+  .win11-drag-no-highlight:active,
+  .win11-drag-no-highlight:focus,
+  .win11-drag-no-highlight:focus-visible,
+  .dark .win11-drag-no-highlight,
+  .dark .win11-drag-no-highlight:hover,
+  .dark .win11-drag-no-highlight:active,
+  .dark .win11-drag-no-highlight:focus,
+  .dark .win11-drag-no-highlight:focus-visible {
+    background-color: transparent !important;
+    border-color: transparent !important;
+    box-shadow: none !important;
+    outline: none !important;
+    transition: background-color 180ms cubic-bezier(0.1, 0.9, 0.2, 1), border-color 180ms ease, box-shadow 180ms ease !important;
+  }
+}
+
+/* Prevent open browser/embedded iframes from stealing pointer events while dragging windows, desktop icons, marquees, explorer items, or pinned apps */
+[data-dragging-pinned="true"] iframe,
+[data-dragging-active="true"] iframe {
+  pointer-events: none !important;
+}
+
+/* WinUI 3 Standard Raised Control Button */
+.win11-control {
+  border-radius: 4px;
+  background-color: rgba(255, 255, 255, 0.72);
+  border: 1px solid rgba(0, 0, 0, 0.06);
+  border-bottom-color: rgba(0, 0, 0, 0.16);
+  transition: background-color 65ms ease, border-color 65ms ease;
+}
+
+.win11-control:hover {
+  background-color: rgba(249, 249, 249, 0.56);
+}
+
+.win11-control:active {
+  background-color: rgba(249, 249, 249, 0.32);
+  border-bottom-color: rgba(0, 0, 0, 0.06);
+}
+
+.dark .win11-control {
+  background-color: rgba(255, 255, 255, 0.0605);
+  border-color: rgba(255, 255, 255, 0.07);
+  border-top-color: rgba(255, 255, 255, 0.095);
+}
+
+.dark .win11-control:hover {
+  background-color: rgba(255, 255, 255, 0.085);
+}
+
+.dark .win11-control:active {
+  background-color: rgba(255, 255, 255, 0.042);
+  border-top-color: rgba(255, 255, 255, 0.06);
+}
+
+/* Windows 11 MenuFlyoutItem */
+.win11-menu-item {
+  border-radius: 4px;
+  transition: background-color 55ms ease;
+}
+
+.win11-menu-item:hover {
+  background-color: rgba(0, 0, 0, 0.038);
+}
+
+.dark .win11-menu-item:hover {
+  background-color: rgba(255, 255, 255, 0.062);
+}
+
+.win11-menu-item:active {
+  background-color: rgba(0, 0, 0, 0.06);
+}
+
+.dark .win11-menu-item:active {
+  background-color: rgba(255, 255, 255, 0.04);
+}
+
+/* WinUI 3 TextBox Bottom Accent Bar on Focus */
+.win11-input-focus {
+  border-bottom-width: 1px;
+  border-bottom-color: rgba(0, 0, 0, 0.44);
+  transition: border-color 100ms ease, box-shadow 100ms ease, background-color 100ms ease;
+}
+
+.dark .win11-input-focus {
+  border-bottom-color: rgba(255, 255, 255, 0.54);
+}
+
+.win11-input-focus:focus-within {
+  border-bottom-color: var(--win-accent);
+  box-shadow: inset 0 -1.5px 0 0 var(--win-accent);
+}
+
+/* Authentic Windows 11 Start Menu Pill Search Input (clean ring, no curved bottom bleed) */
+.win11-start-search {
+  transition: border-color 110ms ease, background-color 110ms ease, box-shadow 110ms ease;
+}
+
+.win11-start-search:focus-within {
+  border-color: rgba(0, 103, 192, 0.55);
+  box-shadow: 0 0 0 1px rgba(0, 103, 192, 0.22);
+}
+
+.dark .win11-start-search:focus-within {
+  border-color: rgba(96, 205, 255, 0.65);
+  box-shadow: 0 0 0 1px rgba(96, 205, 255, 0.22);
+}
+
+/* Windows 11 Fluent 2 Slider: stationary outer thumb, inner accent dot expands cleanly on hover */
+input[type="range"].win11-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 4px;
+  border-radius: 9999px;
+  background: rgba(0, 0, 0, 0.16);
+  outline: none;
+  touch-action: none;
+}
+
+.dark input[type="range"].win11-slider {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+input[type="range"].win11-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 9999px;
+  background: var(--win-accent);
+  border: 5px solid #ffffff;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.09), 0 1.5px 4px rgba(0, 0, 0, 0.2);
+  cursor: pointer;
+  will-change: border-width, transform, box-shadow;
+  transition: border-width 130ms cubic-bezier(0.1, 0.9, 0.2, 1), transform 130ms cubic-bezier(0.1, 0.9, 0.2, 1), box-shadow 130ms ease;
+}
+
+.dark input[type="range"].win11-slider::-webkit-slider-thumb {
+  background: #60cdff;
+  border-color: #454545;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.1), 0 1.5px 5px rgba(0, 0, 0, 0.48);
+}
+
+input[type="range"].win11-slider:hover::-webkit-slider-thumb {
+  border-width: 3.5px;
+  transform: scale(1.03);
+}
+
+input[type="range"].win11-slider:active::-webkit-slider-thumb {
+  border-width: 6.25px;
+  transform: scale(0.98);
+}
+
+/* Authentic Chrome 2px indeterminate top loading progress bar */
+@keyframes chrome-loading-slide {
+  0% {
+    transform: translateX(-100%) scaleX(0.35);
+  }
+  50% {
+    transform: translateX(20%) scaleX(0.6);
+  }
+  100% {
+    transform: translateX(135%) scaleX(0.35);
+  }
+}
+
+.chrome-loading-bar {
+  animation: chrome-loading-slide 1.25s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  transform-origin: left center;
+}
+
+
+

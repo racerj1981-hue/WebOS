@@ -1,0 +1,6 @@
+{
+  "name": "Windows 11 Online Emulator",
+  "description": "A fully functional Windows 11 desktop emulator featuring authentic Fluent Design, Mica material, multi-window management, Start Menu, working File Explorer with cloud storage, Browser, Command Prompt, and custom Settings.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

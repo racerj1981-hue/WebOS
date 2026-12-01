@@ -1,0 +1,233 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+const BACKEND_STORAGE_KEY = 'win11_backend_url_v1';
+let runtimeBackendUnavailable = false;
+
+export function markRuntimeBackendUnavailable(): void {
+  runtimeBackendUnavailable = true;
+}
+
+export function resetRuntimeBackendUnavailable(): void {
+  runtimeBackendUnavailable = false;
+}
+
+const STATIC_HOST_SUFFIXES = [
+  '.github.io',
+  '.pages.dev',
+  '.netlify.app',
+  '.surge.sh',
+  '.gitlab.io',
+];
+
+const YOUTUBE_HOSTS = new Set([
+  'youtube.com',
+  'www.youtube.com',
+  'm.youtube.com',
+  'music.youtube.com',
+  'youtu.be',
+  'youtube-nocookie.com',
+  'www.youtube-nocookie.com',
+]);
+
+const VIDEO_ID_RE = /^[a-zA-Z0-9_-]{11}$/;
+
+/**
+ * Resolves a public asset path (e.g. '/assets/bloom_light.jpg') against Vite's
+ * configured BASE_URL so assets load cleanly both at root ('/') and on GitHub Pages
+ * project subpaths ('https://<user>.github.io/<repo>/').
+ */
+export function resolvePublicAssetUrl(
+  assetPath: string,
+  baseUrlOverride?: string
+): string {
+  const raw = String(assetPath || '').trim();
+  if (!raw) return raw;
+  if (/^(?:https?:|data:|blob:)/i.test(raw)) return raw;
+
+  let base = baseUrlOverride;
+  if (base === undefined) {
+    try {
+      const viteBase = (import.meta as any)?.env?.BASE_URL;
+      base = typeof viteBase === 'string' && viteBase ? viteBase : './';
+    } catch {
+      base = './';
+    }
+  }
+
+  const normalizedBase = base.endsWith('/') ? base : `${base}/`;
+  const strippedPath = raw.replace(/^\.\/+/, '').replace(/^\/+/, '');
+  return `${normalizedBase}${strippedPath}`;
+}
+
+/**
+ * Strictly validates and normalizes an optional companion backend origin URL
+ * (only http:// and https:// origins are accepted; rejects javascript:, data:, etc.).
+ */
+export function normalizeBackendBaseUrl(raw?: string | null): string {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) return '';
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return '';
+    return `${parsed.origin}${parsed.pathname.replace(/\/+$/, '')}`;
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * Reads an optional companion Node.js backend base URL from Vite env (`VITE_BACKEND_URL`)
+ * or user-configured localStorage override (for GitHub Pages + external Express backend).
+ */
+export function getConfiguredBackendBaseUrl(): string {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      const stored = normalizeBackendBaseUrl(window.localStorage.getItem(BACKEND_STORAGE_KEY));
+      if (stored) return stored;
+    }
+  } catch {
+    // ignore storage errors
+  }
+
+  try {
+    const envUrl = (import.meta as any)?.env?.VITE_BACKEND_URL;
+    const normalized = normalizeBackendBaseUrl(typeof envUrl === 'string' ? envUrl : '');
+    if (normalized) return normalized;
+  } catch {
+    // ignore env errors
+  }
+
+  return '';
+}
+
+export function saveConfiguredBackendBaseUrl(raw: string): string {
+  const normalized = normalizeBackendBaseUrl(raw);
+  if (normalized) {
+    runtimeBackendUnavailable = false;
+  }
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      if (normalized) {
+        window.localStorage.setItem(BACKEND_STORAGE_KEY, normalized);
+      } else {
+        window.localStorage.removeItem(BACKEND_STORAGE_KEY);
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return normalized;
+}
+
+/**
+ * Returns true when running on a static-only host (such as GitHub Pages *.github.io)
+ * where no same-origin Node.js Express server is attached.
+ */
+export function isStaticHostingHostname(hostname?: string): boolean {
+  const host = String(
+    hostname !== undefined
+      ? hostname
+      : typeof window !== 'undefined'
+      ? window.location.hostname
+      : ''
+  )
+    .trim()
+    .toLowerCase();
+
+  if (!host) return false;
+  return STATIC_HOST_SUFFIXES.some((suffix) => host.endsWith(suffix));
+}
+
+export function isStaticHostingWithoutBackend(
+  hostname?: string,
+  backendOverride?: string
+): boolean {
+  const backend =
+    backendOverride !== undefined
+      ? normalizeBackendBaseUrl(backendOverride)
+      : getConfiguredBackendBaseUrl();
+  if (backend) return false;
+  if (hostname === undefined && runtimeBackendUnavailable) return true;
+  return isStaticHostingHostname(hostname);
+}
+
+/**
+ * Joins an API/proxy route (e.g. '/api/search?q=...') with the optional companion
+ * backend base URL when configured, or returns the same-origin path otherwise.
+ */
+export function resolveBackendUrl(path: string, backendBaseOverride?: string): string {
+  const cleanPath = path.startsWith('/') ? path : `/${path}`;
+  const base =
+    backendBaseOverride !== undefined
+      ? normalizeBackendBaseUrl(backendBaseOverride)
+      : getConfiguredBackendBaseUrl();
+  return base ? `${base}${cleanPath}` : cleanPath;
+}
+
+/**
+ * Extracts a valid 11-character YouTube video ID from watch, shorts, embed, or youtu.be URLs.
+ */
+export function extractYouTubeVideoId(rawUrl: string): string | null {
+  try {
+    const parsed = new URL(rawUrl.trim());
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+    const host = parsed.hostname.toLowerCase();
+    if (!YOUTUBE_HOSTS.has(host)) return null;
+
+    if (host === 'youtu.be') {
+      const seg = parsed.pathname.replace(/^\/+/, '').split('/')[0] || '';
+      return VIDEO_ID_RE.test(seg) ? seg : null;
+    }
+
+    const vParam = parsed.searchParams.get('v') || '';
+    if (VIDEO_ID_RE.test(vParam)) return vParam;
+
+    const match = parsed.pathname.match(/^\/(?:shorts|embed|live)\/([a-zA-Z0-9_-]{11})(?:[/?#]|$)/i);
+    if (match && VIDEO_ID_RE.test(match[1])) return match[1];
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Resolves the best client-side URL when browsing on static GitHub Pages without a proxy server.
+ * YouTube videos/Shorts play natively via youtube.com/embed without any backend.
+ */
+export function resolveStaticBrowserTarget(rawUrl: string): {
+  kind: 'youtube-embed' | 'direct';
+  url: string;
+} {
+  const ytId = extractYouTubeVideoId(rawUrl);
+  if (ytId) {
+    return {
+      kind: 'youtube-embed',
+      url: `https://www.youtube.com/embed/${ytId}?autoplay=1&controls=1&rel=0&playsinline=1&fs=1&modestbranding=1`,
+    };
+  }
+  return { kind: 'direct', url: rawUrl };
+}
+
+/**
+ * Resolves a site favicon URL. On static GitHub Pages without a backend, uses
+ * Google's public S2 favicon service instead of a missing same-origin `/api/favicon`.
+ */
+export function resolveFaviconUrl(
+  domain: string,
+  hostname?: string,
+  backendBaseOverride?: string
+): string {
+  const cleanDomain = String(domain || '').trim();
+  if (!cleanDomain) return '';
+  if (isStaticHostingWithoutBackend(hostname, backendBaseOverride)) {
+    return `https://www.google.com/s2/favicons?domain=${encodeURIComponent(cleanDomain)}&sz=32`;
+  }
+  return resolveBackendUrl(
+    `/api/favicon?domain=${encodeURIComponent(cleanDomain)}`,
+    backendBaseOverride
+  );
+}
+
