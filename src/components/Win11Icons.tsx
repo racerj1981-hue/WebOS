@@ -24,26 +24,33 @@ export const Win11Logo: React.FC<IconProps> = ({ className = '', size = 20 }) =>
     >
       <defs>
         <linearGradient id={`win11-tl-${uid}`} x1="2" y1="2" x2="11.5" y2="11.5" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#56D2FF" />
-          <stop offset="100%" stopColor="#26A9F5" />
+          <stop offset="0%" stopColor="#6CE0FF" />
+          <stop offset="55%" stopColor="#35B8FA" />
+          <stop offset="100%" stopColor="#1B9BF0" />
         </linearGradient>
         <linearGradient id={`win11-tr-${uid}`} x1="12.5" y1="2" x2="22" y2="11.5" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#3BC0FD" />
-          <stop offset="100%" stopColor="#128EE2" />
+          <stop offset="0%" stopColor="#48C9FE" />
+          <stop offset="55%" stopColor="#1E9EEB" />
+          <stop offset="100%" stopColor="#0E84D8" />
         </linearGradient>
         <linearGradient id={`win11-bl-${uid}`} x1="2" y1="12.5" x2="11.5" y2="22" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#22A4F2" />
-          <stop offset="100%" stopColor="#0779D1" />
+          <stop offset="0%" stopColor="#2DAEF6" />
+          <stop offset="55%" stopColor="#1088DF" />
+          <stop offset="100%" stopColor="#066FC7" />
         </linearGradient>
         <linearGradient id={`win11-br-${uid}`} x1="12.5" y1="12.5" x2="22" y2="22" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#0E88DC" />
-          <stop offset="100%" stopColor="#0066BE" />
+          <stop offset="0%" stopColor="#1692E3" />
+          <stop offset="55%" stopColor="#0876CC" />
+          <stop offset="100%" stopColor="#005CB3" />
         </linearGradient>
       </defs>
-      <rect x="2" y="2" width="9.45" height="9.45" rx="0.45" fill={`url(#win11-tl-${uid})`} />
-      <rect x="12.55" y="2" width="9.45" height="9.45" rx="0.45" fill={`url(#win11-tr-${uid})`} />
-      <rect x="2" y="12.55" width="9.45" height="9.45" rx="0.45" fill={`url(#win11-bl-${uid})`} />
-      <rect x="12.55" y="12.55" width="9.45" height="9.45" rx="0.45" fill={`url(#win11-br-${uid})`} />
+      <rect x="2" y="2" width="9.45" height="9.45" rx="0.65" fill={`url(#win11-tl-${uid})`} />
+      <rect x="12.55" y="2" width="9.45" height="9.45" rx="0.65" fill={`url(#win11-tr-${uid})`} />
+      <rect x="2" y="12.55" width="9.45" height="9.45" rx="0.65" fill={`url(#win11-bl-${uid})`} />
+      <rect x="12.55" y="12.55" width="9.45" height="9.45" rx="0.65" fill={`url(#win11-br-${uid})`} />
+      {/* Subtle Fluent glass specular edge along top panes */}
+      <rect x="2.35" y="2.35" width="8.75" height="0.7" rx="0.35" fill="#FFFFFF" fillOpacity="0.32" />
+      <rect x="12.9" y="2.35" width="8.75" height="0.7" rx="0.35" fill="#FFFFFF" fillOpacity="0.24" />
     </svg>
   );
 };
@@ -121,19 +128,39 @@ export const TerminalIcon: React.FC<IconProps> = ({ className = '', size = 32 })
   return (
     <svg width={size} height={size} viewBox="0 0 48 48" fill="none" className={`select-none ${className}`} aria-hidden="true">
       <defs>
-        <linearGradient id={`term-bg-${uid}`} x1="4" y1="6" x2="44" y2="42" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#3B3E44" />
-          <stop offset="100%" stopColor="#1B1D20" />
+        <linearGradient id={`term-bg-${uid}`} x1="4" y1="7" x2="44" y2="41" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#43474F" />
+          <stop offset="48%" stopColor="#2A2D33" />
+          <stop offset="100%" stopColor="#16181C" />
+        </linearGradient>
+        <linearGradient id={`term-bar-${uid}`} x1="4" y1="7" x2="44" y2="15" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#525761" />
+          <stop offset="100%" stopColor="#353941" />
+        </linearGradient>
+        <linearGradient id={`term-chevron-${uid}`} x1="11" y1="21" x2="21" y2="34" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#FFFFFF" />
+          <stop offset="100%" stopColor="#CBD5E1" />
+        </linearGradient>
+        <linearGradient id={`term-line-${uid}`} x1="23" y1="30" x2="36" y2="34" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#F8FAFC" />
+          <stop offset="100%" stopColor="#94A3B8" />
         </linearGradient>
       </defs>
-      <rect x="4" y="7" width="40" height="34" rx="5" fill={`url(#term-bg-${uid})`} stroke="#555A62" strokeWidth="1.2" />
-      {/* Authentic Windows Terminal top tab bar */}
-      <path d="M4 12C4 9.23858 6.23858 7 9 7H39C41.7614 7 44 9.23858 44 12V15H4V12Z" fill="#2A2D32" />
-      <rect x="8" y="9.5" width="11" height="5.5" rx="2" fill="#464A52" />
-      <rect x="21" y="9.5" width="11" height="5.5" rx="2" fill="#32353B" />
-      {/* Crisp >_ prompt */}
-      <path d="M13 23L19.5 27.5L13 32" stroke="#5CE67E" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" />
-      <line x1="23" y1="32" x2="34" y2="32" stroke="#F3F4F6" strokeWidth="2.8" strokeLinecap="round" />
+      {/* Subtle grounded drop shadow */}
+      <rect x="4" y="8.5" width="40" height="33.5" rx="5.5" fill="#000000" fillOpacity="0.22" />
+      {/* Anodized Windows Terminal chassis */}
+      <rect x="4" y="7" width="40" height="34" rx="5.5" fill={`url(#term-bg-${uid})`} stroke="#6B7280" strokeOpacity="0.45" strokeWidth="1" />
+      {/* Official Windows 11 Terminal multi-tab strip */}
+      <path d="M4.5 12C4.5 9.5 6.5 7.5 9 7.5H39C41.5 7.5 43.5 9.5 43.5 12V15.5H4.5V12Z" fill={`url(#term-bar-${uid})`} />
+      {/* Active left tab + recessed secondary tabs */}
+      <path d="M7.5 11.4C7.5 10.1 8.5 9 9.8 9H17.6C18.9 9 19.9 10.1 19.9 11.4V15.5H7.5V11.4Z" fill="#2A2D33" />
+      <rect x="21.5" y="9.8" width="9.2" height="4.4" rx="1.5" fill="#23262C" fillOpacity="0.72" />
+      <rect x="32.3" y="9.8" width="7.2" height="4.4" rx="1.5" fill="#23262C" fillOpacity="0.48" />
+      {/* Top specular glass rim */}
+      <path d="M9 8H39" stroke="#FFFFFF" strokeOpacity="0.26" strokeWidth="0.9" strokeLinecap="round" />
+      {/* Official crisp bold >_ prompt */}
+      <path d="M12.5 22.2L20.2 27.6L12.5 33" stroke={`url(#term-chevron-${uid})`} strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" />
+      <line x1="23.2" y1="33" x2="35" y2="33" stroke={`url(#term-line-${uid})`} strokeWidth="3.2" strokeLinecap="round" />
     </svg>
   );
 };
@@ -170,43 +197,17 @@ export const ThreeDViewerIcon: React.FC<IconProps> = ({ className = '', size = 3
   );
 };
 
-export const NotepadIcon: React.FC<IconProps> = ({ className = '', size = 32 }) => {
-  const uid = React.useId().replace(/:/g, '');
-  return (
-    <svg width={size} height={size} viewBox="0 0 48 48" fill="none" className={`select-none ${className}`} aria-hidden="true">
-      <defs>
-        <linearGradient id={`np-top-${uid}`} x1="8" y1="7" x2="40" y2="16" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#0B6FB8" />
-          <stop offset="100%" stopColor="#004982" />
-        </linearGradient>
-        <linearGradient id={`np-body-${uid}`} x1="9" y1="12" x2="39" y2="43" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#50E2FF" />
-          <stop offset="52%" stopColor="#1BB2F5" />
-          <stop offset="100%" stopColor="#0078D4" />
-        </linearGradient>
-        <linearGradient id={`np-page-${uid}`} x1="12" y1="14" x2="36" y2="40" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#FFFFFF" />
-          <stop offset="100%" stopColor="#EDF5FC" />
-        </linearGradient>
-      </defs>
-      {/* Back cover shadow layer */}
-      <rect x="8.5" y="9" width="31" height="34" rx="5.5" fill="#005A9E" fillOpacity="0.32" />
-      {/* Front Vibrant Fluent Notepad Cover */}
-      <rect x="8" y="7.5" width="32" height="34" rx="5.2" fill={`url(#np-body-${uid})`} />
-      {/* Crisp white lined page */}
-      <rect x="11" y="13.5" width="26" height="25.5" rx="3" fill={`url(#np-page-${uid})`} />
-      {/* Fluent Notepad dark-blue top binding + sculpted spiral tabs */}
-      <path d="M8 12.2C8 9.6 10.1 7.5 12.7 7.5H35.3C37.9 7.5 40 9.6 40 12.2V14.8H8V12.2Z" fill={`url(#np-top-${uid})`} />
-      <rect x="13.2" y="4.6" width="3.2" height="6.2" rx="1.6" fill="#7CE4FF" />
-      <rect x="22.4" y="4.6" width="3.2" height="6.2" rx="1.6" fill="#7CE4FF" />
-      <rect x="31.6" y="4.6" width="3.2" height="6.2" rx="1.6" fill="#7CE4FF" />
-      {/* Text lines */}
-      <rect x="15" y="19.5" width="18" height="2.3" rx="1.15" fill="#0078D4" fillOpacity="0.58" />
-      <rect x="15" y="25.2" width="18" height="2.2" rx="1.1" fill="#94A3B8" fillOpacity="0.72" />
-      <rect x="15" y="30.9" width="12.5" height="2.2" rx="1.1" fill="#94A3B8" fillOpacity="0.52" />
-    </svg>
-  );
-};
+export const NotepadIcon: React.FC<IconProps> = ({ className = '', size = 32 }) => (
+  <img
+    src={resolvePublicAssetUrl('/assets/aistudio/images__38_-Photoroom_1fd8c2ee.png')}
+    alt="Notepad"
+    width={size}
+    height={size}
+    className={`object-contain select-none drop-shadow-xs ${className}`}
+    style={{ width: `${size}px`, height: `${size}px` }}
+    draggable={false}
+  />
+);
 
 export const CalcIcon: React.FC<IconProps> = ({ className = '', size = 32 }) => {
   const uid = React.useId().replace(/:/g, '');
@@ -214,26 +215,44 @@ export const CalcIcon: React.FC<IconProps> = ({ className = '', size = 32 }) => 
     <svg width={size} height={size} viewBox="0 0 48 48" fill="none" className={`select-none ${className}`} aria-hidden="true">
       <defs>
         <linearGradient id={`calc-bg-${uid}`} x1="8" y1="4" x2="40" y2="44" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#5C6776" />
-          <stop offset="100%" stopColor="#2B323D" />
+          <stop offset="0%" stopColor="#6D7A8C" />
+          <stop offset="50%" stopColor="#4A5564" />
+          <stop offset="100%" stopColor="#2A323D" />
         </linearGradient>
-        <linearGradient id={`calc-eq-${uid}`} x1="29" y1="29" x2="36" y2="41" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#4CC2FF" />
-          <stop offset="100%" stopColor="#0078D4" />
+        <linearGradient id={`calc-lcd-${uid}`} x1="12" y1="7.5" x2="36" y2="18.5" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#F8FAFC" />
+          <stop offset="100%" stopColor="#DCE7F3" />
+        </linearGradient>
+        <linearGradient id={`calc-key-${uid}`} x1="12" y1="21" x2="12" y2="41" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#FFFFFF" />
+          <stop offset="100%" stopColor="#DCE4EE" />
+        </linearGradient>
+        <linearGradient id={`calc-eq-${uid}`} x1="29.5" y1="28" x2="37" y2="41.5" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#60CDFF" />
+          <stop offset="52%" stopColor="#1B94E8" />
+          <stop offset="100%" stopColor="#0067C0" />
         </linearGradient>
       </defs>
-      <rect x="8" y="4" width="32" height="40" rx="5.5" fill={`url(#calc-bg-${uid})`} stroke="#94A3B8" strokeOpacity="0.4" strokeWidth="1" />
-      <rect x="11.5" y="7.5" width="25" height="10.5" rx="2.5" fill="#F1F5F9" />
-      <rect x="24.5" y="11.2" width="9.2" height="3" rx="1.5" fill="#1E293B" />
-      {/* Authentic Windows 11 3x3 Fluent keypad */}
-      <rect x="11.5" y="21.5" width="6.8" height="5.2" rx="1.5" fill="#E2E8F0" />
-      <rect x="20.6" y="21.5" width="6.8" height="5.2" rx="1.5" fill="#E2E8F0" />
-      <rect x="29.7" y="21.5" width="6.8" height="5.2" rx="1.5" fill="#94A3B8" />
-      <rect x="11.5" y="28.6" width="6.8" height="5.2" rx="1.5" fill="#E2E8F0" />
-      <rect x="20.6" y="28.6" width="6.8" height="5.2" rx="1.5" fill="#E2E8F0" />
-      <rect x="29.7" y="28.6" width="6.8" height="12.3" rx="1.5" fill={`url(#calc-eq-${uid})`} />
-      <rect x="11.5" y="35.7" width="6.8" height="5.2" rx="1.5" fill="#E2E8F0" />
-      <rect x="20.6" y="35.7" width="6.8" height="5.2" rx="1.5" fill="#E2E8F0" />
+      {/* Grounded Fluent shadow */}
+      <rect x="8.5" y="5.5" width="31" height="39.5" rx="6" fill="#000000" fillOpacity="0.22" />
+      {/* Sculpted dark-slate Fluent chassis */}
+      <rect x="8" y="4" width="32" height="40" rx="5.8" fill={`url(#calc-bg-${uid})`} stroke="#94A3B8" strokeOpacity="0.42" strokeWidth="1" />
+      <path d="M13 4.8H35" stroke="#FFFFFF" strokeOpacity="0.34" strokeWidth="0.9" strokeLinecap="round" />
+      {/* Sunken luminous glass LCD */}
+      <rect x="11.5" y="7.5" width="25" height="10.5" rx="2.6" fill={`url(#calc-lcd-${uid})`} stroke="#1E293B" strokeOpacity="0.18" strokeWidth="0.8" />
+      <rect x="24" y="11.1" width="9.8" height="3.1" rx="1.55" fill="#1E293B" fillOpacity="0.85" />
+      {/* Authentic Windows 11 3x3 sculpted 3D Fluent keys */}
+      <rect x="11.5" y="21.4" width="6.9" height="5.2" rx="1.6" fill={`url(#calc-key-${uid})`} />
+      <rect x="20.55" y="21.4" width="6.9" height="5.2" rx="1.6" fill={`url(#calc-key-${uid})`} />
+      <rect x="29.6" y="21.4" width="6.9" height="5.2" rx="1.6" fill="#CBD5E1" />
+      <rect x="11.5" y="28.5" width="6.9" height="5.2" rx="1.6" fill={`url(#calc-key-${uid})`} />
+      <rect x="20.55" y="28.5" width="6.9" height="5.2" rx="1.6" fill={`url(#calc-key-${uid})`} />
+      <rect x="29.6" y="28.5" width="6.9" height="12.3" rx="1.8" fill={`url(#calc-eq-${uid})`} />
+      <rect x="11.5" y="35.6" width="6.9" height="5.2" rx="1.6" fill={`url(#calc-key-${uid})`} />
+      <rect x="20.55" y="35.6" width="6.9" height="5.2" rx="1.6" fill={`url(#calc-key-${uid})`} />
+      {/* Crisp white '=' symbol inside blue pill */}
+      <line x1="31.5" y1="33.5" x2="34.6" y2="33.5" stroke="#FFFFFF" strokeWidth="1.35" strokeLinecap="round" />
+      <line x1="31.5" y1="36.2" x2="34.6" y2="36.2" stroke="#FFFFFF" strokeWidth="1.35" strokeLinecap="round" />
     </svg>
   );
 };
@@ -257,21 +276,29 @@ export const TaskMgrIcon: React.FC<IconProps> = ({ className = '', size = 32 }) 
     <svg width={size} height={size} viewBox="0 0 48 48" fill="none" className={`select-none ${className}`} aria-hidden="true">
       <defs>
         <linearGradient id={`tm-card-${uid}`} x1="5" y1="8" x2="43" y2="41" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#E0F4FF" />
-          <stop offset="100%" stopColor="#99DAFF" />
+          <stop offset="0%" stopColor="#EFF9FF" />
+          <stop offset="55%" stopColor="#C8ECFF" />
+          <stop offset="100%" stopColor="#8FD4FF" />
         </linearGradient>
         <linearGradient id={`tm-bar-${uid}`} x1="5" y1="8" x2="43" y2="16" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#0078D4" />
-          <stop offset="100%" stopColor="#005A9E" />
+          <stop offset="0%" stopColor="#26A9F5" />
+          <stop offset="100%" stopColor="#0067C0" />
+        </linearGradient>
+        <linearGradient id={`tm-area-${uid}`} x1="24" y1="19" x2="24" y2="40" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#0078D4" stopOpacity="0.34" />
+          <stop offset="100%" stopColor="#0078D4" stopOpacity="0.02" />
         </linearGradient>
       </defs>
-      <rect x="4.5" y="8" width="39" height="32" rx="5" fill={`url(#tm-card-${uid})`} stroke="#0078D4" strokeOpacity="0.25" strokeWidth="1" />
-      <path d="M4.5 13C4.5 10.24 6.74 8 9.5 8H38.5C41.26 8 43.5 10.24 43.5 13V16H4.5V13Z" fill={`url(#tm-bar-${uid})`} />
-      {/* Subtle performance grid lines */}
-      <line x1="8" y1="22" x2="40" y2="22" stroke="#0078D4" strokeOpacity="0.16" strokeWidth="1" />
-      <line x1="8" y1="29" x2="40" y2="29" stroke="#0078D4" strokeOpacity="0.16" strokeWidth="1" />
-      <line x1="8" y1="35" x2="40" y2="35" stroke="#0078D4" strokeOpacity="0.16" strokeWidth="1" />
-      {/* Crisp Fluent pulse graph */}
+      <rect x="4.5" y="9.2" width="39" height="31.8" rx="5.5" fill="#003D73" fillOpacity="0.16" />
+      <rect x="4.5" y="8" width="39" height="32" rx="5.2" fill={`url(#tm-card-${uid})`} stroke="#0078D4" strokeOpacity="0.3" strokeWidth="1" />
+      <path d="M4.5 13.2C4.5 10.33 6.83 8 9.7 8H38.3C41.17 8 43.5 10.33 43.5 13.2V16H4.5V13.2Z" fill={`url(#tm-bar-${uid})`} />
+      <path d="M9.5 8.8H38.5" stroke="#FFFFFF" strokeOpacity="0.35" strokeWidth="0.9" strokeLinecap="round" />
+      {/* Subtle performance grid */}
+      <line x1="7.5" y1="22" x2="40.5" y2="22" stroke="#0078D4" strokeOpacity="0.14" strokeWidth="1" />
+      <line x1="7.5" y1="28.5" x2="40.5" y2="28.5" stroke="#0078D4" strokeOpacity="0.14" strokeWidth="1" />
+      <line x1="7.5" y1="34.5" x2="40.5" y2="34.5" stroke="#0078D4" strokeOpacity="0.14" strokeWidth="1" />
+      {/* Translucent telemetry area fill + crisp pulse stroke */}
+      <path d="M7.5 30H14.5L18.5 20.5L23.2 34.5L28.8 23L32.2 30H40.5V39.5H7.5V30Z" fill={`url(#tm-area-${uid})`} />
       <path d="M7.5 30H14.5L18.5 20.5L23.2 34.5L28.8 23L32.2 30H40.5" stroke="#0067C0" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
@@ -313,19 +340,36 @@ export const ThisPCIcon: React.FC<IconProps> = ({ className = '', size = 32 }) =
     <svg width={size} height={size} viewBox="0 0 48 48" fill="none" className={`select-none ${className}`} aria-hidden="true">
       <defs>
         <linearGradient id={`pc-screen-${uid}`} x1="7" y1="8" x2="41" y2="32" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#60D5FF" />
-          <stop offset="55%" stopColor="#0078D4" />
+          <stop offset="0%" stopColor="#6CE0FF" />
+          <stop offset="48%" stopColor="#128EE2" />
           <stop offset="100%" stopColor="#003E8A" />
         </linearGradient>
+        <linearGradient id={`pc-bezel-${uid}`} x1="5" y1="6" x2="43" y2="35" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#3B4554" />
+          <stop offset="100%" stopColor="#171C24" />
+        </linearGradient>
+        <linearGradient id={`pc-stand-${uid}`} x1="14" y1="33" x2="34" y2="42" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#E2E8F0" />
+          <stop offset="55%" stopColor="#94A3B8" />
+          <stop offset="100%" stopColor="#64748B" />
+        </linearGradient>
+        <linearGradient id={`pc-bloom-${uid}`} x1="16" y1="13" x2="33" y2="28" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#9BE8FF" />
+          <stop offset="100%" stopColor="#26A9F5" />
+        </linearGradient>
       </defs>
-      {/* Stand */}
-      <rect x="20" y="33" width="8" height="6" fill="#64748B" />
-      <rect x="13" y="38.5" width="22" height="3" rx="1.5" fill="#94A3B8" />
-      {/* Monitor frame */}
-      <rect x="5" y="7" width="38" height="27" rx="3.5" fill="#1E293B" stroke="#475569" strokeWidth="1.2" />
-      {/* Windows 11 Bloom wallpaper miniature inside monitor */}
-      <rect x="7.5" y="9.5" width="33" height="22" rx="1.5" fill={`url(#pc-screen-${uid})`} />
-      <path d="M24 14C28.5 14 31 17 30 21C29 25 25 27 21 26C17.5 25 17 20.5 19.5 17.5C21 15.5 22 14 24 14Z" fill="#38BDF8" fillOpacity="0.65" />
+      {/* Brushed aluminum stand */}
+      <path d="M20.2 33.5H27.8L28.8 39H19.2L20.2 33.5Z" fill={`url(#pc-stand-${uid})`} />
+      <rect x="13" y="38.5" width="22" height="3.2" rx="1.6" fill={`url(#pc-stand-${uid})`} />
+      <line x1="15" y1="39.3" x2="33" y2="39.3" stroke="#FFFFFF" strokeOpacity="0.6" strokeWidth="0.8" strokeLinecap="round" />
+      {/* Thin modern Windows 11 display bezel */}
+      <rect x="5" y="7" width="38" height="27.2" rx="4" fill={`url(#pc-bezel-${uid})`} stroke="#64748B" strokeOpacity="0.55" strokeWidth="1" />
+      {/* Luminous Windows 11 Bloom miniature wallpaper */}
+      <rect x="7.3" y="9.3" width="33.4" height="22.4" rx="2" fill={`url(#pc-screen-${uid})`} />
+      <path d="M24 13.5C29 13.5 32.5 16.8 31.3 21.4C30.1 25.6 25.5 27.8 20.6 26.8C16.5 25.9 15.8 20.9 18.7 17.5C20.4 15.4 21.8 13.5 24 13.5Z" fill={`url(#pc-bloom-${uid})`} fillOpacity="0.84" />
+      <path d="M22.5 16.2C25.8 15.5 28.8 18 28.2 21.3C27.6 24.4 24.3 25.7 21.3 24.9C18.8 24.2 18.6 20.8 20.5 18.4C21.1 17.6 21.7 16.4 22.5 16.2Z" fill="#E0F7FF" fillOpacity="0.48" />
+      {/* Diagonal glass reflection */}
+      <path d="M7.3 9.3H23L13.5 31.7H7.3V9.3Z" fill="#FFFFFF" fillOpacity="0.11" />
     </svg>
   );
 };
@@ -611,38 +655,75 @@ export const PaintIcon: React.FC<IconProps> = ({ className = '', size = 32 }) =>
   return (
     <svg width={size} height={size} viewBox="0 0 48 48" fill="none" className={`select-none ${className}`} aria-hidden="true">
       <defs>
-        <linearGradient id={`pnt-pal-${uid}`} x1="6" y1="8" x2="38" y2="41" gradientUnits="userSpaceOnUse">
+        <linearGradient id={`pnt-pal-${uid}`} x1="6" y1="8" x2="39" y2="41" gradientUnits="userSpaceOnUse">
           <stop offset="0%" stopColor="#FFFFFF" />
-          <stop offset="100%" stopColor="#D6E4F0" />
+          <stop offset="58%" stopColor="#EDF4FB" />
+          <stop offset="100%" stopColor="#C8D9EC" />
         </linearGradient>
-        <linearGradient id={`pnt-handle-${uid}`} x1="28" y1="7" x2="43" y2="23" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#38BDF8" />
-          <stop offset="100%" stopColor="#0067C0" />
+        <linearGradient id={`pnt-handle-${uid}`} x1="27" y1="6" x2="43" y2="23" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#60CDFF" />
+          <stop offset="55%" stopColor="#0078D4" />
+          <stop offset="100%" stopColor="#00529B" />
         </linearGradient>
+        <linearGradient id={`pnt-ferrule-${uid}`} x1="24" y1="17" x2="31" y2="25" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#F8FAFC" />
+          <stop offset="100%" stopColor="#94A3B8" />
+        </linearGradient>
+        <radialGradient id={`pnt-red-${uid}`} cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(13.4 19.6) scale(5)">
+          <stop offset="0%" stopColor="#FF7A7A" />
+          <stop offset="60%" stopColor="#EF4444" />
+          <stop offset="100%" stopColor="#B91C1C" />
+        </radialGradient>
+        <radialGradient id={`pnt-amb-${uid}`} cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(19.9 13.3) scale(5)">
+          <stop offset="0%" stopColor="#FDE047" />
+          <stop offset="60%" stopColor="#F59E0B" />
+          <stop offset="100%" stopColor="#C2410C" />
+        </radialGradient>
+        <radialGradient id={`pnt-grn-${uid}`} cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(28.3 14.2) scale(5)">
+          <stop offset="0%" stopColor="#6EE7B7" />
+          <stop offset="60%" stopColor="#10B981" />
+          <stop offset="100%" stopColor="#047857" />
+        </radialGradient>
+        <radialGradient id={`pnt-pur-${uid}`} cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(13.9 29.3) scale(5)">
+          <stop offset="0%" stopColor="#C4B5FD" />
+          <stop offset="60%" stopColor="#8B5CF6" />
+          <stop offset="100%" stopColor="#5B21B6" />
+        </radialGradient>
       </defs>
-      {/* Windows 11 Fluent Paint Palette */}
+      {/* Subtle 3D elevation drop shadow */}
+      <path
+        d="M23.5 9.5C13.3 9.5 5.5 17.1 5.5 26.5C5.5 35.5 12.8 42 20.8 42C23.5 42 25 40.2 25 38.3C25 36.6 24.4 35.3 26 34.3C27.6 33.3 30.8 34.2 34 33.1C38.8 31.5 42 27.7 42 22.7C42 15 33.8 9.5 23.5 9.5Z"
+        fill="#0F172A"
+        fillOpacity="0.16"
+      />
+      {/* Sculpted 3D Ceramic Windows 11 Paint Palette */}
       <path
         d="M23.5 8C13.3 8 5.5 15.6 5.5 25C5.5 34 12.8 40.5 20.8 40.5C23.5 40.5 25 38.7 25 36.8C25 35.1 24.4 33.8 26 32.8C27.6 31.8 30.8 32.7 34 31.6C38.8 30 42 26.2 42 21.2C42 13.5 33.8 8 23.5 8Z"
         fill={`url(#pnt-pal-${uid})`}
         stroke="#94A3B8"
-        strokeOpacity="0.65"
-        strokeWidth="1.2"
+        strokeOpacity="0.55"
+        strokeWidth="1"
       />
-      {/* Vibrant Windows 11 Acrylic Paint Dabs */}
-      <circle cx="14.5" cy="21" r="3.6" fill="#EF4444" />
-      <circle cx="21" cy="14.5" r="3.5" fill="#F59E0B" />
-      <circle cx="29.5" cy="15.5" r="3.4" fill="#10B981" />
-      <circle cx="15" cy="30.5" r="3.3" fill="#8B5CF6" />
+      {/* Glossy 3D Acrylic Paint Dabs with specular catchlights */}
+      <circle cx="14.5" cy="21" r="3.7" fill={`url(#pnt-red-${uid})`} />
+      <circle cx="13.4" cy="19.8" r="1.1" fill="#FFFFFF" fillOpacity="0.55" />
+      <circle cx="21" cy="14.5" r="3.6" fill={`url(#pnt-amb-${uid})`} />
+      <circle cx="19.9" cy="13.3" r="1.05" fill="#FFFFFF" fillOpacity="0.58" />
+      <circle cx="29.5" cy="15.5" r="3.5" fill={`url(#pnt-grn-${uid})`} />
+      <circle cx="28.4" cy="14.4" r="1.0" fill="#FFFFFF" fillOpacity="0.55" />
+      <circle cx="15" cy="30.5" r="3.4" fill={`url(#pnt-pur-${uid})`} />
+      <circle cx="14" cy="29.4" r="1.0" fill="#FFFFFF" fillOpacity="0.55" />
       {/* Iconic angled Fluent Paintbrush */}
       <path
         d="M41.8 6.8C43.1 8.1 43.1 10.2 41.8 11.5L31.4 21.9L26.7 17.2L37.1 6.8C38.4 5.5 40.5 5.5 41.8 6.8Z"
         fill={`url(#pnt-handle-${uid})`}
       />
-      <path d="M26.7 17.2L31.4 21.9L28.6 24.7L23.9 20L26.7 17.2Z" fill="#CBD5E1" />
+      <path d="M26.7 17.2L31.4 21.9L28.6 24.7L23.9 20L26.7 17.2Z" fill={`url(#pnt-ferrule-${uid})`} />
       <path
-        d="M23.9 20L28.6 24.7C27.2 27.6 24.6 28.8 21.6 28.4C22.4 25.8 22.4 22.6 23.9 20Z"
+        d="M23.9 20L28.6 24.7C27.2 27.8 24.4 29.1 21.2 28.6C22.2 25.8 22.3 22.6 23.9 20Z"
         fill="#0EA5E9"
       />
+      <path d="M23.4 25.6C24.2 24.7 25.4 24.2 26.2 24.6" stroke="#BAE6FD" strokeWidth="1" strokeLinecap="round" />
     </svg>
   );
 };
@@ -1075,29 +1156,29 @@ export const Win11WifiIcon: React.FC<
       className={`select-none shrink-0 ${className}`}
       aria-hidden="true"
     >
-      {/* Authentic Windows 11 Segoe Fluent Wi-Fi (\uE701): 3 exact concentric 90° arcs centered at (8, 12.75) */}
+      {/* Authentic Windows 11 Segoe Fluent Wi-Fi (\uE701): 3 crisp wide concentric arcs + solid dot */}
       <path
-        d="M1.81 6.56A8.75 8.75 0 0 1 14.19 6.56"
+        d="M1.35 6.65A9.1 9.1 0 0 1 14.65 6.65"
         stroke="currentColor"
         strokeOpacity={outerOpacity}
-        strokeWidth="1.28"
+        strokeWidth="1.14"
         strokeLinecap="round"
       />
       <path
-        d="M3.76 8.51A6 6 0 0 1 12.24 8.51"
+        d="M3.48 8.5A6.28 6.28 0 0 1 12.52 8.5"
         stroke="currentColor"
         strokeOpacity={midOpacity}
-        strokeWidth="1.28"
+        strokeWidth="1.14"
         strokeLinecap="round"
       />
       <path
-        d="M5.7 10.45A3.25 3.25 0 0 1 10.3 10.45"
+        d="M5.54 10.42A3.48 3.48 0 0 1 10.46 10.42"
         stroke="currentColor"
         strokeOpacity={innerOpacity}
-        strokeWidth="1.28"
+        strokeWidth="1.14"
         strokeLinecap="round"
       />
-      <circle cx="8" cy="12.75" r="1.08" fill="currentColor" />
+      <circle cx="8" cy="12.95" r="1.15" fill="currentColor" />
     </svg>
   );
 };
@@ -1118,43 +1199,43 @@ export const Win11SpeakerIcon: React.FC<IconProps & { volume?: number }> = ({
       className={`select-none shrink-0 ${className}`}
       aria-hidden="true"
     >
-      {/* Authentic Windows 11 Segoe Fluent Speaker (\uE992-\uE995 & \uE74F): compact rounded cone + 3 concentric waves */}
+      {/* Authentic Windows 11 Segoe Fluent Speaker (\uE992-\uE995 & \uE74F): crisp compact hollow cone + 3 airy concentric sound waves */}
       <path
-        d="M1.6 6.25C1.6 5.84 1.94 5.5 2.35 5.5H4.05L6.52 3.18C6.9 2.82 7.5 3.09 7.5 3.6V12.4C7.5 12.91 6.9 13.18 6.52 12.82L4.05 10.5H2.35C1.94 10.5 1.6 10.16 1.6 9.75V6.25Z"
+        d="M1.25 6.22C1.25 5.9 1.52 5.65 1.85 5.65H3.48L6.42 3.06C6.55 2.95 6.72 3.04 6.72 3.2V12.8C6.72 12.96 6.55 13.05 6.42 12.94L3.48 10.35H1.85C1.52 10.35 1.25 10.1 1.25 9.78V6.22Z"
         stroke="currentColor"
-        strokeWidth="1.2"
+        strokeWidth="1.14"
         strokeLinejoin="round"
       />
       {waves === 0 ? (
         <path
-          d="M10.25 6.1L14.05 9.9M14.05 6.1L10.25 9.9"
+          d="M9.75 5.85L14.05 10.15M14.05 5.85L9.75 10.15"
           stroke="currentColor"
-          strokeWidth="1.22"
+          strokeWidth="1.14"
           strokeLinecap="round"
         />
       ) : (
         <>
           {waves >= 1 && (
             <path
-              d="M8.95 6.02A2.85 2.85 0 0 1 8.95 9.98"
+              d="M8.68 5.95A3.08 3.08 0 0 1 8.68 10.05"
               stroke="currentColor"
-              strokeWidth="1.2"
+              strokeWidth="1.14"
               strokeLinecap="round"
             />
           )}
           {waves >= 2 && (
             <path
-              d="M10.6 4.42A5.15 5.15 0 0 1 10.6 11.58"
+              d="M10.42 4.02A5.68 5.68 0 0 1 10.42 11.98"
               stroke="currentColor"
-              strokeWidth="1.2"
+              strokeWidth="1.14"
               strokeLinecap="round"
             />
           )}
           {waves >= 3 && (
             <path
-              d="M12.26 2.82A7.45 7.45 0 0 1 12.26 13.18"
+              d="M12.08 2.02A8.28 8.28 0 0 1 12.08 13.98"
               stroke="currentColor"
-              strokeWidth="1.2"
+              strokeWidth="1.14"
               strokeLinecap="round"
             />
           )}
@@ -1323,29 +1404,44 @@ export const PhotosIcon: React.FC<IconProps> = ({ className = '', size = 32 }) =
   return (
     <svg width={size} height={size} viewBox="0 0 48 48" fill="none" className={`select-none ${className}`} aria-hidden="true">
       <defs>
-        <linearGradient id={`ph-sky-${uid}`} x1="6" y1="6" x2="42" y2="38" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#60CDFF" />
-          <stop offset="100%" stopColor="#0078D4" />
+        <linearGradient id={`ph-sky-${uid}`} x1="5" y1="7" x2="43" y2="39" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#7CE3FF" />
+          <stop offset="48%" stopColor="#26A9F5" />
+          <stop offset="100%" stopColor="#0067C0" />
         </linearGradient>
-        <linearGradient id={`ph-m1-${uid}`} x1="8" y1="22" x2="32" y2="42" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#1D4ED8" />
-          <stop offset="100%" stopColor="#0F2C6B" />
+        <radialGradient id={`ph-sun-${uid}`} cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(33.2 16) scale(6.4)">
+          <stop offset="0%" stopColor="#FFF7B2" />
+          <stop offset="55%" stopColor="#FDE047" />
+          <stop offset="100%" stopColor="#F59E0B" />
+        </radialGradient>
+        <linearGradient id={`ph-m1-${uid}`} x1="8" y1="20" x2="32" y2="42" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#1E5AE0" />
+          <stop offset="60%" stopColor="#123A9C" />
+          <stop offset="100%" stopColor="#0A2363" />
         </linearGradient>
-        <linearGradient id={`ph-m2-${uid}`} x1="22" y1="26" x2="42" y2="42" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#22D3EE" />
-          <stop offset="100%" stopColor="#0284C7" />
+        <linearGradient id={`ph-m2-${uid}`} x1="22" y1="25" x2="42" y2="42" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#5CEEFF" />
+          <stop offset="55%" stopColor="#0EA5E9" />
+          <stop offset="100%" stopColor="#0369A1" />
         </linearGradient>
         <clipPath id={`ph-clip-${uid}`}>
-          <rect x="5" y="7" width="38" height="34" rx="6" />
+          <rect x="5" y="7" width="38" height="34" rx="6.5" />
         </clipPath>
       </defs>
+      {/* Subtle Fluent contact shadow */}
+      <rect x="5" y="8.5" width="38" height="33.5" rx="6.5" fill="#002D5C" fillOpacity="0.2" />
       <g clipPath={`url(#ph-clip-${uid})`}>
-        <rect x="5" y="7" width="38" height="34" rx="6" fill={`url(#ph-sky-${uid})`} />
-        <circle cx="33.5" cy="16.5" r="4.4" fill="#FDE047" />
-        <path d="M5 34L17.5 21.5C18.7 20.3 20.7 20.3 21.9 21.5L35 34.5V41H5V34Z" fill={`url(#ph-m1-${uid})`} />
-        <path d="M21 35L30.5 25.5C31.7 24.3 33.6 24.3 34.8 25.5L43 33.7V41H21V35Z" fill={`url(#ph-m2-${uid})`} />
+        <rect x="5" y="7" width="38" height="34" rx="6.5" fill={`url(#ph-sky-${uid})`} />
+        {/* Warm atmospheric sun halo + disc */}
+        <circle cx="33.5" cy="16.5" r="7.5" fill="#FEF08A" fillOpacity="0.22" />
+        <circle cx="33.5" cy="16.5" r="4.4" fill={`url(#ph-sun-${uid})`} />
+        {/* Layered Fluent glass mountain silhouettes */}
+        <path d="M5 34L17.2 21.4C18.5 20.1 20.6 20.1 21.9 21.4L35.5 35V41H5V34Z" fill={`url(#ph-m1-${uid})`} />
+        <path d="M20.5 35.2L30.4 25.3C31.6 24.1 33.6 24.1 34.8 25.3L43 33.6V41H20.5V35.2Z" fill={`url(#ph-m2-${uid})`} />
+        {/* Top glass specular highlight */}
+        <path d="M5 7H43V13.5C33 11 17 11 5 14.5V7Z" fill="#FFFFFF" fillOpacity="0.14" />
       </g>
-      <rect x="5" y="7" width="38" height="34" rx="6" stroke="#FFFFFF" strokeOpacity="0.35" strokeWidth="1.2" />
+      <rect x="5.5" y="7.5" width="37" height="33" rx="6" stroke="#FFFFFF" strokeOpacity="0.44" strokeWidth="1" />
     </svg>
   );
 };
@@ -1355,21 +1451,33 @@ export const ClockIcon: React.FC<IconProps> = ({ className = '', size = 32 }) =>
   return (
     <svg width={size} height={size} viewBox="0 0 48 48" fill="none" className={`select-none ${className}`} aria-hidden="true">
       <defs>
-        <linearGradient id={`clk-ring-${uid}`} x1="8" y1="8" x2="40" y2="40" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#38BDF8" />
-          <stop offset="100%" stopColor="#005A9E" />
+        <linearGradient id={`clk-ring-${uid}`} x1="8" y1="8" x2="40" y2="42" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#60CDFF" />
+          <stop offset="52%" stopColor="#0078D4" />
+          <stop offset="100%" stopColor="#004D91" />
         </linearGradient>
-        <linearGradient id={`clk-face-${uid}`} x1="12" y1="12" x2="36" y2="38" gradientUnits="userSpaceOnUse">
+        <linearGradient id={`clk-face-${uid}`} x1="12" y1="12" x2="36" y2="39" gradientUnits="userSpaceOnUse">
           <stop offset="0%" stopColor="#FFFFFF" />
-          <stop offset="100%" stopColor="#E2E8F0" />
+          <stop offset="72%" stopColor="#F1F5F9" />
+          <stop offset="100%" stopColor="#DCE6F2" />
         </linearGradient>
       </defs>
-      <path d="M10 13L15 8" stroke="#0078D4" strokeWidth="3" strokeLinecap="round" />
-      <path d="M38 13L33 8" stroke="#0078D4" strokeWidth="3" strokeLinecap="round" />
+      {/* Twin Fluent alarm bells */}
+      <path d="M9.5 13.5L15.2 7.8" stroke="#0078D4" strokeWidth="3.6" strokeLinecap="round" />
+      <path d="M38.5 13.5L32.8 7.8" stroke="#0078D4" strokeWidth="3.6" strokeLinecap="round" />
+      {/* Subtle feet & drop shadow */}
+      <circle cx="24" cy="26.5" r="17.2" fill="#002D5C" fillOpacity="0.18" />
       <circle cx="24" cy="25" r="17.5" fill={`url(#clk-ring-${uid})`} />
-      <circle cx="24" cy="25" r="14" fill={`url(#clk-face-${uid})`} />
-      <path d="M24 15.5V25L30.5 28.5" stroke="#0F172A" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" />
-      <circle cx="24" cy="25" r="2.3" fill="#0078D4" />
+      <circle cx="24" cy="25" r="16.8" stroke="#FFFFFF" strokeOpacity="0.28" strokeWidth="0.9" />
+      <circle cx="24" cy="25" r="13.6" fill={`url(#clk-face-${uid})`} />
+      {/* Crisp 12/3/6/9 dial ticks */}
+      <line x1="24" y1="13.2" x2="24" y2="15" stroke="#94A3B8" strokeWidth="1.5" strokeLinecap="round" />
+      <line x1="24" y1="35" x2="24" y2="36.8" stroke="#94A3B8" strokeWidth="1.5" strokeLinecap="round" />
+      <line x1="12.2" y1="25" x2="14" y2="25" stroke="#94A3B8" strokeWidth="1.5" strokeLinecap="round" />
+      <line x1="34" y1="25" x2="35.8" y2="25" stroke="#94A3B8" strokeWidth="1.5" strokeLinecap="round" />
+      {/* Precision clock hands */}
+      <path d="M24 16V25L30.4 28.4" stroke="#1E293B" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" />
+      <circle cx="24" cy="25" r="2.4" fill="#0078D4" stroke="#FFFFFF" strokeWidth="0.8" />
     </svg>
   );
 };
@@ -1379,27 +1487,39 @@ export const StickyNotesIcon: React.FC<IconProps> = ({ className = '', size = 32
   return (
     <svg width={size} height={size} viewBox="0 0 48 48" fill="none" className={`select-none ${className}`} aria-hidden="true">
       <defs>
-        <linearGradient id={`sn-bg-${uid}`} x1="6" y1="6" x2="40" y2="42" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#FEF08A" />
-          <stop offset="100%" stopColor="#FACC15" />
+        <linearGradient id={`sn-bg-${uid}`} x1="8" y1="6" x2="40" y2="41" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#FFF59D" />
+          <stop offset="55%" stopColor="#FDE047" />
+          <stop offset="100%" stopColor="#F5B81D" />
         </linearGradient>
-        <linearGradient id={`sn-top-${uid}`} x1="6" y1="6" x2="42" y2="14" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#FDE047" />
-          <stop offset="100%" stopColor="#EAB308" />
+        <linearGradient id={`sn-top-${uid}`} x1="8" y1="6" x2="40" y2="13.5" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#FACC15" />
+          <stop offset="100%" stopColor="#D99409" />
+        </linearGradient>
+        <linearGradient id={`sn-fold-${uid}`} x1="31" y1="31" x2="40" y2="40" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#E5A21B" />
+          <stop offset="100%" stopColor="#B46D07" />
         </linearGradient>
       </defs>
+      {/* Grounded layered note shadow */}
+      <rect x="8.5" y="9" width="31" height="32.5" rx="4.5" fill="#78350F" fillOpacity="0.18" />
+      {/* Main canary-gold Sticky Note body */}
       <path
-        d="M8 10C8 7.79086 9.79086 6 12 6H36C38.2091 6 40 7.79086 40 10V31.5L31.5 40H12C9.79086 40 8 38.2091 8 36V10Z"
+        d="M8 10C8 7.79 9.79 6 12 6H36C38.21 6 40 7.79 40 10V31.5L31.5 40H12C9.79 40 8 38.21 8 36V10Z"
         fill={`url(#sn-bg-${uid})`}
         stroke="#CA8A04"
-        strokeOpacity="0.38"
-        strokeWidth="1.2"
+        strokeOpacity="0.32"
+        strokeWidth="1"
       />
-      <path d="M8 10C8 7.79086 9.79086 6 12 6H36C38.2091 6 40 7.79086 40 10V13H8V10Z" fill={`url(#sn-top-${uid})`} />
-      <line x1="14" y1="20" x2="34" y2="20" stroke="#92400E" strokeOpacity="0.45" strokeWidth="2.2" strokeLinecap="round" />
-      <line x1="14" y1="26" x2="30" y2="26" stroke="#92400E" strokeOpacity="0.45" strokeWidth="2.2" strokeLinecap="round" />
-      <line x1="14" y1="32" x2="24" y2="32" stroke="#92400E" strokeOpacity="0.45" strokeWidth="2.2" strokeLinecap="round" />
-      <path d="M31.5 40V33.5C31.5 32.3954 32.3954 31.5 33.5 31.5H40L31.5 40Z" fill="#CA8A04" fillOpacity="0.42" />
+      {/* Top adhesive header band */}
+      <path d="M8 10C8 7.79 9.79 6 12 6H36C38.21 6 40 7.79 40 10V13.2H8V10Z" fill={`url(#sn-top-${uid})`} />
+      <path d="M10.5 6.8H37.5" stroke="#FFFFFF" strokeOpacity="0.4" strokeWidth="0.9" strokeLinecap="round" />
+      {/* Crisp ruled lines */}
+      <line x1="13.5" y1="20" x2="34.5" y2="20" stroke="#92400E" strokeOpacity="0.45" strokeWidth="2.2" strokeLinecap="round" />
+      <line x1="13.5" y1="25.8" x2="30" y2="25.8" stroke="#92400E" strokeOpacity="0.42" strokeWidth="2.2" strokeLinecap="round" />
+      <line x1="13.5" y1="31.6" x2="23.5" y2="31.6" stroke="#92400E" strokeOpacity="0.38" strokeWidth="2.2" strokeLinecap="round" />
+      {/* Realistic 3D folded corner */}
+      <path d="M31.5 40V33.6C31.5 32.44 32.44 31.5 33.6 31.5H40L31.5 40Z" fill={`url(#sn-fold-${uid})`} />
     </svg>
   );
 };

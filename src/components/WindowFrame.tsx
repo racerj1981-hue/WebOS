@@ -15,6 +15,9 @@ import {
   resolveNextMinimizePhase,
   computeWindowOpenCloseMotion,
 } from '../utils/windowMotion';
+import { formatSnapZoneLabel } from '../utils/fluentHover';
+import { dispatchWin11Effect, resolveDwmWindowChrome } from '../utils/win11Effects';
+import { getSnapBounds } from '../utils/desktopLayout';
 
 export interface WindowChromeContextValue {
   startWindowDrag: (e: React.PointerEvent<HTMLDivElement>) => void;
@@ -44,6 +47,7 @@ interface WindowFrameProps {
   isClosing?: boolean;
   onCloseAnimationComplete?: () => void;
   animationsEnabled?: boolean;
+  accentColor?: string;
   children: React.ReactNode;
   isDark?: boolean;
 }
@@ -67,10 +71,12 @@ export const WindowFrame: React.FC<WindowFrameProps> = React.memo(({
   isClosing = false,
   onCloseAnimationComplete,
   animationsEnabled = true,
+  accentColor = '#0067c0',
   children,
   isDark = false,
 }) => {
   const [showSnapMenu, setShowSnapMenu] = useState<boolean>(false);
+  const [hoveredSnapZone, setHoveredSnapZone] = useState<string | null>(null);
   const [openPhase, setOpenPhase] = useState<'priming' | 'opening' | 'idle'>(() =>
     !win.isMinimized && animationsEnabled ? 'priming' : 'idle'
   );
@@ -370,6 +376,15 @@ export const WindowFrame: React.FC<WindowFrameProps> = React.memo(({
         Boolean(topBarSnapRef.current)
       );
       if (!sentSnapActive || edgeZone !== lastEdgeZone || topBarPhase !== lastTopBarPhase) {
+        if (edgeZone && edgeZone !== lastEdgeZone && animationsEnabledRef.current) {
+          dispatchWin11Effect({
+            type: 'snap-ripple',
+            x: ev.clientX,
+            y: ev.clientY,
+            zone: edgeZone,
+            accentColor,
+          });
+        }
         sentSnapActive = true;
         lastEdgeZone = edgeZone;
         lastTopBarPhase = topBarPhase;
@@ -437,6 +452,17 @@ export const WindowFrame: React.FC<WindowFrameProps> = React.memo(({
         if (committedSnap) {
           if (frameRef.current) {
             frameRef.current.style.transform = '';
+          }
+          if (animationsEnabledRef.current) {
+            const snapRect = getSnapBounds(committedSnap, window.innerWidth, window.innerHeight);
+            dispatchWin11Effect({
+              type: 'particles',
+              kind: 'snap-lock',
+              x: snapRect.x + snapRect.width / 2,
+              y: snapRect.y + snapRect.height / 2,
+              accentColor,
+              bounds: snapRect,
+            });
           }
           onSnap(committedSnap);
         } else {
@@ -623,16 +649,9 @@ export const WindowFrame: React.FC<WindowFrameProps> = React.memo(({
 
   // Freeze active chrome styling while closing or minimizing so no shadow/color repaint flashes mid-flight
   const effectiveActive = isActive || isClosing || minPhase === 'minimizing';
+  const dwmChrome = resolveDwmWindowChrome(effectiveActive, isDark, win.isMaximized, accentColor);
 
-  const activeBorder = win.isMaximized
-    ? 'border-0 shadow-none ring-0'
-    : effectiveActive
-    ? isDark
-      ? 'border border-white/[0.13] ring-1 ring-inset ring-white/[0.04] shadow-[0_28px_68px_-12px_rgba(0,0,0,0.82),0_4px_16px_rgba(0,0,0,0.44)]'
-      : 'border border-black/[0.15] ring-1 ring-inset ring-white/55 shadow-[0_26px_62px_-12px_rgba(0,0,0,0.24),0_4px_14px_rgba(0,0,0,0.09)]'
-    : isDark
-    ? 'border border-white/[0.08] shadow-[0_12px_28px_-6px_rgba(0,0,0,0.52),0_2px_8px_rgba(0,0,0,0.24)]'
-    : 'border border-black/[0.10] shadow-[0_12px_28px_-6px_rgba(0,0,0,0.14),0_2px_8px_rgba(0,0,0,0.06)]';
+  const activeBorder = win.isMaximized ? 'border-0' : 'border';
 
   const micaBg = isDark
     ? effectiveActive
@@ -688,6 +707,8 @@ export const WindowFrame: React.FC<WindowFrameProps> = React.memo(({
         style={{
           ...stylePosition,
           zIndex: isDragging ? 999 : win.zIndex,
+          borderColor: dwmChrome.borderColor,
+          boxShadow: dwmChrome.boxShadow,
           backfaceVisibility: 'hidden',
           transformOrigin: effectiveTransformOrigin,
           ['--min-dx' as string]: `${lastMinTrajectoryRef.current.dx}px`,
@@ -771,7 +792,10 @@ export const WindowFrame: React.FC<WindowFrameProps> = React.memo(({
           onPointerDown={(e) => e.stopPropagation()}
           onMouseDown={(e) => e.stopPropagation()}
           className="flex items-center h-full relative shrink-0 z-20 pointer-events-auto"
-          onMouseLeave={() => setShowSnapMenu(false)}
+          onMouseLeave={() => {
+            setShowSnapMenu(false);
+            setHoveredSnapZone(null);
+          }}
         >
           {/* Minimize button */}
           <button
@@ -784,10 +808,10 @@ export const WindowFrame: React.FC<WindowFrameProps> = React.memo(({
               e.stopPropagation();
               onMinimize();
             }}
-            className={`w-[46px] min-w-[46px] h-full flex items-center justify-center cursor-default transition-colors duration-75 ${
+            className={`w-[46px] min-w-[46px] h-full flex items-center justify-center cursor-default transition-colors duration-100 ${
               captionDark
-                ? `hover:bg-white/[0.1] active:bg-white/[0.06] ${effectiveActive ? 'text-neutral-200' : 'text-neutral-500'}`
-                : `hover:bg-black/[0.05] active:bg-black/[0.08] ${effectiveActive ? 'text-neutral-800' : 'text-neutral-400'}`
+                ? `hover:bg-white/[0.12] active:bg-white/[0.07] ${effectiveActive ? 'text-neutral-200' : 'text-neutral-500'}`
+                : `hover:bg-black/[0.075] active:bg-black/[0.12] ${effectiveActive ? 'text-neutral-800' : 'text-neutral-400'}`
             }`}
             title="Minimize"
           >
@@ -810,14 +834,15 @@ export const WindowFrame: React.FC<WindowFrameProps> = React.memo(({
                   snapTimerRef.current = null;
                 }
                 setShowSnapMenu(false);
+                setHoveredSnapZone(null);
                 onMaximize();
               }}
               onMouseEnter={handleMaximizeMouseEnter}
               onMouseLeave={handleMaximizeMouseLeave}
-              className={`w-[46px] min-w-[46px] h-full flex items-center justify-center cursor-default transition-colors duration-75 ${
+              className={`w-[46px] min-w-[46px] h-full flex items-center justify-center cursor-default transition-colors duration-100 ${
                 captionDark
-                  ? `${effectiveActive ? 'text-neutral-200' : 'text-neutral-500'} ${showSnapMenu ? 'bg-white/[0.1]' : 'hover:bg-white/[0.1] active:bg-white/[0.06]'}`
-                  : `${effectiveActive ? 'text-neutral-800' : 'text-neutral-400'} ${showSnapMenu ? 'bg-black/[0.05]' : 'hover:bg-black/[0.05] active:bg-black/[0.08]'}`
+                  ? `${effectiveActive ? 'text-neutral-200' : 'text-neutral-500'} ${showSnapMenu ? 'bg-white/[0.12]' : 'hover:bg-white/[0.12] active:bg-white/[0.07]'}`
+                  : `${effectiveActive ? 'text-neutral-800' : 'text-neutral-400'} ${showSnapMenu ? 'bg-black/[0.075]' : 'hover:bg-black/[0.075] active:bg-black/[0.12]'}`
               }`}
               title="Maximize / Snap"
             >
@@ -833,190 +858,211 @@ export const WindowFrame: React.FC<WindowFrameProps> = React.memo(({
               )}
             </button>
 
-            {/* Snap Layouts Flyout Menu (Authentic Windows 11 23H2/24H2 6-Layout Acrylic Popover) */}
+            {/* Snap Layouts Flyout Menu (Authentic Windows 11 24H2 6-Layout Popover with Live Zone Highlight) */}
             {showSnapMenu && (
               <div
                 data-snap-layouts-menu="true"
-                className="absolute top-[36px] right-0 w-[304px] p-2.5 bg-[#f9f9f9] dark:bg-[#2b2b2b] border border-[#dcdcdc] dark:border-[#3e3e3e] rounded-[8px] shadow-[0_18px_42px_rgba(0,0,0,0.24)] z-50 win11-menu-pop"
+                className="absolute top-[36px] right-0 w-[308px] p-2.5 bg-[#f9f9f9] dark:bg-[#2b2b2b] border border-[#d4d4d4] dark:border-[#424242] rounded-[8px] shadow-[0_18px_42px_rgba(0,0,0,0.26)] z-50 win11-menu-pop"
                 onMouseEnter={() => setShowSnapMenu(true)}
+                onMouseLeave={() => setHoveredSnapZone(null)}
               >
                 <div className="grid grid-cols-3 gap-2">
                   {/* Layout 1: 50 / 50 Split */}
-                  <div className="flex gap-1 h-11 p-1 rounded-[5px] border border-black/[0.08] dark:border-white/[0.09] bg-black/[0.025] dark:bg-white/[0.035]">
+                  <div className="flex gap-1 h-11 p-1 rounded-[5px] border border-black/[0.09] dark:border-white/[0.1] bg-black/[0.03] dark:bg-white/[0.04]">
                     <button
                       type="button"
+                      onMouseEnter={() => setHoveredSnapZone('left')}
                       onClick={() => {
                         onSnap('left');
                         setShowSnapMenu(false);
                       }}
-                      className="flex-1 border border-black/20 dark:border-white/25 bg-black/[0.06] dark:bg-white/[0.09] hover:bg-[var(--win-accent)] hover:border-[var(--win-accent)] rounded-[2.5px] transition-colors duration-75 cursor-pointer"
+                      className="flex-1 border border-black/22 dark:border-white/25 bg-black/[0.075] dark:bg-white/[0.10] hover:bg-[var(--win-accent)] hover:border-[var(--win-accent)] hover:shadow-[0_0_0_1px_var(--win-accent)] rounded-[2.5px] transition-[background-color,border-color,box-shadow] duration-90 cursor-pointer"
                       title="Snap Left Half"
                     />
                     <button
                       type="button"
+                      onMouseEnter={() => setHoveredSnapZone('right')}
                       onClick={() => {
                         onSnap('right');
                         setShowSnapMenu(false);
                       }}
-                      className="flex-1 border border-black/20 dark:border-white/25 bg-black/[0.06] dark:bg-white/[0.09] hover:bg-[var(--win-accent)] hover:border-[var(--win-accent)] rounded-[2.5px] transition-colors duration-75 cursor-pointer"
+                      className="flex-1 border border-black/22 dark:border-white/25 bg-black/[0.075] dark:bg-white/[0.10] hover:bg-[var(--win-accent)] hover:border-[var(--win-accent)] hover:shadow-[0_0_0_1px_var(--win-accent)] rounded-[2.5px] transition-[background-color,border-color,box-shadow] duration-90 cursor-pointer"
                       title="Snap Right Half"
                     />
                   </div>
 
                   {/* Layout 2: 67 / 33 Priority Split */}
-                  <div className="flex gap-1 h-11 p-1 rounded-[5px] border border-black/[0.08] dark:border-white/[0.09] bg-black/[0.025] dark:bg-white/[0.035]">
+                  <div className="flex gap-1 h-11 p-1 rounded-[5px] border border-black/[0.09] dark:border-white/[0.1] bg-black/[0.03] dark:bg-white/[0.04]">
                     <button
                       type="button"
+                      onMouseEnter={() => setHoveredSnapZone('left-wide')}
                       onClick={() => {
                         onSnap('left-wide');
                         setShowSnapMenu(false);
                       }}
-                      className="w-[65%] border border-black/20 dark:border-white/25 bg-black/[0.06] dark:bg-white/[0.09] hover:bg-[var(--win-accent)] hover:border-[var(--win-accent)] rounded-[2.5px] transition-colors duration-75 cursor-pointer"
+                      className="w-[65%] border border-black/22 dark:border-white/25 bg-black/[0.075] dark:bg-white/[0.10] hover:bg-[var(--win-accent)] hover:border-[var(--win-accent)] hover:shadow-[0_0_0_1px_var(--win-accent)] rounded-[2.5px] transition-[background-color,border-color,box-shadow] duration-90 cursor-pointer"
                       title="Snap Wide Left (67%)"
                     />
                     <button
                       type="button"
+                      onMouseEnter={() => setHoveredSnapZone('right-narrow')}
                       onClick={() => {
                         onSnap('right-narrow');
                         setShowSnapMenu(false);
                       }}
-                      className="flex-1 border border-black/20 dark:border-white/25 bg-black/[0.06] dark:bg-white/[0.09] hover:bg-[var(--win-accent)] hover:border-[var(--win-accent)] rounded-[2.5px] transition-colors duration-75 cursor-pointer"
+                      className="flex-1 border border-black/22 dark:border-white/25 bg-black/[0.075] dark:bg-white/[0.10] hover:bg-[var(--win-accent)] hover:border-[var(--win-accent)] hover:shadow-[0_0_0_1px_var(--win-accent)] rounded-[2.5px] transition-[background-color,border-color,box-shadow] duration-90 cursor-pointer"
                       title="Snap Narrow Right (33%)"
                     />
                   </div>
 
                   {/* Layout 3: 3 Equal Columns */}
-                  <div className="flex gap-1 h-11 p-1 rounded-[5px] border border-black/[0.08] dark:border-white/[0.09] bg-black/[0.025] dark:bg-white/[0.035]">
+                  <div className="flex gap-1 h-11 p-1 rounded-[5px] border border-black/[0.09] dark:border-white/[0.1] bg-black/[0.03] dark:bg-white/[0.04]">
                     <button
                       type="button"
+                      onMouseEnter={() => setHoveredSnapZone('left-third')}
                       onClick={() => {
                         onSnap('left-third');
                         setShowSnapMenu(false);
                       }}
-                      className="flex-1 border border-black/20 dark:border-white/25 bg-black/[0.06] dark:bg-white/[0.09] hover:bg-[var(--win-accent)] hover:border-[var(--win-accent)] rounded-[2.5px] transition-colors duration-75 cursor-pointer"
+                      className="flex-1 border border-black/22 dark:border-white/25 bg-black/[0.075] dark:bg-white/[0.10] hover:bg-[var(--win-accent)] hover:border-[var(--win-accent)] hover:shadow-[0_0_0_1px_var(--win-accent)] rounded-[2.5px] transition-[background-color,border-color,box-shadow] duration-90 cursor-pointer"
                       title="Left Third"
                     />
                     <button
                       type="button"
+                      onMouseEnter={() => setHoveredSnapZone('center-third')}
                       onClick={() => {
                         onSnap('center-third');
                         setShowSnapMenu(false);
                       }}
-                      className="flex-1 border border-black/20 dark:border-white/25 bg-black/[0.06] dark:bg-white/[0.09] hover:bg-[var(--win-accent)] hover:border-[var(--win-accent)] rounded-[2.5px] transition-colors duration-75 cursor-pointer"
+                      className="flex-1 border border-black/22 dark:border-white/25 bg-black/[0.075] dark:bg-white/[0.10] hover:bg-[var(--win-accent)] hover:border-[var(--win-accent)] hover:shadow-[0_0_0_1px_var(--win-accent)] rounded-[2.5px] transition-[background-color,border-color,box-shadow] duration-90 cursor-pointer"
                       title="Center Third"
                     />
                     <button
                       type="button"
+                      onMouseEnter={() => setHoveredSnapZone('right-third')}
                       onClick={() => {
                         onSnap('right-third');
                         setShowSnapMenu(false);
                       }}
-                      className="flex-1 border border-black/20 dark:border-white/25 bg-black/[0.06] dark:bg-white/[0.09] hover:bg-[var(--win-accent)] hover:border-[var(--win-accent)] rounded-[2.5px] transition-colors duration-75 cursor-pointer"
+                      className="flex-1 border border-black/22 dark:border-white/25 bg-black/[0.075] dark:bg-white/[0.10] hover:bg-[var(--win-accent)] hover:border-[var(--win-accent)] hover:shadow-[0_0_0_1px_var(--win-accent)] rounded-[2.5px] transition-[background-color,border-color,box-shadow] duration-90 cursor-pointer"
                       title="Right Third"
                     />
                   </div>
 
                   {/* Layout 4: Left 50% + Right Stacked Top/Bottom */}
-                  <div className="grid grid-cols-2 gap-1 h-11 p-1 rounded-[5px] border border-black/[0.08] dark:border-white/[0.09] bg-black/[0.025] dark:bg-white/[0.035]">
+                  <div className="grid grid-cols-2 gap-1 h-11 p-1 rounded-[5px] border border-black/[0.09] dark:border-white/[0.1] bg-black/[0.03] dark:bg-white/[0.04]">
                     <button
                       type="button"
+                      onMouseEnter={() => setHoveredSnapZone('left')}
                       onClick={() => {
                         onSnap('left');
                         setShowSnapMenu(false);
                       }}
-                      className="row-span-2 border border-black/20 dark:border-white/25 bg-black/[0.06] dark:bg-white/[0.09] hover:bg-[var(--win-accent)] hover:border-[var(--win-accent)] rounded-[2.5px] transition-colors duration-75 cursor-pointer"
+                      className="row-span-2 border border-black/22 dark:border-white/25 bg-black/[0.075] dark:bg-white/[0.10] hover:bg-[var(--win-accent)] hover:border-[var(--win-accent)] hover:shadow-[0_0_0_1px_var(--win-accent)] rounded-[2.5px] transition-[background-color,border-color,box-shadow] duration-90 cursor-pointer"
                       title="Snap Left Half"
                     />
                     <button
                       type="button"
+                      onMouseEnter={() => setHoveredSnapZone('top-right')}
                       onClick={() => {
                         onSnap('top-right');
                         setShowSnapMenu(false);
                       }}
-                      className="border border-black/20 dark:border-white/25 bg-black/[0.06] dark:bg-white/[0.09] hover:bg-[var(--win-accent)] hover:border-[var(--win-accent)] rounded-[2.5px] transition-colors duration-75 cursor-pointer"
+                      className="border border-black/22 dark:border-white/25 bg-black/[0.075] dark:bg-white/[0.10] hover:bg-[var(--win-accent)] hover:border-[var(--win-accent)] hover:shadow-[0_0_0_1px_var(--win-accent)] rounded-[2.5px] transition-[background-color,border-color,box-shadow] duration-90 cursor-pointer"
                       title="Snap Top-Right"
                     />
                     <button
                       type="button"
+                      onMouseEnter={() => setHoveredSnapZone('bottom-right')}
                       onClick={() => {
                         onSnap('bottom-right');
                         setShowSnapMenu(false);
                       }}
-                      className="border border-black/20 dark:border-white/25 bg-black/[0.06] dark:bg-white/[0.09] hover:bg-[var(--win-accent)] hover:border-[var(--win-accent)] rounded-[2.5px] transition-colors duration-75 cursor-pointer"
+                      className="border border-black/22 dark:border-white/25 bg-black/[0.075] dark:bg-white/[0.10] hover:bg-[var(--win-accent)] hover:border-[var(--win-accent)] hover:shadow-[0_0_0_1px_var(--win-accent)] rounded-[2.5px] transition-[background-color,border-color,box-shadow] duration-90 cursor-pointer"
                       title="Snap Bottom-Right"
                     />
                   </div>
 
                   {/* Layout 5: 4 Corners Quad */}
-                  <div className="grid grid-cols-2 gap-1 h-11 p-1 rounded-[5px] border border-black/[0.08] dark:border-white/[0.09] bg-black/[0.025] dark:bg-white/[0.035]">
+                  <div className="grid grid-cols-2 gap-1 h-11 p-1 rounded-[5px] border border-black/[0.09] dark:border-white/[0.1] bg-black/[0.03] dark:bg-white/[0.04]">
                     <button
                       type="button"
+                      onMouseEnter={() => setHoveredSnapZone('top-left')}
                       onClick={() => {
                         onSnap('top-left');
                         setShowSnapMenu(false);
                       }}
-                      className="border border-black/20 dark:border-white/25 bg-black/[0.06] dark:bg-white/[0.09] hover:bg-[var(--win-accent)] hover:border-[var(--win-accent)] rounded-[2.5px] transition-colors duration-75 cursor-pointer"
+                      className="border border-black/22 dark:border-white/25 bg-black/[0.075] dark:bg-white/[0.10] hover:bg-[var(--win-accent)] hover:border-[var(--win-accent)] hover:shadow-[0_0_0_1px_var(--win-accent)] rounded-[2.5px] transition-[background-color,border-color,box-shadow] duration-90 cursor-pointer"
                       title="Snap Top-Left"
                     />
                     <button
                       type="button"
+                      onMouseEnter={() => setHoveredSnapZone('top-right')}
                       onClick={() => {
                         onSnap('top-right');
                         setShowSnapMenu(false);
                       }}
-                      className="border border-black/20 dark:border-white/25 bg-black/[0.06] dark:bg-white/[0.09] hover:bg-[var(--win-accent)] hover:border-[var(--win-accent)] rounded-[2.5px] transition-colors duration-75 cursor-pointer"
+                      className="border border-black/22 dark:border-white/25 bg-black/[0.075] dark:bg-white/[0.10] hover:bg-[var(--win-accent)] hover:border-[var(--win-accent)] hover:shadow-[0_0_0_1px_var(--win-accent)] rounded-[2.5px] transition-[background-color,border-color,box-shadow] duration-90 cursor-pointer"
                       title="Snap Top-Right"
                     />
                     <button
                       type="button"
+                      onMouseEnter={() => setHoveredSnapZone('bottom-left')}
                       onClick={() => {
                         onSnap('bottom-left');
                         setShowSnapMenu(false);
                       }}
-                      className="border border-black/20 dark:border-white/25 bg-black/[0.06] dark:bg-white/[0.09] hover:bg-[var(--win-accent)] hover:border-[var(--win-accent)] rounded-[2.5px] transition-colors duration-75 cursor-pointer"
+                      className="border border-black/22 dark:border-white/25 bg-black/[0.075] dark:bg-white/[0.10] hover:bg-[var(--win-accent)] hover:border-[var(--win-accent)] hover:shadow-[0_0_0_1px_var(--win-accent)] rounded-[2.5px] transition-[background-color,border-color,box-shadow] duration-90 cursor-pointer"
                       title="Snap Bottom-Left"
                     />
                     <button
                       type="button"
+                      onMouseEnter={() => setHoveredSnapZone('bottom-right')}
                       onClick={() => {
                         onSnap('bottom-right');
                         setShowSnapMenu(false);
                       }}
-                      className="border border-black/20 dark:border-white/25 bg-black/[0.06] dark:bg-white/[0.09] hover:bg-[var(--win-accent)] hover:border-[var(--win-accent)] rounded-[2.5px] transition-colors duration-75 cursor-pointer"
+                      className="border border-black/22 dark:border-white/25 bg-black/[0.075] dark:bg-white/[0.10] hover:bg-[var(--win-accent)] hover:border-[var(--win-accent)] hover:shadow-[0_0_0_1px_var(--win-accent)] rounded-[2.5px] transition-[background-color,border-color,box-shadow] duration-90 cursor-pointer"
                       title="Snap Bottom-Right"
                     />
                   </div>
 
                   {/* Layout 6: Left Stacked Top/Bottom + Right 50% */}
-                  <div className="grid grid-cols-2 gap-1 h-11 p-1 rounded-[5px] border border-black/[0.08] dark:border-white/[0.09] bg-black/[0.025] dark:bg-white/[0.035]">
+                  <div className="grid grid-cols-2 gap-1 h-11 p-1 rounded-[5px] border border-black/[0.09] dark:border-white/[0.1] bg-black/[0.03] dark:bg-white/[0.04]">
                     <button
                       type="button"
+                      onMouseEnter={() => setHoveredSnapZone('top-left')}
                       onClick={() => {
                         onSnap('top-left');
                         setShowSnapMenu(false);
                       }}
-                      className="border border-black/20 dark:border-white/25 bg-black/[0.06] dark:bg-white/[0.09] hover:bg-[var(--win-accent)] hover:border-[var(--win-accent)] rounded-[2.5px] transition-colors duration-75 cursor-pointer"
+                      className="border border-black/22 dark:border-white/25 bg-black/[0.075] dark:bg-white/[0.10] hover:bg-[var(--win-accent)] hover:border-[var(--win-accent)] hover:shadow-[0_0_0_1px_var(--win-accent)] rounded-[2.5px] transition-[background-color,border-color,box-shadow] duration-90 cursor-pointer"
                       title="Snap Top-Left"
                     />
                     <button
                       type="button"
+                      onMouseEnter={() => setHoveredSnapZone('right')}
                       onClick={() => {
                         onSnap('right');
                         setShowSnapMenu(false);
                       }}
-                      className="row-span-2 border border-black/20 dark:border-white/25 bg-black/[0.06] dark:bg-white/[0.09] hover:bg-[var(--win-accent)] hover:border-[var(--win-accent)] rounded-[2.5px] transition-colors duration-75 cursor-pointer"
+                      className="row-span-2 border border-black/22 dark:border-white/25 bg-black/[0.075] dark:bg-white/[0.10] hover:bg-[var(--win-accent)] hover:border-[var(--win-accent)] hover:shadow-[0_0_0_1px_var(--win-accent)] rounded-[2.5px] transition-[background-color,border-color,box-shadow] duration-90 cursor-pointer"
                       title="Snap Right Half"
                     />
                     <button
                       type="button"
+                      onMouseEnter={() => setHoveredSnapZone('bottom-left')}
                       onClick={() => {
                         onSnap('bottom-left');
                         setShowSnapMenu(false);
                       }}
-                      className="border border-black/20 dark:border-white/25 bg-black/[0.06] dark:bg-white/[0.09] hover:bg-[var(--win-accent)] hover:border-[var(--win-accent)] rounded-[2.5px] transition-colors duration-75 cursor-pointer"
+                      className="border border-black/22 dark:border-white/25 bg-black/[0.075] dark:bg-white/[0.10] hover:bg-[var(--win-accent)] hover:border-[var(--win-accent)] hover:shadow-[0_0_0_1px_var(--win-accent)] rounded-[2.5px] transition-[background-color,border-color,box-shadow] duration-90 cursor-pointer"
                       title="Snap Bottom-Left"
                     />
                   </div>
+                </div>
+                <div className="mt-2 pt-1.5 border-t border-black/[0.06] dark:border-white/[0.08] text-[11px] text-neutral-600 dark:text-neutral-300 text-center">
+                  {formatSnapZoneLabel(hoveredSnapZone)}
                 </div>
               </div>
             )}

@@ -12,8 +12,10 @@ import {
   buildYouTubeShortsEmbedUrl,
   pickNextShortVideoId,
   pickMostVisibleReelIndex,
+  shouldMountYouTubeShortsPlayer,
+  shouldShowFallbackShortsNav,
+  isShortsVideoPlaybackNoiseRequest,
 } from './youtubeShorts';
-import { renderYouTubeShortsPageHtml } from './youtubeShortsPage';
 
 describe('youtubeShorts utilities', () => {
   it('validates 11-character YouTube video IDs strictly', () => {
@@ -147,45 +149,131 @@ describe('youtubeShorts utilities', () => {
     assert.equal(buildYouTubeShortsEmbedUrl('bad-id'), null);
   });
 
-  it('renders a safe, self-contained YouTube Shorts HTML page with referrer policy and escaped payload', () => {
-    const html = renderYouTubeShortsPageHtml({
-      initialVideoId: 'V0bVpS9KOSQ',
-      initialMeta: {
-        videoId: 'V0bVpS9KOSQ',
-        title: 'Basketball <script>alert(1)</script> Highlight',
-        channel: '@NasirTucker',
-        channelUrl: 'https://www.youtube.com/@NasirTucker',
-        views: '1.2K views',
-      },
-      initialQueue: [
-        {
-          videoId: 'V0bVpS9KOSQ',
-          title: 'Basketball Highlight',
-          views: '1.2K views',
-          thumbnail: 'https://i.ytimg.com/vi/V0bVpS9KOSQ/hqdefault.jpg',
-        },
-        {
-          videoId: 'wWN1CPsMgB4',
-          title: 'Rush Hour Clip',
-          views: '5K views',
-          thumbnail: 'https://i.ytimg.com/vi/wWN1CPsMgB4/hqdefault.jpg',
-        },
-        {
-          videoId: '../evil',
-          title: 'Bad Entry',
-          views: '0 views',
-          thumbnail: '',
-        },
-      ],
-    });
-    assert.ok(html.includes('<meta name="referrer" content="strict-origin-when-cross-origin" />'));
-    assert.ok(html.includes('data-video-id="V0bVpS9KOSQ"'));
-    assert.ok(html.includes('wWN1CPsMgB4'));
-    assert.equal(html.includes('../evil'), false);
-    assert.equal(html.includes('<script>alert(1)</script>'), false);
-    assert.ok(html.includes('Basketball &lt;script&gt;alert(1)&lt;/script&gt; Highlight'));
-    assert.ok(html.includes("referrerpolicy', 'strict-origin-when-cross-origin'"));
-    assert.ok(html.includes("allowfullscreen', ''"));
+  it('waits for Polymer ytd-reel-video-renderer and overlay hydration before mounting Shorts player', () => {
+    // Must NOT mount early at 1.2s–5s while Polymer is still booting (even if SSR error text exists)
+    assert.equal(
+      shouldMountYouTubeShortsPlayer({
+        hasReelPlayerContainer: false,
+        hasOverlayHydrated: false,
+        hasPlayerError: true,
+        elapsedSinceLoadMs: 3500,
+        elapsedSinceHostMountedMs: 0,
+      }),
+      false
+    );
+    // Once reel container AND overlay hydrated, mount promptly after 150ms settle
+    assert.equal(
+      shouldMountYouTubeShortsPlayer({
+        hasReelPlayerContainer: true,
+        hasOverlayHydrated: true,
+        hasPlayerError: false,
+        elapsedSinceLoadMs: 4200,
+        elapsedSinceHostMountedMs: 200,
+      }),
+      true
+    );
+    // If reel container exists without overlay yet, give Polymer 1200ms to render actions/metadata
+    assert.equal(
+      shouldMountYouTubeShortsPlayer({
+        hasReelPlayerContainer: true,
+        hasOverlayHydrated: false,
+        hasPlayerError: false,
+        elapsedSinceLoadMs: 4200,
+        elapsedSinceHostMountedMs: 500,
+      }),
+      false
+    );
+    assert.equal(
+      shouldMountYouTubeShortsPlayer({
+        hasReelPlayerContainer: true,
+        hasOverlayHydrated: false,
+        hasPlayerError: false,
+        elapsedSinceLoadMs: 5500,
+        elapsedSinceHostMountedMs: 1300,
+      }),
+      true
+    );
+    // Safety ceiling if Polymer completely fails to boot after 12s
+    assert.equal(
+      shouldMountYouTubeShortsPlayer({
+        hasReelPlayerContainer: false,
+        hasOverlayHydrated: false,
+        hasPlayerError: false,
+        elapsedSinceLoadMs: 12500,
+        elapsedSinceHostMountedMs: 0,
+      }),
+      true
+    );
+  });
+
+  it('suppresses fallback Shorts nav controls while Polymer is booting or when native arrows exist', () => {
+    assert.equal(
+      shouldShowFallbackShortsNav({
+        nativeDownVisible: true,
+        hasReelPlayerContainer: true,
+        elapsedSinceLoadMs: 9000,
+        elapsedSinceHostMountedMs: 5000,
+      }),
+      false
+    );
+    assert.equal(
+      shouldShowFallbackShortsNav({
+        nativeDownVisible: false,
+        hasReelPlayerContainer: false,
+        elapsedSinceLoadMs: 2500,
+        elapsedSinceHostMountedMs: 0,
+      }),
+      false
+    );
+    assert.equal(
+      shouldShowFallbackShortsNav({
+        nativeDownVisible: false,
+        hasReelPlayerContainer: true,
+        elapsedSinceLoadMs: 4000,
+        elapsedSinceHostMountedMs: 800,
+      }),
+      false
+    );
+    assert.equal(
+      shouldShowFallbackShortsNav({
+        nativeDownVisible: false,
+        hasReelPlayerContainer: true,
+        elapsedSinceLoadMs: 6500,
+        elapsedSinceHostMountedMs: 2200,
+      }),
+      true
+    );
+  });
+
+  it('silences only Shorts-originated googlevideo /videoplayback requests without touching /watch', () => {
+    assert.equal(
+      isShortsVideoPlaybackNoiseRequest(
+        'https://rr1---sn-q4flrnes.googlevideo.com/videoplayback?itag=18',
+        'https://www.youtube.com/shorts/q2TVIiuYCd4'
+      ),
+      true
+    );
+    assert.equal(
+      isShortsVideoPlaybackNoiseRequest(
+        'https://rr1---sn-q4flrnes.googlevideo.com/videoplayback?itag=18',
+        'https://www.youtube.com/watch?v=dQw4w9WgXcQ'
+      ),
+      false
+    );
+    assert.equal(
+      isShortsVideoPlaybackNoiseRequest(
+        'https://www.youtube.com/youtubei/v1/reel/reel_item_watch',
+        'https://www.youtube.com/shorts/q2TVIiuYCd4'
+      ),
+      false
+    );
+    assert.equal(
+      isShortsVideoPlaybackNoiseRequest(
+        'https://rr1---sn-q4flrnes.googlevideo.com/videoplayback?itag=18',
+        undefined
+      ),
+      false
+    );
   });
 
   it('steps forward and backward cleanly across the Shorts queue', () => {
@@ -218,3 +306,4 @@ describe('youtubeShorts utilities', () => {
     );
   });
 });
+

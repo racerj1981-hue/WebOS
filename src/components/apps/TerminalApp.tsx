@@ -503,7 +503,7 @@ export const TerminalApp: React.FC<TerminalAppProps> = ({
             <div
               data-testid="terminal-profile-menu"
               onClick={(e) => e.stopPropagation()}
-              className="absolute top-[calc(100%+6px)] left-0 w-60 p-1 rounded-[8px] border border-white/[0.14] bg-[#2b2b2b]/95 backdrop-blur-2xl shadow-[0_14px_34px_rgba(0,0,0,0.48)] z-50 flex flex-col gap-0.5 text-xs font-sans text-neutral-100 win11-menu-pop"
+              className="absolute top-[calc(100%+6px)] left-0 w-60 p-1 rounded-[8px] border border-[#3d3d3d] bg-[#2c2c2c] shadow-[0_14px_34px_rgba(0,0,0,0.48)] z-50 flex flex-col gap-0.5 text-xs font-sans text-neutral-100 win11-menu-pop"
             >
               <button
                 type="button"

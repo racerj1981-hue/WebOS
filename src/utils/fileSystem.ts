@@ -252,6 +252,17 @@ export const INITIAL_FS_ITEMS: Record<string, FSItem> = {
     updatedAt: '2026-11-07 16:45',
     iconType: 'txt',
   },
+  'dl-vscode-setup': {
+    id: 'dl-vscode-setup',
+    name: 'VSCodeUserSetup-x64-1.95.2.exe',
+    type: 'file',
+    parentId: 'downloads',
+    content:
+      '<!--LINWIZE_DOWNLOAD_META:{"fileName":"VSCodeUserSetup-x64-1.95.2.exe","appName":"Visual Studio Code","publisher":"Microsoft Corporation","version":"1.95.2","kind":"installer","downloadUrl":"https://code.visualstudio.com/sha/download?build=stable&os=win32-x64-user","sourceUrl":"https://code.visualstudio.com","launchUrl":"https://vscode.dev","sizeBytes":98461280,"sizeLabel":"93.9 MB","accentColor":"#007ACC","iconLetter":"V","iconKey":"vscode"}:LINWIZE_META_END-->\nWindows 11 Application Installer Package\nApplication: Visual Studio Code\nPublisher: Microsoft Corporation\nVersion: 1.95.2',
+    size: 98461280,
+    updatedAt: '2026-11-10 09:40',
+    iconType: 'exe',
+  },
   // Pictures
   'file-pic-sample': {
     id: 'file-pic-sample',

@@ -773,33 +773,68 @@
 }
 
 @layer components {
-  /* Authentic Windows 11 24H2 Taskbar Button Hover & Pressed Surfaces (crisp 4px plate, specular top edge) */
+  /* Authentic Windows 11 24H2 Taskbar Button Hover & Pressed Surfaces (crisp 4px elevated plate with top specular highlight) */
   .win11-taskbar-hover {
+    position: relative;
     border-radius: 4px;
     border: 1px solid transparent;
-    transition: background-color 90ms cubic-bezier(0.16, 1, 0.3, 1), border-color 90ms ease;
+    transition:
+      background-color 110ms cubic-bezier(0.16, 1, 0.3, 1),
+      border-color 110ms ease,
+      box-shadow 110ms ease;
   }
 
   .win11-taskbar-hover:hover {
-    background-color: rgba(255, 255, 255, 0.72);
-    border-color: rgba(0, 0, 0, 0.055);
-    border-top-color: rgba(255, 255, 255, 0.9);
+    background-color: #ffffff;
+    border-color: rgba(0, 0, 0, 0.075);
+    border-bottom-color: rgba(0, 0, 0, 0.14);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.055), inset 0 1px 0 rgba(255, 255, 255, 1);
   }
 
   .dark .win11-taskbar-hover:hover {
-    background-color: rgba(255, 255, 255, 0.082);
-    border-color: rgba(255, 255, 255, 0.075);
-    border-top-color: rgba(255, 255, 255, 0.13);
+    background-color: #303030;
+    border-color: rgba(255, 255, 255, 0.08);
+    border-top-color: rgba(255, 255, 255, 0.16);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
   }
 
   .win11-taskbar-hover:active {
-    background-color: rgba(255, 255, 255, 0.48);
-    border-color: rgba(0, 0, 0, 0.045);
+    background-color: #eaeaea;
+    border-color: rgba(0, 0, 0, 0.065);
+    box-shadow: none;
   }
 
   .dark .win11-taskbar-hover:active {
-    background-color: rgba(255, 255, 255, 0.048);
-    border-color: rgba(255, 255, 255, 0.05);
+    background-color: #262626;
+    border-color: rgba(255, 255, 255, 0.055);
+    box-shadow: none;
+  }
+
+  /* Authentic Windows 11 taskbar icon physics: rock-steady on hover, crisp press compression on active */
+  .win11-taskbar-hover:hover .win11-icon-hover-lift {
+    transform: none;
+  }
+
+  .win11-taskbar-hover:active .win11-icon-hover-lift {
+    transform: scale(0.84);
+  }
+
+  .win11-icon-hover-lift {
+    transition: transform 110ms cubic-bezier(0.1, 0.9, 0.2, 1);
+    will-change: transform;
+  }
+
+  /* Authentic Windows 11 running indicator pill widens smoothly on hover for open background apps */
+  .win11-running-pill {
+    transition:
+      width 160ms cubic-bezier(0.1, 0.9, 0.2, 1),
+      background-color 140ms ease,
+      opacity 140ms ease,
+      transform 140ms cubic-bezier(0.1, 0.9, 0.2, 1);
+  }
+
+  .win11-taskbar-hover:hover .win11-running-pill-inactive {
+    width: 10px !important;
   }
 
   /* Authentic Windows 11 multi-window stacked card peeking edge behind active/open taskbar button */
@@ -812,39 +847,184 @@
     width: 3.5px;
     border-top-right-radius: 4px;
     border-bottom-right-radius: 4px;
-    background-color: rgba(255, 255, 255, 0.44);
-    border: 1px solid rgba(0, 0, 0, 0.075);
+    background-color: #efefef;
+    border: 1px solid rgba(0, 0, 0, 0.09);
     border-left: none;
     pointer-events: none;
   }
 
   .dark .win11-taskbar-multi-stack::after {
-    background-color: rgba(255, 255, 255, 0.06);
-    border-color: rgba(255, 255, 255, 0.09);
+    background-color: #343434;
+    border-color: rgba(255, 255, 255, 0.11);
   }
 
-  /* Authentic Windows 11 Start / Search / Flyout Tile Surface */
+  /* Authentic Windows 11 Start / Search / Flyout Tile Surface with crisp hover elevation */
   .win11-tile-hover {
+    position: relative;
     border-radius: 4px;
     border: 1px solid transparent;
-    transition: background-color 90ms cubic-bezier(0.16, 1, 0.3, 1), border-color 90ms ease;
+    transition:
+      background-color 100ms cubic-bezier(0.1, 0.9, 0.2, 1),
+      border-color 100ms ease,
+      box-shadow 100ms ease,
+      transform 100ms cubic-bezier(0.1, 0.9, 0.2, 1);
   }
 
   .win11-tile-hover:hover {
-    background-color: rgba(255, 255, 255, 0.66);
-    border-color: rgba(0, 0, 0, 0.05);
+    background-color: #ffffff;
+    border-color: rgba(0, 0, 0, 0.075);
+    border-bottom-color: rgba(0, 0, 0, 0.13);
+    box-shadow: 0 2px 5px rgba(0, 0, 0, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.95);
   }
 
   .dark .win11-tile-hover:hover {
-    background-color: rgba(255, 255, 255, 0.075);
-    border-color: rgba(255, 255, 255, 0.06);
+    background-color: #333333;
+    border-color: rgba(255, 255, 255, 0.085);
+    border-top-color: rgba(255, 255, 255, 0.15);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.28);
   }
 
   .win11-tile-hover:active {
-    background-color: rgba(255, 255, 255, 0.42);
+    background-color: #eaeaea;
+    border-color: rgba(0, 0, 0, 0.07);
+    box-shadow: none;
   }
 
   .dark .win11-tile-hover:active {
+    background-color: #292929;
+    border-color: rgba(255, 255, 255, 0.06);
+    box-shadow: none;
+  }
+
+  /* Pointer-following Windows 11 Fluent Reveal specular sheen on interactive tiles & cards */
+  .win11-reveal {
+    position: relative;
+    overflow: hidden;
+  }
+
+  .win11-reveal::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 130ms ease;
+    background: radial-gradient(
+      110px circle at var(--win-hx, 50%) var(--win-hy, 50%),
+      rgba(0, 103, 192, 0.085),
+      transparent 68%
+    );
+  }
+
+  .dark .win11-reveal::before {
+    background: radial-gradient(
+      110px circle at var(--win-hx, 50%) var(--win-hy, 50%),
+      rgba(255, 255, 255, 0.105),
+      transparent 68%
+    );
+  }
+
+  .win11-reveal:hover::before {
+    opacity: 1;
+  }
+
+  /* Authentic Windows 11 Desktop Shortcut Icon Hover & Selection Plates (steady glyph, crisp plate) */
+  .win11-desktop-icon {
+    transition:
+      background-color 90ms cubic-bezier(0.1, 0.9, 0.2, 1),
+      box-shadow 90ms ease;
+  }
+
+  .win11-desktop-icon:hover {
+    background-color: rgba(255, 255, 255, 0.20);
+    box-shadow:
+      inset 0 0 0 1px rgba(255, 255, 255, 0.42),
+      inset 0 1px 0 rgba(255, 255, 255, 0.52);
+  }
+
+  .win11-desktop-icon:hover .win11-desktop-glyph {
+    transform: none;
+  }
+
+  .win11-desktop-icon-selected {
+    background-color: rgba(204, 232, 255, 0.36);
+    box-shadow:
+      inset 0 0 0 1px rgba(153, 209, 255, 0.85),
+      0 2px 6px rgba(0, 0, 0, 0.14);
+  }
+
+  .win11-desktop-icon-selected:hover {
+    background-color: rgba(204, 232, 255, 0.46);
+    box-shadow:
+      inset 0 0 0 1px rgba(153, 209, 255, 0.96),
+      0 2px 8px rgba(0, 0, 0, 0.16);
+  }
+
+  .win11-desktop-glyph {
+    transition: filter 100ms ease;
+  }
+
+  /* Windows 11 Card Hover (Settings, Explorer Quick Access) */
+  .win11-card-hover {
+    transition:
+      background-color 110ms ease,
+      border-color 110ms ease,
+      box-shadow 110ms ease;
+  }
+
+  .win11-card-hover:hover {
+    background-color: #f9f9f9;
+    border-color: #cfcfcf;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+  }
+
+  .dark .win11-card-hover:hover {
+    background-color: #323232;
+    border-color: #4a4a4a;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.32);
+  }
+
+  /* Authentic Microsoft Store Fluent 2 Card Hover (subtle -2px elevation + soft shadow) */
+  .win11-store-card-hover {
+    transition:
+      transform 140ms cubic-bezier(0.1, 0.9, 0.2, 1),
+      background-color 120ms ease,
+      border-color 120ms ease,
+      box-shadow 140ms cubic-bezier(0.1, 0.9, 0.2, 1);
+  }
+
+  .win11-store-card-hover:hover {
+    transform: translate3d(0, -2px, 0);
+    border-color: #c8c8c8;
+    box-shadow: 0 6px 16px rgba(0, 0, 0, 0.085), 0 1px 3px rgba(0, 0, 0, 0.05);
+  }
+
+  .dark .win11-store-card-hover:hover {
+    border-color: #4f4f4f;
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.38), 0 2px 6px rgba(0, 0, 0, 0.22);
+  }
+
+  /* WinUI 3 NavigationView Sidebar Item Hover */
+  .win11-nav-item {
+    position: relative;
+    border-radius: 4px;
+    transition: background-color 95ms cubic-bezier(0.1, 0.9, 0.2, 1), color 95ms ease;
+  }
+
+  .win11-nav-item:hover {
+    background-color: rgba(0, 0, 0, 0.045);
+  }
+
+  .dark .win11-nav-item:hover {
+    background-color: rgba(255, 255, 255, 0.065);
+  }
+
+  .win11-nav-item:active {
+    background-color: rgba(0, 0, 0, 0.03);
+  }
+
+  .dark .win11-nav-item:active {
     background-color: rgba(255, 255, 255, 0.045);
   }
 
@@ -876,56 +1056,110 @@
 /* WinUI 3 Standard Raised Control Button */
 .win11-control {
   border-radius: 4px;
-  background-color: rgba(255, 255, 255, 0.72);
-  border: 1px solid rgba(0, 0, 0, 0.06);
-  border-bottom-color: rgba(0, 0, 0, 0.16);
-  transition: background-color 65ms ease, border-color 65ms ease;
+  background-color: #ffffff;
+  border: 1px solid #dddddd;
+  border-bottom-color: #c8c8c8;
+  box-shadow: 0 1px 1px rgba(0, 0, 0, 0.03);
+  transition: background-color 90ms ease, border-color 90ms ease, box-shadow 90ms ease, transform 80ms ease;
 }
 
 .win11-control:hover {
-  background-color: rgba(249, 249, 249, 0.56);
+  background-color: #f6f6f6;
+  border-color: #cfcfcf;
+  border-bottom-color: #bdbdbd;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
 }
 
 .win11-control:active {
-  background-color: rgba(249, 249, 249, 0.32);
-  border-bottom-color: rgba(0, 0, 0, 0.06);
+  background-color: #ededed;
+  border-color: #d4d4d4;
+  box-shadow: none;
+  transform: scale(0.985);
 }
 
 .dark .win11-control {
-  background-color: rgba(255, 255, 255, 0.0605);
-  border-color: rgba(255, 255, 255, 0.07);
-  border-top-color: rgba(255, 255, 255, 0.095);
+  background-color: #2d2d2d;
+  border-color: #3d3d3d;
+  border-top-color: #484848;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.22);
 }
 
 .dark .win11-control:hover {
-  background-color: rgba(255, 255, 255, 0.085);
+  background-color: #363636;
+  border-color: #484848;
+  border-top-color: #555555;
 }
 
 .dark .win11-control:active {
-  background-color: rgba(255, 255, 255, 0.042);
-  border-top-color: rgba(255, 255, 255, 0.06);
+  background-color: #272727;
+  border-color: #383838;
+  box-shadow: none;
+  transform: scale(0.985);
+}
+
+/* Authentic WinUI 3 AccentButtonStyle */
+.win11-accent-btn {
+  border-radius: 4px;
+  background-color: #0067c0;
+  color: #ffffff;
+  border: 1px solid #005fb8;
+  border-bottom-color: #004e98;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  transition: background-color 90ms ease, border-color 90ms ease, box-shadow 90ms ease, transform 80ms ease;
+}
+
+.win11-accent-btn:hover {
+  background-color: #1975c5;
+  border-color: #156db8;
+  border-bottom-color: #0054a0;
+}
+
+.win11-accent-btn:active {
+  background-color: #0057a3;
+  border-color: #004f96;
+  box-shadow: none;
+  transform: scale(0.985);
+}
+
+.dark .win11-accent-btn {
+  background-color: #4cc2ff;
+  color: #111111;
+  border-color: #4cc2ff;
+  border-top-color: #70d0ff;
+  box-shadow: none;
+}
+
+.dark .win11-accent-btn:hover {
+  background-color: #60cbff;
+  border-color: #60cbff;
+}
+
+.dark .win11-accent-btn:active {
+  background-color: #3bb1ee;
+  border-color: #3bb1ee;
+  transform: scale(0.985);
 }
 
 /* Windows 11 MenuFlyoutItem */
 .win11-menu-item {
   border-radius: 4px;
-  transition: background-color 55ms ease;
+  transition: background-color 80ms cubic-bezier(0.1, 0.9, 0.2, 1), color 80ms ease;
 }
 
 .win11-menu-item:hover {
-  background-color: rgba(0, 0, 0, 0.038);
+  background-color: rgba(0, 0, 0, 0.055);
 }
 
 .dark .win11-menu-item:hover {
-  background-color: rgba(255, 255, 255, 0.062);
+  background-color: rgba(255, 255, 255, 0.085);
 }
 
 .win11-menu-item:active {
-  background-color: rgba(0, 0, 0, 0.06);
+  background-color: rgba(0, 0, 0, 0.085);
 }
 
 .dark .win11-menu-item:active {
-  background-color: rgba(255, 255, 255, 0.04);
+  background-color: rgba(255, 255, 255, 0.055);
 }
 
 /* WinUI 3 TextBox Bottom Accent Bar on Focus */
@@ -939,24 +1173,42 @@
   border-bottom-color: rgba(255, 255, 255, 0.54);
 }
 
+.win11-input-focus:hover {
+  background-color: #fcfcfc;
+}
+
+.dark .win11-input-focus:hover {
+  background-color: #2f2f2f;
+}
+
 .win11-input-focus:focus-within {
   border-bottom-color: var(--win-accent);
   box-shadow: inset 0 -1.5px 0 0 var(--win-accent);
 }
 
-/* Authentic Windows 11 Start Menu Pill Search Input (clean ring, no curved bottom bleed) */
+/* Authentic Windows 11 Start Menu Pill Search Input (clean ring, hover elevation, no curved bottom bleed) */
 .win11-start-search {
   transition: border-color 110ms ease, background-color 110ms ease, box-shadow 110ms ease;
 }
 
+.win11-start-search:hover {
+  border-color: #c2c2c2;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.06);
+}
+
+.dark .win11-start-search:hover {
+  border-color: #525252;
+  background-color: #242424;
+}
+
 .win11-start-search:focus-within {
-  border-color: rgba(0, 103, 192, 0.55);
-  box-shadow: 0 0 0 1px rgba(0, 103, 192, 0.22);
+  border-color: rgba(0, 103, 192, 0.65);
+  box-shadow: 0 0 0 1px rgba(0, 103, 192, 0.25);
 }
 
 .dark .win11-start-search:focus-within {
-  border-color: rgba(96, 205, 255, 0.65);
-  box-shadow: 0 0 0 1px rgba(96, 205, 255, 0.22);
+  border-color: rgba(96, 205, 255, 0.7);
+  box-shadow: 0 0 0 1px rgba(96, 205, 255, 0.25);
 }
 
 /* Windows 11 Fluent 2 Slider: stationary outer thumb, inner accent dot expands cleanly on hover */
@@ -1020,6 +1272,290 @@ input[type="range"].win11-slider:active::-webkit-slider-thumb {
 .chrome-loading-bar {
   animation: chrome-loading-slide 1.25s cubic-bezier(0.4, 0, 0.2, 1) infinite;
   transform-origin: left center;
+}
+
+/* Authentic Windows 11 WinUI 3 Indeterminate ProgressRing */
+@keyframes win11-ring-rotate {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes win11-ring-sweep {
+  0% {
+    stroke-dasharray: 6, 76;
+    stroke-dashoffset: 0;
+  }
+  50% {
+    stroke-dasharray: 42, 76;
+    stroke-dashoffset: -14;
+  }
+  100% {
+    stroke-dasharray: 6, 76;
+    stroke-dashoffset: -68;
+  }
+}
+
+.win11-progress-ring-indeterminate {
+  animation: win11-ring-rotate 1.65s linear infinite;
+}
+
+.win11-progress-ring-indeterminate circle.win11-ring-arc {
+  animation: win11-ring-sweep 1.45s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+/* Authentic Windows 11 WinUI 3 ProgressBar (1px subtle rail + 3px rounded accent pill) */
+.win11-progress-rail {
+  position: relative;
+  height: 3px;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  border-radius: 9999px;
+}
+
+.win11-progress-rail::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 1px;
+  height: 1px;
+  background-color: rgba(0, 0, 0, 0.16);
+}
+
+.dark .win11-progress-rail::before {
+  background-color: rgba(255, 255, 255, 0.22);
+}
+
+@keyframes win11-indeterminate-short {
+  0% {
+    left: -35%;
+    width: 30%;
+  }
+  60% {
+    left: 100%;
+    width: 45%;
+  }
+  100% {
+    left: 100%;
+    width: 45%;
+  }
+}
+
+@keyframes win11-indeterminate-long {
+  0% {
+    left: -100%;
+    width: 55%;
+  }
+  45% {
+    left: -25%;
+    width: 48%;
+  }
+  100% {
+    left: 108%;
+    width: 22%;
+  }
+}
+
+.win11-progress-bar-indeterminate-pill-1 {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 9999px;
+  background-color: #0067c0;
+  animation: win11-indeterminate-long 2.1s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.win11-progress-bar-indeterminate-pill-2 {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 9999px;
+  background-color: #0067c0;
+  animation: win11-indeterminate-short 2.1s cubic-bezier(0.4, 0, 0.2, 1) 1.05s infinite;
+}
+
+.dark .win11-progress-bar-indeterminate-pill-1,
+.dark .win11-progress-bar-indeterminate-pill-2 {
+  background-color: #4cc2ff;
+}
+
+/* Authentic Windows 11 Installer / File Transfer Green Progress Bar with Gloss Shimmer */
+@keyframes win11-green-shimmer {
+  0% {
+    transform: translateX(-110%);
+  }
+  100% {
+    transform: translateX(260%);
+  }
+}
+
+.win11-installer-green-bar {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(180deg, #16c60c 0%, #06b025 55%, #059b20 100%);
+}
+
+.win11-installer-green-bar::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 48%;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.55) 50%,
+    transparent 100%
+  );
+  animation: win11-green-shimmer 1.6s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+/* Authentic Windows 11 Taskbar Button Download Progress Overlay & UAC Attention Pulse */
+@keyframes win11-taskbar-indeterminate-sweep {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(220%);
+  }
+}
+
+@keyframes win11-taskbar-uac-flash {
+  0%, 100% {
+    background-color: rgba(245, 158, 11, 0.26);
+    box-shadow: inset 0 -3px 0 #f59e0b;
+  }
+  50% {
+    background-color: rgba(245, 158, 11, 0.08);
+    box-shadow: inset 0 -3px 0 rgba(245, 158, 11, 0.5);
+  }
+}
+
+.win11-taskbar-indeterminate-bar {
+  animation: win11-taskbar-indeterminate-sweep 1.35s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.win11-taskbar-attention-flash {
+  animation: win11-taskbar-uac-flash 1.15s ease-in-out infinite;
+}
+
+/* Authentic Windows 11 DWM Aero Snap Edge Contact Glass Ripple */
+@keyframes win11-snap-ripple-expand {
+  0% {
+    transform: translate(-50%, -50%) scale(0.18);
+    opacity: 0.92;
+    border-width: 2.5px;
+  }
+  55% {
+    opacity: 0.55;
+    border-width: 1.5px;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(1.65);
+    opacity: 0;
+    border-width: 1px;
+  }
+}
+
+.win11-snap-ripple {
+  position: fixed;
+  width: 96px;
+  height: 96px;
+  border-radius: 9999px;
+  pointer-events: none;
+  border: 2px solid rgba(255, 255, 255, 0.88);
+  background: radial-gradient(
+    circle,
+    color-mix(in srgb, var(--ripple-accent, #0067c0) 24%, rgba(255, 255, 255, 0.45)) 0%,
+    rgba(255, 255, 255, 0.08) 58%,
+    transparent 74%
+  );
+  box-shadow:
+    0 0 22px rgba(96, 205, 255, 0.42),
+    inset 0 0 14px rgba(255, 255, 255, 0.55);
+  animation: win11-snap-ripple-expand 420ms cubic-bezier(0.12, 0.86, 0.24, 1) forwards;
+}
+
+/* Authentic Windows 11 Aero Snap Preview Zone Subtle Specular Light Sweep */
+@keyframes win11-snap-sweep {
+  0% {
+    transform: translateX(-120%) skewX(-18deg);
+    opacity: 0;
+  }
+  25% {
+    opacity: 0.65;
+  }
+  100% {
+    transform: translateX(220%) skewX(-18deg);
+    opacity: 0;
+  }
+}
+
+.win11-snap-preview {
+  overflow: hidden;
+}
+
+.win11-snap-preview::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 44%;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.42) 50%,
+    transparent 100%
+  );
+  pointer-events: none;
+  animation: win11-snap-sweep 680ms cubic-bezier(0.16, 1, 0.3, 1) 1 forwards;
+}
+
+/* Subtle Atmospheric Windows 11 Lock Screen Bloom Ambient Motes */
+@keyframes win11-bloom-float {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: var(--mote-o, 0.28);
+  }
+  50% {
+    transform: translate3d(var(--mote-dx, 14px), var(--mote-dy, -22px), 0) scale(1.16);
+    opacity: calc(var(--mote-o, 0.28) * 1.6);
+  }
+}
+
+.win11-bloom-mote {
+  position: absolute;
+  border-radius: 9999px;
+  pointer-events: none;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.95) 0%, rgba(96, 205, 255, 0.42) 48%, transparent 72%);
+  animation: win11-bloom-float var(--mote-dur, 9s) ease-in-out var(--mote-delay, 0s) infinite;
+}
+
+/* Authentic Windows 11 Calculator WinUI 3 Key Top Specular Bevel */
+.win11-calc-key {
+  position: relative;
+  overflow: hidden;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72), 0 1px 1px rgba(0, 0, 0, 0.04);
+}
+
+.dark .win11-calc-key {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.075), 0 1px 1px rgba(0, 0, 0, 0.24);
+}
+
+.win11-calc-key:active {
+  transform: scale(0.985);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .win11-snap-ripple,
+  .win11-snap-preview::after,
+  .win11-bloom-mote {
+    animation: none !important;
+  }
 }
 
 

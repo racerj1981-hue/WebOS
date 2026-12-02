@@ -27,7 +27,7 @@ import {
   ShortcutPosition,
   computeDefaultShortcutPositions,
   reconcileSavedShortcutPositions,
-  clampShortcutPosition,
+  resolveShortcutCollisions,
   getShortcutCellDimensions,
   resolveDesktopDropPositions,
   getSnapBounds,
@@ -62,6 +62,8 @@ import { renderAppIcon, WindowsShortcutArrowBadge } from './Win11Icons';
 import { VirtualFileSystem, FSItem } from '../utils/fileSystem';
 import { TopSnapBarPhase } from '../utils/win11Shell';
 import { WindowFrame } from './WindowFrame';
+import { Win11ParticleLayer } from './Win11ParticleLayer';
+import { dispatchWin11Effect, shouldEnableWin11Effects } from '../utils/win11Effects';
 
 // Apps components
 import { ExplorerApp } from './apps/ExplorerApp';
@@ -324,54 +326,64 @@ export const Desktop: React.FC<DesktopProps> = ({
       installedApps ?? loadInstalledApps(),
       loadUserDesktopShortcutIds()
     );
+    const initialCustom: DesktopShortcut[] = loadCustomInstalledApps()
+      .filter((app) => app.showOnDesktop)
+      .map((app) => ({
+        id: `sc-${app.id}`,
+        name: app.name,
+        appId: 'webapp' as AppId,
+        iconName: getCustomAppIconName(app),
+        customAppId: app.id,
+        launchUrl: app.launchUrl,
+      }));
+    const allInitial = [...initialVisible, ...initialCustom];
+    const viewportWidth = typeof window !== 'undefined' ? window.innerWidth : 1440;
     const viewportHeight = typeof window !== 'undefined' ? window.innerHeight : 900;
     try {
       const saved = localStorage.getItem('win11_shortcut_positions_v3');
       if (saved) {
         const parsed = JSON.parse(saved) as Record<string, ShortcutPosition>;
-        return reconcileSavedShortcutPositions(initialVisible, parsed, viewportHeight, 'medium');
+        return reconcileSavedShortcutPositions(
+          allInitial,
+          parsed,
+          viewportHeight,
+          'medium',
+          viewportWidth,
+          alignToGrid
+        );
       }
     } catch {}
-    return computeDefaultShortcutPositions(initialVisible, viewportHeight, 'medium');
+    return computeDefaultShortcutPositions(allInitial, viewportHeight, 'medium');
   });
 
-  // Assign a free grid slot whenever a Store app is installed or a trashed app is restored
+  const alignToGridRef = useRef(alignToGrid);
+  alignToGridRef.current = alignToGrid;
+
+  const positionsMatch = (
+    a: Record<string, ShortcutPosition>,
+    b: Record<string, ShortcutPosition>,
+    shortcuts: DesktopShortcut[]
+  ) =>
+    shortcuts.every((sc) => {
+      const pa = a[sc.id];
+      const pb = b[sc.id];
+      return Boolean(pa && pb && pa.x === pb.x && pa.y === pb.y);
+    });
+
+  // Always assign free slots & separate any collisions when shortcuts change or icon size changes
   useEffect(() => {
     setShortcutPositions((prev) => {
-      const missing = visibleShortcuts.filter((sc) => !prev[sc.id]);
-      if (missing.length === 0) return prev;
-      const { width, height, gapX, gapY } = getShortcutCellDimensions(iconSize);
-      const cellWidth = width + gapX;
-      const cellHeight = height + gapY;
-      const maxRows = Math.max(
-        1,
-        Math.floor((window.innerHeight - TASKBAR_HEIGHT - 24) / cellHeight)
+      const resolved = resolveShortcutCollisions(
+        visibleShortcuts,
+        prev,
+        window.innerWidth,
+        window.innerHeight,
+        iconSize,
+        alignToGrid
       );
-      const occupied = visibleShortcuts
-        .filter((sc) => Boolean(prev[sc.id]))
-        .map((sc) => prev[sc.id]);
-      const next = { ...prev };
-      for (const sc of missing) {
-        let placed: ShortcutPosition | null = null;
-        for (let col = 0; col < 16 && !placed; col++) {
-          for (let row = 0; row < maxRows; row++) {
-            const cx = 12 + col * cellWidth;
-            const cy = 12 + row * cellHeight;
-            const taken = occupied.some(
-              (p) => Math.abs(p.x - cx) < cellWidth * 0.6 && Math.abs(p.y - cy) < cellHeight * 0.6
-            );
-            if (!taken) {
-              placed = { x: cx, y: cy };
-              occupied.push(placed);
-              break;
-            }
-          }
-        }
-        next[sc.id] = placed || { x: 12, y: 12 };
-      }
-      return next;
+      return positionsMatch(prev, resolved, visibleShortcuts) ? prev : resolved;
     });
-  }, [visibleShortcuts, iconSize]);
+  }, [visibleShortcuts, iconSize, alignToGrid]);
 
   useEffect(() => {
     try {
@@ -385,21 +397,33 @@ export const Desktop: React.FC<DesktopProps> = ({
     } catch {}
   }, [alignToGrid]);
 
-  // Keep shortcuts inside viewport when window resizes
+  // Keep shortcuts inside viewport AND collision-free when window resizes
   useEffect(() => {
     const onResize = () => {
-      const { width, height } = getShortcutCellDimensions(iconSize);
       setShortcutPositions((prev) => {
-        const next: Record<string, ShortcutPosition> = { ...prev };
-        for (const sc of visibleShortcutsRef.current) {
-          const cur = prev[sc.id] || { x: 12, y: 12 };
-          next[sc.id] = clampShortcutPosition(cur.x, cur.y, window.innerWidth, window.innerHeight, width, height);
-        }
-        return next;
+        const list = visibleShortcutsRef.current;
+        const resolved = resolveShortcutCollisions(
+          list,
+          prev,
+          window.innerWidth,
+          window.innerHeight,
+          iconSize,
+          alignToGridRef.current
+        );
+        return positionsMatch(prev, resolved, list) ? prev : resolved;
       });
     };
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        desktopDragCleanupRef.current?.();
+      }
+    };
     window.addEventListener('resize', onResize);
-    return () => window.removeEventListener('resize', onResize);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      window.removeEventListener('resize', onResize);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
   }, [iconSize]);
 
   useEffect(() => {
@@ -1361,22 +1385,22 @@ export const Desktop: React.FC<DesktopProps> = ({
                 left: `${pos.x}px`,
                 top: `${pos.y}px`,
               }}
-              className={`desktop-shortcut touch-none select-none absolute group flex flex-col items-center justify-start pt-1.5 gap-1 px-1 pb-1 rounded-[4px] border-0 outline-none focus:outline-none focus-visible:outline-none cursor-default text-center transition-[background-color] duration-75 ${sizeClass} ${
+              className={`desktop-shortcut touch-none select-none absolute group flex flex-col items-center justify-start pt-1.5 gap-1 px-1 pb-1 rounded-[4px] border-0 outline-none focus:outline-none focus-visible:outline-none cursor-default text-center ${sizeClass} ${
                 isBeingDragged
-                  ? 'opacity-100 pointer-events-auto bg-[#cce8ff]/[0.32] ring-1 ring-inset ring-white/[0.65]'
+                  ? 'opacity-100 pointer-events-auto win11-desktop-icon-selected'
                   : isRecycleDropTarget
-                  ? 'pointer-events-auto bg-[#7dd3fc]/35 ring-1 ring-inset ring-white/75'
+                  ? 'pointer-events-auto bg-[#7dd3fc]/35 ring-1 ring-inset ring-white/80'
                   : isRecyclePulsing
-                  ? 'pointer-events-auto bg-white/[0.28] ring-1 ring-inset ring-white/[0.55]'
+                  ? 'pointer-events-auto bg-white/[0.3] ring-1 ring-inset ring-white/[0.6]'
                   : isSelected
-                  ? 'pointer-events-auto bg-[#cce8ff]/[0.30] ring-1 ring-inset ring-white/[0.62] hover:bg-[#cce8ff]/[0.36]'
+                  ? 'pointer-events-auto win11-desktop-icon-selected'
                   : isAnyDragging
                   ? 'pointer-events-auto bg-transparent'
-                  : 'pointer-events-auto hover:bg-white/[0.18] hover:ring-1 hover:ring-inset hover:ring-white/[0.36]'
+                  : 'pointer-events-auto win11-desktop-icon'
               }`}
             >
               <div
-                className="relative drop-shadow-[0_2px_5px_rgba(0,0,0,0.28)] pointer-events-none shrink-0 flex items-center justify-center"
+                className="win11-desktop-glyph relative drop-shadow-[0_2px_5px_rgba(0,0,0,0.28)] pointer-events-none shrink-0 flex items-center justify-center"
                 style={{ width: `${iconPixel}px`, height: `${iconPixel}px` }}
               >
                 {renderAppIcon(
@@ -1561,7 +1585,7 @@ export const Desktop: React.FC<DesktopProps> = ({
           {windowDragSnap.topBarPhase === 'expanded' || topBarSnapZone !== null ? (
             <div
               data-top-snap-bar="true"
-              className="px-2.5 py-2 rounded-b-[10px] border-x border-b border-black/[0.1] dark:border-white/[0.1] bg-[#f3f3f3]/90 dark:bg-[#242424]/90 win11-acrylic shadow-[0_14px_34px_rgba(0,0,0,0.24)] flex items-center gap-2 win11-topbar-drop"
+              className="px-2.5 py-2 rounded-b-[10px] border-x border-b border-[#d6d6d6] dark:border-[#3d3d3d] bg-[#f3f3f3] dark:bg-[#242424] shadow-[0_14px_34px_rgba(0,0,0,0.24)] flex items-center gap-2 win11-topbar-drop"
             >
               {/* 50 / 50 Split */}
               <div className="flex gap-1 w-14 h-9 p-1 rounded-[6px] border border-neutral-300/75 dark:border-neutral-600/60 bg-black/[0.04] dark:bg-white/[0.05]">
@@ -1755,6 +1779,7 @@ export const Desktop: React.FC<DesktopProps> = ({
             win.appId === 'stickynotes'
           }
           animationsEnabled={!resolvePerformanceFlags(settings).reduceAnimations}
+          accentColor={settings.accentColor}
           isDark={settings.theme === 'dark'}
         >
           {renderAppContent(win)}
@@ -2235,6 +2260,11 @@ export const Desktop: React.FC<DesktopProps> = ({
                     setConfirmDesktopEmptyBin(true);
                   } else {
                     const count = fs.emptyRecycleBin();
+                    const binEl = document.querySelector<HTMLElement>('[data-desktop-shortcut="sc-recycle"]');
+                    if (binEl) {
+                      const r = binEl.getBoundingClientRect();
+                      dispatchWin11Effect({ type: 'particles', kind: 'recycle', x: r.left + r.width / 2, y: r.top + r.height / 2, accentColor: settings.accentColor });
+                    }
                     onNotify?.('Recycle Bin', `Permanently deleted ${count} item${count === 1 ? '' : 's'}.`);
                   }
                 }}
@@ -2468,6 +2498,11 @@ export const Desktop: React.FC<DesktopProps> = ({
                 onClick={() => {
                   const count = fs.emptyRecycleBin();
                   setConfirmDesktopEmptyBin(false);
+                  const binEl = document.querySelector<HTMLElement>('[data-desktop-shortcut="sc-recycle"]');
+                  if (binEl) {
+                    const r = binEl.getBoundingClientRect();
+                    dispatchWin11Effect({ type: 'particles', kind: 'recycle', x: r.left + r.width / 2, y: r.top + r.height / 2, accentColor: settings.accentColor });
+                  }
                   onNotify?.('Recycle Bin', `Permanently deleted ${count} item${count === 1 ? '' : 's'}.`);
                 }}
                 className="px-5 py-1 text-white rounded-[4px] text-xs font-medium cursor-pointer"
@@ -2486,6 +2521,12 @@ export const Desktop: React.FC<DesktopProps> = ({
           </div>
         </div>
       )}
+
+      {/* Windows 11 24H2 Fluent 2 Particle & Aero Snap Ripple Overlay */}
+      <Win11ParticleLayer
+        enabled={shouldEnableWin11Effects(settings)}
+        accentColor={settings.accentColor}
+      />
     </div>
   );
 };

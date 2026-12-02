@@ -112,7 +112,9 @@ import {
   buildDownloadFilename,
   buildYouTubeSearchUrl,
   toLinwizeProxyPath,
-  formatOmniboxDisplayParts,
+  unwrapLinwizeProxyUrl,
+  getCanonicalOmniboxUrl,
+  formatOmniboxFullDisplayParts,
 } from '../../utils/browserNavigation';
 import {
   USER_AGENT_PRESETS,
@@ -514,6 +516,14 @@ export const BrowserApp: React.FC<{
   const viewportRef = useRef<HTMLDivElement>(null);
   const omniboxRef = useRef<HTMLInputElement>(null);
   const tabIframesRef = useRef<Map<string, HTMLIFrameElement>>(new Map());
+  const isOmniboxFocusedRef = useRef<boolean>(false);
+  isOmniboxFocusedRef.current = isOmniboxFocused;
+  const omniboxPointerGestureRef = useRef<{
+    active: boolean;
+    startX: number;
+    wasUnfocused: boolean;
+    dragged: boolean;
+  } | null>(null);
 
   useEffect(() => {
     try {
@@ -1341,8 +1351,9 @@ export const BrowserApp: React.FC<{
           sourceTabId
         );
       } else if (data.type === 'LINWIZE_PROXY_URL_CHANGE' && typeof data.url === 'string') {
+        const cleanUrl = unwrapLinwizeProxyUrl(data.url);
         const resolved = resolveBrowserDestination(
-          data.url,
+          cleanUrl,
           typeof data.title === 'string' && data.title.trim() ? data.title : undefined,
           searchEngineRef.current
         );
@@ -1355,28 +1366,42 @@ export const BrowserApp: React.FC<{
               return nextFavicon ? { ...pushed, favicon: nextFavicon } : pushed;
             })
           );
-          if (isFromActiveTab) {
-            setInputUrl(resolved.url);
+          if (isFromActiveTab && !isOmniboxFocusedRef.current) {
+            setInputUrl(getCanonicalOmniboxUrl(resolved.url, resolved.type));
           }
         }
       } else if (
         (data.type === 'LINWIZE_PROXY_TITLE' || data.type === 'LINWIZE_PROXY_READY') &&
-        (typeof data.title === 'string' || typeof data.favicon === 'string')
+        (typeof data.title === 'string' || typeof data.favicon === 'string' || typeof data.url === 'string')
       ) {
         const cleanTitle = typeof data.title === 'string' ? data.title.trim().slice(0, 64) : '';
         const nextFavicon = typeof data.favicon === 'string' && data.favicon.trim() ? data.favicon.trim() : '';
-        if (cleanTitle || nextFavicon) {
+        const rawIncomingUrl = typeof data.url === 'string' ? unwrapLinwizeProxyUrl(data.url) : '';
+        const resolvedReadyUrl =
+          rawIncomingUrl && /^https?:\/\//i.test(rawIncomingUrl)
+            ? resolveBrowserDestination(rawIncomingUrl, cleanTitle || undefined, searchEngineRef.current)
+            : null;
+        if (cleanTitle || nextFavicon || resolvedReadyUrl) {
           setTabs((prev) =>
-            prev.map((t) =>
-              t.id === sourceTabId
-                ? {
-                    ...t,
-                    title: cleanTitle || t.title,
-                    favicon: nextFavicon || t.favicon,
-                  }
-                : t
-            )
+            prev.map((t) => {
+              if (t.id !== sourceTabId) return t;
+              let updated = t;
+              if (resolvedReadyUrl && resolvedReadyUrl.url !== t.url) {
+                updated = pushTabNavigation(t, resolvedReadyUrl, {
+                  softSync: true,
+                  replace: data.type === 'LINWIZE_PROXY_TITLE',
+                });
+              }
+              return {
+                ...updated,
+                title: cleanTitle || updated.title,
+                favicon: nextFavicon || updated.favicon,
+              };
+            })
           );
+          if (resolvedReadyUrl && isFromActiveTab && !isOmniboxFocusedRef.current) {
+            setInputUrl(getCanonicalOmniboxUrl(resolvedReadyUrl.url, resolvedReadyUrl.type));
+          }
         }
       } else if (data.type === 'LINWIZE_AUDIO_STATE') {
         const isPlaying = Boolean(data.playing);
@@ -1388,7 +1413,7 @@ export const BrowserApp: React.FC<{
           )
         );
       } else if (data.type === 'LINWIZE_HOVER_LINK' && typeof data.href === 'string' && isFromActiveTab) {
-        setHoverLinkUrl(data.href);
+        setHoverLinkUrl(data.href ? unwrapLinwizeProxyUrl(data.href) : '');
       } else if (data.type === 'LINWIZE_INSPECTED_ELEMENT' && data.info && typeof data.info === 'object') {
         setInspectMode(false);
         setInspectedElement(data.info as InspectedElementInfo);
@@ -2337,7 +2362,16 @@ export const BrowserApp: React.FC<{
     applyChromeShortcut(e);
   };
 
-  const omniboxDisplayParts = formatOmniboxDisplayParts(activeTab.url);
+  const canonicalActiveUrl = getCanonicalOmniboxUrl(activeTab.url, activeTab.type);
+
+  // Guarantee the omnibox <input> ALWAYS stays strictly synced to the active tab's canonical URL when unfocused
+  useEffect(() => {
+    if (!isOmniboxFocused) {
+      setInputUrl(canonicalActiveUrl);
+    }
+  }, [activeTab.id, canonicalActiveUrl, isOmniboxFocused]);
+
+  const omniboxDisplayParts = formatOmniboxFullDisplayParts(canonicalActiveUrl);
 
   const renderTabFaviconSlot = (tab: Tab) => {
     if (loadingTabIds[tab.id]) {
@@ -3058,6 +3092,7 @@ export const BrowserApp: React.FC<{
             return (
               <>
                 <form
+                  onClick={(e) => e.stopPropagation()}
                   onSubmit={(e) => {
                     e.preventDefault();
                     setIsOmniboxFocused(false);
@@ -3109,20 +3144,13 @@ export const BrowserApp: React.FC<{
                     </span>
                   )}
 
-                  {/* Input + Unfocused Chrome Domain-Emphasis Overlay */}
-                  <div
-                    className="flex-1 relative min-w-0 h-full flex items-center"
-                    onClick={() => {
-                      if (!isOmniboxFocused) {
-                        omniboxRef.current?.focus();
-                      }
-                    }}
-                  >
+                  {/* Input + Unfocused Chrome Domain-Emphasis Overlay (1:1 character-aligned) */}
+                  <div className="flex-1 relative min-w-0 h-full flex items-center">
                     {showFormattedOverlay && (
                       <div
                         data-testid="chrome-omnibox-display"
                         aria-hidden="true"
-                        className="absolute inset-0 flex items-center text-[13px] pointer-events-none truncate select-none pr-1"
+                        className="absolute inset-0 flex items-center text-[13px] pointer-events-none truncate select-none whitespace-pre"
                       >
                         {omniboxDisplayParts.scheme && (
                           <span className="text-neutral-500 dark:text-neutral-400">
@@ -3143,17 +3171,58 @@ export const BrowserApp: React.FC<{
                       ref={omniboxRef}
                       data-testid="chrome-omnibox"
                       type="text"
-                      value={inputUrl}
-                      onFocus={(e) => {
-                        setIsOmniboxFocused(true);
+                      value={isOmniboxFocused ? inputUrl : canonicalActiveUrl}
+                      onPointerDown={(e) => {
+                        const wasUnfocused = !isOmniboxFocused;
+                        omniboxPointerGestureRef.current = {
+                          active: true,
+                          startX: e.clientX,
+                          wasUnfocused,
+                          dragged: false,
+                        };
+                        if (wasUnfocused) {
+                          setInputUrl(canonicalActiveUrl);
+                          setIsOmniboxFocused(true);
+                        }
+                      }}
+                      onPointerMove={(e) => {
+                        const g = omniboxPointerGestureRef.current;
+                        if (g && g.active && !g.dragged && Math.abs(e.clientX - g.startX) > 4) {
+                          g.dragged = true;
+                        }
+                      }}
+                      onMouseUp={(e) => {
+                        const g = omniboxPointerGestureRef.current;
+                        omniboxPointerGestureRef.current = null;
                         const el = e.currentTarget;
-                        window.requestAnimationFrame(() => {
-                          if (document.activeElement === el) el.select();
-                        });
+                        if (
+                          g &&
+                          g.wasUnfocused &&
+                          !g.dragged &&
+                          el.selectionStart === el.selectionEnd
+                        ) {
+                          el.select();
+                        }
+                      }}
+                      onFocus={(e) => {
+                        const wasFocused = isOmniboxFocusedRef.current;
+                        if (!wasFocused) {
+                          setInputUrl(canonicalActiveUrl);
+                          setIsOmniboxFocused(true);
+                        }
+                        // Keyboard focus (Ctrl+L / Tab) selects the full URL; pointer focus waits for mouseup so drag-highlighting works
+                        if (!omniboxPointerGestureRef.current?.active) {
+                          const el = e.currentTarget;
+                          window.requestAnimationFrame(() => {
+                            if (document.activeElement === el) el.select();
+                          });
+                        }
                       }}
                       onBlur={() => {
+                        omniboxPointerGestureRef.current = null;
                         setIsOmniboxFocused(false);
                         setOmniboxActiveIdx(-1);
+                        setInputUrl(canonicalActiveUrl);
                       }}
                       onChange={(e) => setInputUrl(e.target.value)}
                       onKeyDown={(e) => {
@@ -3183,6 +3252,15 @@ export const BrowserApp: React.FC<{
                             return;
                           }
                         }
+                        if (e.key === 'Escape') {
+                          e.preventDefault();
+                          omniboxPointerGestureRef.current = null;
+                          setInputUrl(canonicalActiveUrl);
+                          setIsOmniboxFocused(false);
+                          setOmniboxActiveIdx(-1);
+                          omniboxRef.current?.blur();
+                          return;
+                        }
                         if (!isOmniboxFocused || omniboxItems.length === 0) return;
                         if (e.key === 'ArrowDown') {
                           e.preventDefault();
@@ -3190,10 +3268,6 @@ export const BrowserApp: React.FC<{
                         } else if (e.key === 'ArrowUp') {
                           e.preventDefault();
                           setOmniboxActiveIdx((prev) => (prev <= 0 ? omniboxItems.length - 1 : prev - 1));
-                        } else if (e.key === 'Escape') {
-                          setIsOmniboxFocused(false);
-                          setOmniboxActiveIdx(-1);
-                          omniboxRef.current?.blur();
                         } else if (e.key === 'Enter' && omniboxActiveIdx >= 0 && omniboxItems[omniboxActiveIdx]) {
                           e.preventDefault();
                           const chosen = omniboxItems[omniboxActiveIdx];
@@ -3201,7 +3275,7 @@ export const BrowserApp: React.FC<{
                             const targetTab = tabs.find((t) => t.id === chosen.tabId);
                             if (targetTab) {
                               setActiveTabId(targetTab.id);
-                              setInputUrl(targetTab.type === 'home' ? '' : targetTab.url);
+                              setInputUrl(getCanonicalOmniboxUrl(targetTab.url, targetTab.type));
                             }
                             setIsOmniboxFocused(false);
                             setOmniboxActiveIdx(-1);
@@ -3216,7 +3290,7 @@ export const BrowserApp: React.FC<{
                       }}
                       placeholder={`Search ${searchEngine} or type a URL`}
                       aria-label="Address and search bar"
-                      className={`w-full bg-transparent text-[13px] outline-none min-w-0 placeholder:text-neutral-500 dark:placeholder:text-neutral-400 ${
+                      className={`w-full bg-transparent text-[13px] outline-none min-w-0 select-text placeholder:text-neutral-500 dark:placeholder:text-neutral-400 ${
                         showFormattedOverlay
                           ? 'text-transparent caret-transparent'
                           : 'text-neutral-900 dark:text-neutral-100'

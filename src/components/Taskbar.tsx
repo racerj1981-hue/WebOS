@@ -20,7 +20,9 @@ import {
   Win11WifiIcon,
   Win11SpeakerIcon,
   Win11NotificationBellIcon,
+  SearchHighlightsIcon,
 } from './Win11Icons';
+import { handleFluentRevealMove } from '../utils/fluentHover';
 import { APPS } from '../utils/constants';
 import {
   TaskbarPinId,
@@ -54,6 +56,11 @@ import {
   loadWeatherUnit,
   resolveTaskbarAppIndicator,
 } from '../utils/win11Features';
+import {
+  WIN11_TASKBAR_PROGRESS_EVENT,
+  TaskbarProgressPayload,
+  resolveTaskbarProgressVisual,
+} from '../utils/win11AppDownloads';
 
 const TaskbarClock: React.FC = React.memo(() => {
   const [clock, setClock] = useState<{ time: string; date: string; fullTooltip: string }>(() =>
@@ -188,14 +195,35 @@ export const Taskbar: React.FC<TaskbarProps> = ({
     x: number;
     appId?: TaskbarPinId;
   } | null>(null);
+  const [taskbarProgressMap, setTaskbarProgressMap] = useState<
+    Record<string, TaskbarProgressPayload>
+  >({});
 
   useEffect(() => {
     const syncWeatherUnit = () => setWeatherUnit(loadWeatherUnit());
+    const handleProgressEvent = (ev: Event) => {
+      const detail = (ev as CustomEvent<TaskbarProgressPayload>).detail;
+      if (!detail || !detail.appId) return;
+      setTaskbarProgressMap((prev) => {
+        if (detail.state === 'none') {
+          if (!(detail.appId in prev)) return prev;
+          const next = { ...prev };
+          delete next[detail.appId];
+          return next;
+        }
+        return {
+          ...prev,
+          [detail.appId]: detail,
+        };
+      });
+    };
     window.addEventListener(WEATHER_UNIT_CHANGED_EVENT, syncWeatherUnit);
     window.addEventListener('storage', syncWeatherUnit);
+    window.addEventListener(WIN11_TASKBAR_PROGRESS_EVENT, handleProgressEvent);
     return () => {
       window.removeEventListener(WEATHER_UNIT_CHANGED_EVENT, syncWeatherUnit);
       window.removeEventListener('storage', syncWeatherUnit);
+      window.removeEventListener(WIN11_TASKBAR_PROGRESS_EVENT, handleProgressEvent);
     };
   }, []);
 
@@ -380,8 +408,37 @@ export const Taskbar: React.FC<TaskbarProps> = ({
         const tx = dragViewportCenterXRef.current - layoutCenterX;
         el.style.transform = `translate3d(${tx}px, 0, 0)`;
       }
+    } else if (!draggingAppId && !settlingAppId) {
+      for (const btn of Object.values(buttonRefs.current)) {
+        if (btn && btn.style.transform) {
+          btn.style.transform = '';
+        }
+      }
     }
-  }, [pinnedAppIds, draggingAppId]);
+  }, [pinnedAppIds, draggingAppId, settlingAppId]);
+
+  useEffect(() => {
+    const resetIdleTransforms = () => {
+      if (dragCleanupRef.current && document.hidden) {
+        dragCleanupRef.current();
+      }
+      if (!draggingAppId && !settlingAppId) {
+        for (const btn of Object.values(buttonRefs.current)) {
+          if (!btn) continue;
+          try {
+            btn.getAnimations().forEach((a) => a.cancel());
+          } catch {}
+          if (btn.style.transform) btn.style.transform = '';
+        }
+      }
+    };
+    window.addEventListener('resize', resetIdleTransforms);
+    document.addEventListener('visibilitychange', resetIdleTransforms);
+    return () => {
+      window.removeEventListener('resize', resetIdleTransforms);
+      document.removeEventListener('visibilitychange', resetIdleTransforms);
+    };
+  }, [draggingAppId, settlingAppId]);
 
   const openAppIds = Array.from(new Set(windows.map((w) => getWindowPinId(w))));
   const { pinned: orderedPinnedApps, all: allTaskbarApps } = partitionTaskbarApps(
@@ -1076,38 +1133,45 @@ export const Taskbar: React.FC<TaskbarProps> = ({
               e.stopPropagation();
               setTaskbarContextMenu({ kind: 'start', x: e.clientX });
             }}
-            className={`group w-10 h-10 rounded-[4px] flex items-center justify-center win11-taskbar-hover cursor-pointer ${
+            className={`group w-10 h-10 rounded-[4px] flex items-center justify-center win11-taskbar-hover win11-reveal cursor-pointer ${
               isStartMenuOpen ? activePillClass : ''
             }`}
+            onMouseMove={handleFluentRevealMove}
             title="Start (Right-click for Quick Link menu)"
             aria-label="Start"
           >
-            <span className="win11-icon-press-shell flex items-center justify-center pointer-events-none">
+            <span className="win11-icon-press-shell win11-icon-hover-lift flex items-center justify-center pointer-events-none">
               <Win11Logo size={24} />
             </span>
           </button>
 
-          {/* Authentic Windows 11 Taskbar Search Pill (compact frosted capsule, right-angled magnifying glass, crisp Segoe UI label) */}
+          {/* Authentic Windows 11 24H2 Taskbar Search Pill (crisp solid capsule, magnifying glass, label & Search Highlights glyph) */}
           {settings.showSearchButton && (
             <button
               type="button"
               data-testid="taskbar-search-pill"
               onClick={onToggleSearch}
-              className={`group h-[32px] w-9 md:w-[120px] md:px-3 mx-0.5 rounded-full flex items-center justify-center gap-2 border transition-[background-color,border-color,box-shadow] duration-120 cursor-pointer ${
+              onMouseMove={handleFluentRevealMove}
+              className={`group win11-reveal h-[32px] w-9 md:w-[196px] md:pl-3 md:pr-2.5 mx-0.5 rounded-full flex items-center justify-center md:justify-between gap-2 border transition-[background-color,border-color,box-shadow] duration-120 cursor-pointer ${
                 isSearchOpen
-                  ? 'bg-white dark:bg-[#2f2f2f] border-[#cfcfcf] dark:border-[#4a4a4a] shadow-[0_1px_3px_rgba(0,0,0,0.06)]'
-                  : 'bg-white hover:bg-[#fafafa] dark:bg-[#2e2e2e] dark:hover:bg-[#383838] border-[#dcdcdc] border-b-[#cccccc] dark:border-[#3e3e3e] dark:border-t-[#4a4a4a] shadow-[0_1px_2px_rgba(0,0,0,0.03)] dark:shadow-none'
+                  ? 'bg-white dark:bg-[#2f2f2f] border-[#bdbdbd] dark:border-[#525252] shadow-[0_1px_4px_rgba(0,0,0,0.08)]'
+                  : 'bg-[#fcfcfc] hover:bg-white dark:bg-[#2b2b2b] dark:hover:bg-[#353535] border-[#d6d6d6] border-b-[#c2c2c2] hover:border-[#c4c4c4] hover:shadow-[0_1px_4px_rgba(0,0,0,0.08)] dark:border-[#3e3e3e] dark:border-t-[#4c4c4c] dark:hover:border-[#525252] shadow-[0_1px_2px_rgba(0,0,0,0.03)] dark:shadow-none'
               }`}
               title="Search (Win+S)"
               aria-label="Search"
             >
-              <Search
-                size={15}
-                strokeWidth={1.65}
-                className="text-neutral-900 dark:text-neutral-100 shrink-0 transition-transform duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] group-active:scale-[0.88]"
-              />
-              <span className="hidden md:inline text-[13.5px] font-normal text-neutral-800 dark:text-neutral-100 tracking-[-0.005em] truncate">
-                Search
+              <span className="flex items-center gap-2 min-w-0">
+                <Search
+                  size={15}
+                  strokeWidth={1.75}
+                  className="-scale-x-100 text-neutral-800 dark:text-neutral-100 shrink-0 transition-transform duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-x-[-1.05] group-hover:scale-y-[1.05] group-active:scale-x-[-0.9] group-active:scale-y-[0.9]"
+                />
+                <span className="hidden md:inline text-[13px] font-normal text-neutral-700 dark:text-neutral-200 tracking-[-0.005em] truncate">
+                  Search
+                </span>
+              </span>
+              <span className="hidden md:flex items-center justify-center shrink-0 opacity-90 group-hover:opacity-100 transition-opacity">
+                <SearchHighlightsIcon size={18} />
               </span>
             </button>
           )}
@@ -1117,13 +1181,14 @@ export const Taskbar: React.FC<TaskbarProps> = ({
             <button
               type="button"
               onClick={onToggleTaskView || onShowDesktop}
-              className={`group w-10 h-10 rounded-[4px] flex items-center justify-center win11-taskbar-hover cursor-pointer ${
+              onMouseMove={handleFluentRevealMove}
+              className={`group w-10 h-10 rounded-[4px] flex items-center justify-center win11-taskbar-hover win11-reveal cursor-pointer ${
                 isTaskViewOpen ? activePillClass : ''
               }`}
               title="Task View (Win+Tab)"
               aria-label="Task View"
             >
-              <span className="win11-icon-press-shell flex items-center justify-center pointer-events-none">
+              <span className="win11-icon-press-shell win11-icon-hover-lift flex items-center justify-center pointer-events-none">
                 <TaskViewIcon size={24} isDark={isDark} />
               </span>
             </button>
@@ -1209,10 +1274,10 @@ export const Taskbar: React.FC<TaskbarProps> = ({
                                 onAeroPeekWindowChange?.(null);
                                 onToggleMinimizeWindow(winItem.id);
                               }}
-                              className={`group/card w-[208px] rounded-[8px] border shadow-[0_14px_34px_rgba(0,0,0,0.26)] p-2.5 cursor-pointer transition-colors duration-100 ${
+                              className={`group/card w-[220px] rounded-[8px] border shadow-[0_16px_38px_rgba(0,0,0,0.28)] p-2.5 cursor-pointer transition-[background-color,border-color,box-shadow,transform] duration-120 hover:-translate-y-[1px] ${
                                 isDark
-                                  ? 'bg-[#2c2c2c] border-[#3d3d3d] text-neutral-100 hover:bg-[#353535]'
-                                  : 'bg-[#f9f9f9] border-[#dcdcdc] text-neutral-900 hover:bg-white'
+                                  ? 'bg-[#2c2c2c] border-[#3d3d3d] text-neutral-100 hover:bg-[#343434] hover:border-[#525252]'
+                                  : 'bg-[#f9f9f9] border-[#d6d6d6] text-neutral-900 hover:bg-white hover:border-[#bdbdbd] hover:shadow-[0_18px_42px_rgba(0,0,0,0.22)]'
                               }`}
                             >
                               <div className="flex items-center justify-between gap-1.5 mb-2">
@@ -1242,7 +1307,7 @@ export const Taskbar: React.FC<TaskbarProps> = ({
                                 )}
                               </div>
                               <div className={`h-[100px] rounded-[5px] border border-black/[0.08] dark:border-white/[0.09] overflow-hidden flex flex-col shadow-inner ${
-                                appId === 'cmd' ? 'bg-[#0c0c0c] text-neutral-300' : 'bg-white/95 dark:bg-[#1a1a1a]/95'
+                                appId === 'cmd' ? 'bg-[#0c0c0c] text-neutral-300' : 'bg-white dark:bg-[#1a1a1a]'
                               }`}>
                                 <div className="h-3.5 px-1.5 flex items-center justify-between border-b border-black/[0.06] dark:border-white/[0.06] bg-black/[0.03] dark:bg-white/[0.04]">
                                   <div className="flex items-center gap-1">
@@ -1425,12 +1490,13 @@ export const Taskbar: React.FC<TaskbarProps> = ({
                       onLaunchOrFocusApp(appId);
                     }
                   }}
+                  onMouseMove={isAnyDragging ? undefined : handleFluentRevealMove}
                   className={`group relative w-10 h-10 rounded-[4px] border border-transparent flex items-center justify-center touch-none select-none outline-none focus:outline-none focus-visible:outline-none cursor-default ${
                     isSuppressingHighlight
                       ? 'win11-drag-no-highlight z-30 opacity-100 will-change-transform'
                       : isAnyDragging
                       ? 'pointer-events-none'
-                      : 'win11-taskbar-hover'
+                      : 'win11-taskbar-hover win11-reveal'
                   } ${
                     pinVisual.showActivePlate ? activePillClass : ''
                   } ${
@@ -1440,12 +1506,12 @@ export const Taskbar: React.FC<TaskbarProps> = ({
                   aria-label={displayAppTitle}
                 >
                   <div
-                    className={`pointer-events-none flex items-center justify-center transition-transform duration-150 ease-[cubic-bezier(0.1,0.9,0.2,1)] ${
+                    className={`relative z-10 pointer-events-none flex items-center justify-center transition-transform duration-150 ease-[cubic-bezier(0.1,0.9,0.2,1)] ${
                       pinVisual.pressScaleActive
                         ? 'scale-[0.84]'
                         : isDragging
                         ? 'scale-100 drop-shadow-[0_4px_10px_rgba(0,0,0,0.28)]'
-                        : ''
+                        : 'win11-icon-hover-lift'
                     }`}
                   >
                     <div
@@ -1467,6 +1533,57 @@ export const Taskbar: React.FC<TaskbarProps> = ({
                     </div>
                   </div>
 
+                  {/* Authentic Windows 11 Taskbar Download Progress Overlay (Green Fill / Indeterminate / Paused / UAC Amber Pulse) */}
+                  {(() => {
+                    const progressVisual = resolveTaskbarProgressVisual(taskbarProgressMap[appId]);
+                    if (!progressVisual.active || isSuppressingHighlight) return null;
+                    if (progressVisual.mode === 'attention') {
+                      return (
+                        <span
+                          data-testid={`taskbar-progress-${appId}`}
+                          data-progress-state="attention"
+                          className="absolute inset-0 rounded-[4px] pointer-events-none z-0 win11-taskbar-attention-flash"
+                        />
+                      );
+                    }
+                    if (progressVisual.mode === 'indeterminate') {
+                      return (
+                        <span
+                          data-testid={`taskbar-progress-${appId}`}
+                          data-progress-state="indeterminate"
+                          className="absolute inset-0 rounded-[4px] overflow-hidden pointer-events-none z-0 bg-[#10893e]/12 dark:bg-[#16c60c]/16"
+                        >
+                          <span className="absolute bottom-0 left-0 h-[3px] w-1/2 rounded-full bg-[#06b025] dark:bg-[#16c60c] win11-taskbar-indeterminate-bar" />
+                        </span>
+                      );
+                    }
+                    const isPaused = progressVisual.mode === 'paused';
+                    return (
+                      <span
+                        data-testid={`taskbar-progress-${appId}`}
+                        data-progress-state={progressVisual.mode}
+                        className="absolute inset-0 rounded-[4px] overflow-hidden pointer-events-none z-0"
+                      >
+                        <span
+                          className={`absolute inset-y-0 left-0 transition-[width] duration-150 ease-out ${
+                            isPaused
+                              ? 'bg-amber-500/20 dark:bg-amber-400/22'
+                              : 'bg-[#10893e]/20 dark:bg-[#16c60c]/24'
+                          }`}
+                          style={{ width: `${progressVisual.fillPct}%` }}
+                        />
+                        <span
+                          className={`absolute bottom-0 left-0 h-[3px] transition-[width] duration-150 ease-out ${
+                            isPaused
+                              ? 'bg-amber-500 dark:bg-amber-400'
+                              : 'bg-[#06b025] dark:bg-[#16c60c]'
+                          }`}
+                          style={{ width: `${progressVisual.fillPct}%` }}
+                        />
+                      </span>
+                    );
+                  })()}
+
                   {/* Official Windows 11 24H2 Running Pill Indicator (16px accent active / 6px neutral open) */}
                   {indicator.hasRunningPill && (
                     <span
@@ -1484,7 +1601,7 @@ export const Taskbar: React.FC<TaskbarProps> = ({
                       } ${
                         indicator.isAccentPill
                           ? ''
-                          : 'bg-neutral-500/80 dark:bg-neutral-400/85'
+                          : 'win11-running-pill-inactive bg-neutral-500/80 dark:bg-neutral-400/85'
                       } ${
                         pinVisual.showRunningPill
                           ? 'win11-running-pill-visible'
@@ -1624,7 +1741,7 @@ export const Taskbar: React.FC<TaskbarProps> = ({
                 onVolumeChange(nextVol);
               }
             }}
-            className={`h-10 flex items-center gap-[10px] px-2.5 rounded-[4px] win11-taskbar-hover cursor-default ${
+            className={`h-10 flex items-center gap-[12px] px-2.5 rounded-[4px] win11-taskbar-hover cursor-default ${
               isQuickSettingsOpen ? activePillClass : ''
             }`}
             title={`${
@@ -1636,11 +1753,11 @@ export const Taskbar: React.FC<TaskbarProps> = ({
             }\nSpeakers: ${Math.round(settings.volume)}% (Scroll to adjust)`}
           >
             <Win11WifiIcon
-              size={16}
+              size={17}
               connected={settings.wifiEnabled !== false}
               airplaneMode={Boolean(settings.airplaneMode)}
             />
-            <Win11SpeakerIcon size={16} volume={settings.volume} />
+            <Win11SpeakerIcon size={17} volume={settings.volume} />
           </button>
 
           {/* Date, Time & Conditional Windows 11 Notification Indicator */}
@@ -1666,27 +1783,25 @@ export const Taskbar: React.FC<TaskbarProps> = ({
               </span>
             )}
             <TaskbarClock />
-            {(dndEnabled || unreadNotificationsCount > 0) && (
-              <div className="relative flex items-center justify-center w-5 h-5">
-                {!dndEnabled && unreadNotificationsCount > 0 ? (
-                  <span
-                    style={{
-                      backgroundColor: isDark ? '#60CDFF' : 'var(--win-accent)',
-                      color: isDark ? '#111111' : '#ffffff',
-                    }}
-                    className="min-w-[16px] h-[16px] px-1 rounded-full text-[9.5px] font-semibold flex items-center justify-center tabular-nums leading-none"
-                  >
-                    {unreadNotificationsCount > 9 ? '9+' : unreadNotificationsCount}
-                  </span>
-                ) : (
-                  <Win11NotificationBellIcon
-                    size={15}
-                    unreadCount={unreadNotificationsCount}
-                    dndEnabled={dndEnabled}
-                  />
-                )}
-              </div>
-            )}
+            <div className="relative flex items-center justify-center w-5 h-5">
+              {!dndEnabled && unreadNotificationsCount > 0 ? (
+                <span
+                  style={{
+                    backgroundColor: isDark ? '#60CDFF' : 'var(--win-accent)',
+                    color: isDark ? '#111111' : '#ffffff',
+                  }}
+                  className="min-w-[16px] h-[16px] px-1 rounded-full text-[9.5px] font-semibold flex items-center justify-center tabular-nums leading-none"
+                >
+                  {unreadNotificationsCount > 9 ? '9+' : unreadNotificationsCount}
+                </span>
+              ) : (
+                <Win11NotificationBellIcon
+                  size={15}
+                  unreadCount={unreadNotificationsCount}
+                  dndEnabled={dndEnabled}
+                />
+              )}
+            </div>
           </button>
 
           {/* Far-right Windows 11 Show Desktop Sliver (flush to screen edge, reveals thin hairline only on hover) */}

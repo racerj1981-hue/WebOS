@@ -48,71 +48,168 @@ export function computeDefaultShortcutPositions(
   return positions;
 }
 
+function findNearestFreeGridCell(
+  targetCol: number,
+  targetRow: number,
+  maxCol: number,
+  maxRow: number,
+  occupied: Set<string>,
+  placedCoords?: ShortcutPosition[],
+  iconSize: 'small' | 'medium' | 'large' = 'medium'
+): { col: number; row: number } {
+  const { width, height } = getShortcutCellDimensions(iconSize);
+  const overlapsPlaced = (col: number, row: number) => {
+    if (occupied.has(`${col},${row}`)) return true;
+    if (!placedCoords || placedCoords.length === 0) return false;
+    const pos = gridCellToPosition(col, row, iconSize);
+    return placedCoords.some(
+      (p) => Math.abs(p.x - pos.x) < width * 0.8 && Math.abs(p.y - pos.y) < height * 0.8
+    );
+  };
+
+  const clampedCol = Math.max(0, Math.min(maxCol, targetCol));
+  const clampedRow = Math.max(0, Math.min(maxRow, targetRow));
+  if (!overlapsPlaced(clampedCol, clampedRow)) {
+    return { col: clampedCol, row: clampedRow };
+  }
+
+  const maxRadius = Math.max(maxCol, maxRow) + 2;
+  for (let radius = 1; radius <= maxRadius; radius++) {
+    let best: { col: number; row: number; dist: number } | null = null;
+    for (let dc = -radius; dc <= radius; dc++) {
+      for (let dr = -radius; dr <= radius; dr++) {
+        if (Math.abs(dc) !== radius && Math.abs(dr) !== radius) continue;
+        const c = clampedCol + dc;
+        const r = clampedRow + dr;
+        if (c < 0 || c > maxCol || r < 0 || r > maxRow) continue;
+        if (overlapsPlaced(c, r)) continue;
+        const dist = dc * dc + dr * dr;
+        if (!best || dist < best.dist) {
+          best = { col: c, row: r, dist };
+        }
+      }
+    }
+    if (best) return { col: best.col, row: best.row };
+  }
+
+  // Fallback scan expanding columns cleanly if viewport grid is densely packed
+  const rows = Math.max(1, maxRow + 1);
+  for (let col = 0; col < Math.max(24, maxCol + 12); col++) {
+    for (let row = 0; row < rows; row++) {
+      if (!overlapsPlaced(col, row)) {
+        return { col, row };
+      }
+    }
+  }
+  return { col: Math.max(0, maxCol + 1), row: 0 };
+}
+
+/**
+ * Guarantees that no two visible desktop shortcuts overlap or pile onto each other
+ * (e.g. after viewport resize, icon-size switch, app install/restore, or stale localStorage).
+ */
+export function resolveShortcutCollisions(
+  shortcuts: DesktopShortcut[],
+  positions: Record<string, ShortcutPosition> | null | undefined,
+  viewportWidth: number,
+  viewportHeight: number,
+  iconSize: 'small' | 'medium' | 'large' = 'medium',
+  alignToGrid = true
+): Record<string, ShortcutPosition> {
+  const safeW = Math.max(320, Number.isFinite(viewportWidth) ? viewportWidth : 1280);
+  const safeH = Math.max(240, Number.isFinite(viewportHeight) ? viewportHeight : 900);
+  const defaults = computeDefaultShortcutPositions(shortcuts, safeH, iconSize);
+  const { maxCol, maxRow, width, height } = getGridBounds(safeW, safeH, iconSize);
+
+  const next: Record<string, ShortcutPosition> = positions ? { ...positions } : {};
+  const occupiedCells = new Set<string>();
+  const placedCoords: ShortcutPosition[] = [];
+
+  for (const sc of shortcuts) {
+    const raw = positions?.[sc.id];
+    const candidate: ShortcutPosition =
+      raw &&
+      typeof raw.x === 'number' &&
+      typeof raw.y === 'number' &&
+      Number.isFinite(raw.x) &&
+      Number.isFinite(raw.y)
+        ? raw
+        : defaults[sc.id] || { x: 12, y: 12 };
+
+    if (alignToGrid) {
+      const clamped = clampShortcutPosition(candidate.x, candidate.y, safeW, safeH, width, height);
+      const desiredCell = positionToGridCell(clamped, safeW, safeH, iconSize);
+      const freeCell = findNearestFreeGridCell(
+        desiredCell.col,
+        desiredCell.row,
+        maxCol,
+        maxRow,
+        occupiedCells,
+        placedCoords,
+        iconSize
+      );
+      occupiedCells.add(`${freeCell.col},${freeCell.row}`);
+      const finalPos = gridCellToPosition(freeCell.col, freeCell.row, iconSize);
+      next[sc.id] = finalPos;
+      placedCoords.push(finalPos);
+    } else {
+      const clamped = clampShortcutPosition(candidate.x, candidate.y, safeW, safeH, width, height);
+      const collides = placedCoords.some(
+        (p) => Math.abs(p.x - clamped.x) < width * 0.8 && Math.abs(p.y - clamped.y) < height * 0.8
+      );
+      if (!collides) {
+        next[sc.id] = clamped;
+        placedCoords.push(clamped);
+        const cell = positionToGridCell(clamped, safeW, safeH, iconSize);
+        occupiedCells.add(`${cell.col},${cell.row}`);
+      } else {
+        const desiredCell = positionToGridCell(clamped, safeW, safeH, iconSize);
+        const freeCell = findNearestFreeGridCell(
+          desiredCell.col,
+          desiredCell.row,
+          maxCol,
+          maxRow,
+          occupiedCells,
+          placedCoords,
+          iconSize
+        );
+        occupiedCells.add(`${freeCell.col},${freeCell.row}`);
+        const finalPos = gridCellToPosition(freeCell.col, freeCell.row, iconSize);
+        next[sc.id] = finalPos;
+        placedCoords.push(finalPos);
+      }
+    }
+  }
+
+  return next;
+}
+
 /**
  * Merges saved desktop shortcut positions with the active shortcut list while ensuring
- * newly added shortcuts on returning sessions are placed into
- * unoccupied grid cells instead of colliding with existing saved icons.
+ * newly added shortcuts AND any previously collided saved icons are placed into
+ * unoccupied slots instead of sticking onto each other.
  */
 export function reconcileSavedShortcutPositions(
   shortcuts: DesktopShortcut[],
   savedPositions: Record<string, ShortcutPosition> | null | undefined,
   viewportHeight: number,
-  iconSize: 'small' | 'medium' | 'large' = 'medium'
+  iconSize: 'small' | 'medium' | 'large' = 'medium',
+  viewportWidth = 1440,
+  alignToGrid = true
 ): Record<string, ShortcutPosition> {
   const defaults = computeDefaultShortcutPositions(shortcuts, viewportHeight, iconSize);
   if (!savedPositions || typeof savedPositions !== 'object') {
     return defaults;
   }
 
-  const { width, height, gapX, gapY } = getShortcutCellDimensions(iconSize);
-  const stepX = width + gapX;
-  const stepY = height + gapY;
-  const usableHeight = Math.max(height + 12, viewportHeight - TASKBAR_HEIGHT - 16);
-  const maxRows = Math.max(1, Math.floor((usableHeight - 12) / stepY));
-
-  const next: Record<string, ShortcutPosition> = {};
-  const occupied: ShortcutPosition[] = [];
-  const missing: DesktopShortcut[] = [];
-
-  for (const sc of shortcuts) {
-    const pos = savedPositions[sc.id];
-    if (pos && typeof pos.x === 'number' && typeof pos.y === 'number' && Number.isFinite(pos.x) && Number.isFinite(pos.y)) {
-      next[sc.id] = { x: pos.x, y: pos.y };
-      occupied.push(next[sc.id]);
-    } else {
-      missing.push(sc);
-    }
-  }
-
-  const isTaken = (cx: number, cy: number) =>
-    occupied.some(
-      (p) => Math.abs(p.x - cx) < stepX * 0.6 && Math.abs(p.y - cy) < stepY * 0.6
-    );
-
-  for (const sc of missing) {
-    const preferred = defaults[sc.id];
-    if (preferred && !isTaken(preferred.x, preferred.y)) {
-      next[sc.id] = preferred;
-      occupied.push(preferred);
-      continue;
-    }
-
-    let placed: ShortcutPosition | null = null;
-    for (let col = 0; col < 16 && !placed; col++) {
-      for (let row = 0; row < maxRows; row++) {
-        const cx = 12 + col * stepX;
-        const cy = 12 + row * stepY;
-        if (!isTaken(cx, cy)) {
-          placed = { x: cx, y: cy };
-          occupied.push(placed);
-          break;
-        }
-      }
-    }
-    next[sc.id] = placed || preferred || { x: 12, y: 12 };
-  }
-
-  return next;
+  return resolveShortcutCollisions(
+    shortcuts,
+    savedPositions,
+    viewportWidth,
+    viewportHeight,
+    iconSize,
+    alignToGrid
+  );
 }
 
 export function clampShortcutPosition(
@@ -190,7 +287,7 @@ export function gridCellToPosition(
 
 /**
  * Resolves final desktop positions on drop using authentic Windows 11 grid-cell snapping
- * with collision avoidance so dropped icons never overlap stationary ones.
+ * with collision avoidance so dropped icons never overlap stationary ones or each other.
  */
 export function resolveDesktopDropPositions(
   currentPositions: Record<string, ShortcutPosition>,
@@ -203,59 +300,92 @@ export function resolveDesktopDropPositions(
 ): Record<string, ShortcutPosition> {
   const { maxCol, maxRow, width, height } = getGridBounds(viewportWidth, viewportHeight, iconSize);
   const movedIds = Object.keys(movedPositions);
-
-  if (!alignToGrid) {
-    const next = { ...currentPositions };
-    for (const id of movedIds) {
-      const target = movedPositions[id];
-      next[id] = clampShortcutPosition(target.x, target.y, viewportWidth, viewportHeight, width, height);
-    }
-    return next;
-  }
-
   const movedSet = new Set(movedIds);
   const occupied = new Set<string>();
+  const placedCoords: ShortcutPosition[] = [];
   const next: Record<string, ShortcutPosition> = { ...currentPositions };
 
-  // Reserve cells of stationary shortcuts first
+  // Reserve cells/coords of stationary shortcuts first (also repairing any pre-existing stationary overlap)
   for (const id of allIds) {
     if (movedSet.has(id)) continue;
-    const pos = currentPositions[id] || { x: 12, y: 12 };
-    const cell = positionToGridCell(pos, viewportWidth, viewportHeight, iconSize);
-    occupied.add(`${cell.col},${cell.row}`);
-  }
+    const raw = currentPositions[id] || { x: 12, y: 12 };
+    const clamped = clampShortcutPosition(raw.x, raw.y, viewportWidth, viewportHeight, width, height);
+    const cell = positionToGridCell(clamped, viewportWidth, viewportHeight, iconSize);
 
-  const findNearestFreeCell = (targetCol: number, targetRow: number): { col: number; row: number } => {
-    const key = `${targetCol},${targetRow}`;
-    if (!occupied.has(key)) return { col: targetCol, row: targetRow };
-
-    const maxRadius = Math.max(maxCol, maxRow) + 2;
-    for (let radius = 1; radius <= maxRadius; radius++) {
-      let best: { col: number; row: number; dist: number } | null = null;
-      for (let dc = -radius; dc <= radius; dc++) {
-        for (let dr = -radius; dr <= radius; dr++) {
-          if (Math.abs(dc) !== radius && Math.abs(dr) !== radius) continue;
-          const c = targetCol + dc;
-          const r = targetRow + dr;
-          if (c < 0 || c > maxCol || r < 0 || r > maxRow) continue;
-          if (occupied.has(`${c},${r}`)) continue;
-          const dist = dc * dc + dr * dr;
-          if (!best || dist < best.dist) {
-            best = { col: c, row: r, dist };
-          }
-        }
+    if (alignToGrid) {
+      const freeCell = findNearestFreeGridCell(
+        cell.col,
+        cell.row,
+        maxCol,
+        maxRow,
+        occupied,
+        placedCoords,
+        iconSize
+      );
+      occupied.add(`${freeCell.col},${freeCell.row}`);
+      const pos =
+        freeCell.col === cell.col && freeCell.row === cell.row && !occupied.has('__never__')
+          ? currentPositions[id]
+            ? clamped
+            : gridCellToPosition(freeCell.col, freeCell.row, iconSize)
+          : gridCellToPosition(freeCell.col, freeCell.row, iconSize);
+      next[id] = pos;
+      placedCoords.push(pos);
+    } else {
+      const collides = placedCoords.some(
+        (p) => Math.abs(p.x - clamped.x) < width * 0.8 && Math.abs(p.y - clamped.y) < height * 0.8
+      );
+      if (!collides) {
+        next[id] = clamped;
+        placedCoords.push(clamped);
+        occupied.add(`${cell.col},${cell.row}`);
+      } else {
+        const freeCell = findNearestFreeGridCell(
+          cell.col,
+          cell.row,
+          maxCol,
+          maxRow,
+          occupied,
+          placedCoords,
+          iconSize
+        );
+        occupied.add(`${freeCell.col},${freeCell.row}`);
+        const pos = gridCellToPosition(freeCell.col, freeCell.row, iconSize);
+        next[id] = pos;
+        placedCoords.push(pos);
       }
-      if (best) return { col: best.col, row: best.row };
     }
-    return { col: targetCol, row: targetRow };
-  };
+  }
 
   for (const id of movedIds) {
     const desired = movedPositions[id];
-    const desiredCell = positionToGridCell(desired, viewportWidth, viewportHeight, iconSize);
-    const freeCell = findNearestFreeCell(desiredCell.col, desiredCell.row);
+    const clamped = clampShortcutPosition(desired.x, desired.y, viewportWidth, viewportHeight, width, height);
+    if (!alignToGrid) {
+      const collides = placedCoords.some(
+        (p) => Math.abs(p.x - clamped.x) < width * 0.8 && Math.abs(p.y - clamped.y) < height * 0.8
+      );
+      if (!collides) {
+        next[id] = clamped;
+        placedCoords.push(clamped);
+        const c = positionToGridCell(clamped, viewportWidth, viewportHeight, iconSize);
+        occupied.add(`${c.col},${c.row}`);
+        continue;
+      }
+    }
+    const desiredCell = positionToGridCell(clamped, viewportWidth, viewportHeight, iconSize);
+    const freeCell = findNearestFreeGridCell(
+      desiredCell.col,
+      desiredCell.row,
+      maxCol,
+      maxRow,
+      occupied,
+      placedCoords,
+      iconSize
+    );
     occupied.add(`${freeCell.col},${freeCell.row}`);
-    next[id] = gridCellToPosition(freeCell.col, freeCell.row, iconSize);
+    const finalPos = gridCellToPosition(freeCell.col, freeCell.row, iconSize);
+    next[id] = finalPos;
+    placedCoords.push(finalPos);
   }
 
   return next;

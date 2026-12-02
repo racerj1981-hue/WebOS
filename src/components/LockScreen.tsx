@@ -151,6 +151,36 @@ export const LockScreen: React.FC<LockScreenProps> = ({
         }`}
       />
 
+      {/* Subtle Atmospheric Windows 11 Bloom Ambient Light Motes */}
+      {!fpsBoost && !showPinInput && (
+        <div aria-hidden="true" className="absolute inset-0 pointer-events-none overflow-hidden z-[5]">
+          {[
+            { left: '14%', top: '26%', size: 6, dur: '9.5s', delay: '0s', dx: '18px', dy: '-24px', o: '0.26' },
+            { left: '28%', top: '62%', size: 9, dur: '12s', delay: '-2.2s', dx: '-16px', dy: '-28px', o: '0.22' },
+            { left: '44%', top: '18%', size: 5, dur: '8.5s', delay: '-4.1s', dx: '14px', dy: '20px', o: '0.24' },
+            { left: '66%', top: '34%', size: 8, dur: '11.2s', delay: '-1.4s', dx: '-20px', dy: '-18px', o: '0.25' },
+            { left: '81%', top: '58%', size: 6, dur: '10.4s', delay: '-3.5s', dx: '15px', dy: '-26px', o: '0.24' },
+            { left: '54%', top: '74%', size: 7, dur: '13s', delay: '-5.8s', dx: '-12px', dy: '-20px', o: '0.2' },
+          ].map((m, idx) => (
+            <span
+              key={idx}
+              className="win11-bloom-mote"
+              style={{
+                left: m.left,
+                top: m.top,
+                width: `${m.size}px`,
+                height: `${m.size}px`,
+                ['--mote-dur' as string]: m.dur,
+                ['--mote-delay' as string]: m.delay,
+                ['--mote-dx' as string]: m.dx,
+                ['--mote-dy' as string]: m.dy,
+                ['--mote-o' as string]: m.o,
+              }}
+            />
+          ))}
+        </div>
+      )}
+
       {/* Windows Spotlight Badge on Curtain */}
       {!showPinInput && (
         <div

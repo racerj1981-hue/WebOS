@@ -14,6 +14,7 @@ import {
 } from '../../utils/win11Features';
 import { renderAppIcon } from '../Win11Icons';
 import { useWindowChrome } from '../WindowFrame';
+import { handleFluentRevealMove } from '../../utils/fluentHover';
 
 const ERROR_STATES = new Set(['Error', 'Invalid input', 'Cannot divide by zero', 'NaN', 'Infinity', '-Infinity']);
 
@@ -311,14 +312,14 @@ export const CalculatorApp: React.FC<{ isDark?: boolean }> = ({ isDark = false }
   // Authentic Windows 11 24H2 Calculator Mica & WinUI 3 tile styles
   const themeBg = isDark ? 'bg-[#202020] text-neutral-100' : 'bg-[#f3f3f3] text-neutral-900';
   const btnNumBg = isDark
-    ? 'bg-[#3b3b3b] hover:bg-[#323232] active:bg-[#2c2c2c] border border-white/[0.06] border-t-white/[0.09] text-white'
-    : 'bg-white/95 hover:bg-[#fcfcfc] active:bg-[#f5f5f5] border border-black/[0.06] border-b-black/[0.14] text-neutral-900 shadow-[0_1px_1px_rgba(0,0,0,0.03)]';
+    ? 'win11-calc-key win11-reveal bg-[#3b3b3b] hover:bg-[#323232] active:bg-[#2c2c2c] border border-white/[0.06] border-t-white/[0.11] text-white'
+    : 'win11-calc-key win11-reveal bg-[#ffffff] hover:bg-[#fcfcfc] active:bg-[#f5f5f5] border border-black/[0.07] border-b-black/[0.15] text-neutral-900';
   const btnOpBg = isDark
-    ? 'bg-[#323232] hover:bg-[#3b3b3b] active:bg-[#2c2c2c] border border-white/[0.05] border-t-white/[0.08] text-neutral-100'
-    : 'bg-[#f9f9f9]/95 hover:bg-[#f1f1f1] active:bg-[#eaeaea] border border-black/[0.06] border-b-black/[0.12] text-neutral-900 shadow-[0_1px_1px_rgba(0,0,0,0.02)]';
+    ? 'win11-calc-key win11-reveal bg-[#323232] hover:bg-[#3b3b3b] active:bg-[#2c2c2c] border border-white/[0.05] border-t-white/[0.09] text-neutral-100'
+    : 'win11-calc-key win11-reveal bg-[#f9f9f9] hover:bg-[#f1f1f1] active:bg-[#eaeaea] border border-black/[0.07] border-b-black/[0.13] text-neutral-900';
   const btnEqualsClass = isDark
-    ? 'bg-[#60cdff] hover:bg-[#56bce9] active:bg-[#4caad4] text-[#111111] border border-white/[0.15]'
-    : 'text-white hover:brightness-108 active:brightness-95 border border-black/[0.1]';
+    ? 'win11-calc-key bg-[#60cdff] hover:bg-[#56bce9] active:bg-[#4caad4] text-[#111111] border border-white/[0.18]'
+    : 'win11-calc-key text-white hover:brightness-108 active:brightness-95 border border-black/[0.12]';
 
   const progBases = formatProgrammerBases(Math.trunc(safeDisplayNumber()));
   const isConverter = mode === 'length' || mode === 'temperature' || mode === 'data';
@@ -706,7 +707,19 @@ export const CalculatorApp: React.FC<{ isDark?: boolean }> = ({ isDark = false }
           )}
 
           {/* Authentic Windows 11 Standard Keypad Grid */}
-          <div className="flex-1 grid grid-cols-4 grid-rows-6 gap-[3px] px-1.5 pb-1.5 min-h-0">
+          <div
+            onMouseMove={(e) => {
+              const btn = (e.target as HTMLElement | null)?.closest('button');
+              if (btn && btn.classList.contains('win11-reveal')) {
+                handleFluentRevealMove({
+                  currentTarget: btn,
+                  clientX: e.clientX,
+                  clientY: e.clientY,
+                } as unknown as React.MouseEvent<HTMLElement>);
+              }
+            }}
+            className="flex-1 grid grid-cols-4 grid-rows-6 gap-[3px] px-1.5 pb-1.5 min-h-0"
+          >
             <button type="button" onClick={handlePercent} className={`rounded-[4px] text-[14px] transition-colors duration-75 cursor-pointer ${btnOpBg}`}>%</button>
             <button type="button" onClick={handleClearEntry} className={`rounded-[4px] text-[14px] transition-colors duration-75 cursor-pointer ${btnOpBg}`}>CE</button>
             <button type="button" onClick={handleClear} className={`rounded-[4px] text-[14px] transition-colors duration-75 cursor-pointer ${btnOpBg}`}>C</button>

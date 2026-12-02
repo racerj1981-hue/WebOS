@@ -61,6 +61,7 @@ import {
   loadCustomInstalledApps,
   getCustomAppIconName,
 } from '../utils/downloadedApps';
+import { handleFluentRevealMove } from '../utils/fluentHover';
 
 interface StartMenuProps {
   isOpen: boolean;
@@ -351,7 +352,15 @@ export const StartMenu: React.FC<StartMenuProps> = ({
     if (floatingTileRef.current && floatingTile) {
       floatingTileRef.current.style.transform = `translate3d(${floatingPosRef.current.left}px, ${floatingPosRef.current.top}px, 0) scale(${WIN11_PIN_SWAP_MOTION.startTileDragScale})`;
     }
-  }, [pinnedOrder, draggedPinnedName, floatingTile]);
+
+    if (!draggedPinnedName && !settlingPinnedName) {
+      for (const tile of Object.values(tileRefs.current)) {
+        if (tile && tile.style.transform) {
+          tile.style.transform = '';
+        }
+      }
+    }
+  }, [pinnedOrder, draggedPinnedName, settlingPinnedName, floatingTile]);
 
   if (!isOpen) return null;
 
@@ -802,6 +811,7 @@ export const StartMenu: React.FC<StartMenuProps> = ({
                     data-start-pinned={app.name}
                     data-start-slot-placeholder={isPlaceholderSlot ? 'true' : undefined}
                     onPointerDown={handleTilePointerDown}
+                    onMouseMove={isAnyDragging || isPlaceholderSlot ? undefined : handleFluentRevealMove}
                     onContextMenu={(e) => {
                       e.preventDefault();
                       e.stopPropagation();
@@ -836,16 +846,16 @@ export const StartMenu: React.FC<StartMenuProps> = ({
                       onLaunchApp(app.appId, app.launchParams || (app.url ? { url: app.url } : undefined));
                       onClose();
                     }}
-                    className={`flex flex-col items-center justify-start gap-1 px-1 pt-1.5 pb-1 h-[84px] rounded-[6px] border border-transparent text-center group touch-none select-none outline-none focus:outline-none focus-visible:outline-none cursor-default transition-[background-color,transform] duration-150 ease-[cubic-bezier(0.1,0.9,0.2,1)] ${
+                    className={`flex flex-col items-center justify-start gap-1 px-1 pt-1.5 pb-1 h-[84px] rounded-[6px] border border-transparent text-center group touch-none select-none outline-none focus:outline-none focus-visible:outline-none cursor-default transition-[background-color,border-color,box-shadow,transform] duration-150 ease-[cubic-bezier(0.1,0.9,0.2,1)] ${
                       isPlaceholderSlot
                         ? 'bg-black/[0.045] dark:bg-white/[0.06] pointer-events-auto'
                         : isAnyDragging
                         ? 'win11-drag-no-highlight pointer-events-none'
-                        : 'win11-tile-hover'
+                        : 'win11-tile-hover win11-reveal'
                     } ${isPressing && !isAnyPinInteraction ? 'scale-[0.95]' : ''}`}
                   >
                     <div
-                      className={`w-9 h-9 flex items-center justify-center pointer-events-none shrink-0 ${
+                      className={`w-9 h-9 flex items-center justify-center pointer-events-none shrink-0 transition-transform duration-150 ease-out ${
                         isPlaceholderSlot
                           ? 'opacity-0'
                           : !isAnyPinInteraction
@@ -915,11 +925,12 @@ export const StartMenu: React.FC<StartMenuProps> = ({
                   return (
                     <button
                       key={item.id}
+                      onMouseMove={handleFluentRevealMove}
                       onClick={() => {
                         onOpenFile(item);
                         onClose();
                       }}
-                      className="flex items-center gap-3 p-2 rounded-[4px] win11-tile-hover text-left cursor-pointer"
+                      className="group flex items-center gap-3 p-2 rounded-[5px] win11-tile-hover win11-reveal text-left cursor-pointer"
                     >
                       <div className="w-8 h-8 flex items-center justify-center shrink-0">
                         {isFolder ? (
@@ -1304,11 +1315,12 @@ export const StartMenu: React.FC<StartMenuProps> = ({
         <div className="relative">
           <button
             type="button"
+            onMouseMove={handleFluentRevealMove}
             onClick={() => {
               setShowUserMenu(!showUserMenu);
               setShowPowerMenu(false);
             }}
-            className="flex items-center gap-2.5 px-2.5 py-1.5 rounded-[4px] win11-tile-hover cursor-pointer"
+            className="flex items-center gap-2.5 px-2.5 py-1.5 rounded-[5px] win11-tile-hover win11-reveal cursor-pointer"
           >
             <div className="w-8 h-8 rounded-full bg-gradient-to-br from-[#4cc2ff] via-[#0078d4] to-[#005a9e] text-white flex items-center justify-center shadow-xs shrink-0">
               <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
@@ -1354,11 +1366,12 @@ export const StartMenu: React.FC<StartMenuProps> = ({
         <div className="flex items-center gap-1">
           <button
             type="button"
+            onMouseMove={handleFluentRevealMove}
             onClick={() => {
               onLaunchApp('explorer');
               onClose();
             }}
-            className="w-9 h-9 rounded-[4px] win11-tile-hover text-neutral-700 dark:text-neutral-200 flex items-center justify-center cursor-pointer"
+            className="w-9 h-9 rounded-[5px] win11-tile-hover win11-reveal text-neutral-700 dark:text-neutral-200 flex items-center justify-center cursor-pointer"
             title="File Explorer"
             aria-label="Open File Explorer"
           >
@@ -1366,11 +1379,12 @@ export const StartMenu: React.FC<StartMenuProps> = ({
           </button>
           <button
             type="button"
+            onMouseMove={handleFluentRevealMove}
             onClick={() => {
               onLaunchApp('settings');
               onClose();
             }}
-            className="w-9 h-9 rounded-[4px] win11-tile-hover text-neutral-700 dark:text-neutral-200 flex items-center justify-center cursor-pointer"
+            className="w-9 h-9 rounded-[5px] win11-tile-hover win11-reveal text-neutral-700 dark:text-neutral-200 flex items-center justify-center cursor-pointer"
             title="Settings"
             aria-label="Open Settings"
           >
@@ -1380,11 +1394,12 @@ export const StartMenu: React.FC<StartMenuProps> = ({
           <div className="relative">
             <button
               type="button"
+              onMouseMove={handleFluentRevealMove}
               onClick={() => {
                 setShowPowerMenu(!showPowerMenu);
                 setShowUserMenu(false);
               }}
-              className="w-9 h-9 rounded-[4px] win11-tile-hover text-neutral-700 dark:text-neutral-200 flex items-center justify-center cursor-pointer"
+              className="w-9 h-9 rounded-[5px] win11-tile-hover win11-reveal text-neutral-700 dark:text-neutral-200 flex items-center justify-center cursor-pointer"
               title="Power options"
               aria-label="Power options"
             >

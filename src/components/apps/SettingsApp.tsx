@@ -41,6 +41,7 @@ import {
   buildStudioThemePatch,
   detectActiveStudioThemeId,
 } from '../../utils/visualThemes';
+import { handleFluentRevealMove } from '../../utils/fluentHover';
 
 type SettingsSection =
   | 'home'
@@ -178,14 +179,14 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({
     : navItems;
 
   const themeBg = isDark
-    ? 'bg-[#1c1f26]/82 text-neutral-100'
-    : 'bg-[#f6f8fc]/86 text-neutral-800';
+    ? 'bg-[#202020] text-neutral-100'
+    : 'bg-[#f3f3f3] text-neutral-900';
   const sidebarBg = isDark
-    ? 'bg-[#17191f]/80 border-white/[0.07]'
-    : 'bg-[#eff3f9]/82 border-slate-900/[0.07]';
+    ? 'bg-[#202020] border-[#2e2e2e]'
+    : 'bg-[#f3f3f3] border-[#e5e5e5]';
   const cardBg = isDark
-    ? 'bg-[#252830]/86 border-white/[0.085] shadow-[0_2px_8px_rgba(0,0,0,0.24),inset_0_1px_0_rgba(255,255,255,0.05)]'
-    : 'bg-white/90 border-slate-900/[0.065] shadow-[0_2px_6px_rgba(15,23,42,0.04),inset_0_1px_0_rgba(255,255,255,0.9)]';
+    ? 'bg-[#2b2b2b] border-[#383838] shadow-[0_1px_3px_rgba(0,0,0,0.22)]'
+    : 'bg-white border-[#e5e5e5] shadow-[0_1px_2px_rgba(0,0,0,0.03)]';
 
   return (
     <div className={`flex flex-col h-full w-full select-none text-xs font-sans ${themeBg}`}>
@@ -229,8 +230,9 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({
         <button
           type="button"
           data-testid="settings-sidebar-account-btn"
+          onMouseMove={handleFluentRevealMove}
           onClick={() => navigateSection('accounts')}
-          className="flex items-center gap-3 p-2 rounded-[6px] hover:bg-black/[0.045] dark:hover:bg-white/[0.06] active:bg-black/[0.07] dark:active:bg-white/[0.09] transition-colors text-left cursor-pointer mb-0.5"
+          className="flex items-center gap-3 p-2 rounded-[6px] win11-tile-hover win11-reveal text-left cursor-pointer mb-0.5"
         >
           <div className="w-10 h-10 rounded-full bg-gradient-to-br from-[#2b9cf4] via-[#0078d4] to-[#005a9e] text-white flex items-center justify-center shadow-sm ring-1 ring-white/25 shrink-0">
             <svg width="20" height="20" viewBox="0 0 16 16" fill="none" aria-hidden="true">
@@ -259,7 +261,7 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({
             }}
             placeholder="Find a setting"
             aria-label="Find a setting"
-            className="w-full pl-8 pr-2.5 py-1.5 bg-white dark:bg-[#262626] border border-black/[0.1] dark:border-white/[0.12] rounded-[5px] text-xs outline-none win11-input-focus text-neutral-800 dark:text-neutral-100 placeholder:text-neutral-500 dark:placeholder:text-neutral-400"
+            className="w-full pl-8 pr-2.5 py-1.5 bg-white dark:bg-[#2b2b2b] border border-[#d6d6d6] border-b-[#bdbdbd] dark:border-[#3e3e3e] rounded-[5px] text-xs outline-none win11-input-focus text-neutral-900 dark:text-neutral-100 placeholder:text-neutral-500 dark:placeholder:text-neutral-400"
           />
         </div>
 
@@ -272,10 +274,11 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({
               <button
                 key={item.id}
                 type="button"
+                onMouseMove={handleFluentRevealMove}
                 onClick={() => navigateSection(item.id)}
-                className={`relative flex items-center gap-3 px-3 py-2 text-left text-xs win11-menu-item cursor-pointer ${
+                className={`relative flex items-center gap-3 px-3 py-2 text-left text-xs win11-menu-item win11-reveal cursor-pointer ${
                   isActive
-                    ? 'bg-black/[0.045] dark:bg-white/[0.06] text-neutral-900 dark:text-neutral-100 font-semibold'
+                    ? 'bg-black/[0.06] dark:bg-white/[0.08] text-neutral-900 dark:text-neutral-100 font-semibold'
                     : 'text-neutral-700 dark:text-neutral-300'
                 }`}
               >
@@ -359,7 +362,7 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({
             {/* Windows 11 24H2 2-Column Home Bento Grid */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               {/* Recommended settings card */}
-              <div className={`p-4 rounded-[8px] border flex flex-col gap-2 ${cardBg}`} data-testid="settings-recommended-card">
+              <div className={`p-4 rounded-[8px] border flex flex-col gap-2 win11-card-hover ${cardBg}`} data-testid="settings-recommended-card">
                 <div>
                   <h3 className="font-semibold text-[13.5px]">Recommended settings</h3>
                   <p className="text-[11px] text-neutral-500 dark:text-neutral-400">
@@ -370,7 +373,7 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({
                   {[
                     { label: 'Display & Night light', icon: Monitor, target: 'system' as const },
                     { label: 'Sound & system volume', icon: Volume2, target: 'system' as const },
-                    { label: 'Taskbar & glass materials', icon: Layers, target: 'personalization' as const },
+                    { label: 'Taskbar & personalization', icon: Layers, target: 'personalization' as const },
                     { label: 'Installed apps', icon: Grid, target: 'apps' as const },
                   ].map((row) => {
                     const RowIcon = row.icon;
@@ -379,7 +382,7 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({
                         key={row.label}
                         type="button"
                         onClick={() => navigateSection(row.target)}
-                        className="flex items-center justify-between py-2 px-1.5 -mx-1.5 rounded-[4px] win11-menu-item text-left cursor-pointer"
+                        className="flex items-center justify-between py-2 px-2 -mx-2 rounded-[5px] win11-menu-item text-left cursor-pointer"
                       >
                         <span className="flex items-center gap-2.5 min-w-0">
                           <RowIcon size={14} className="text-neutral-500 dark:text-neutral-400 shrink-0" />
@@ -393,7 +396,7 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({
               </div>
 
               {/* Personalize your device quick card with 4-thumbnail wallpaper strip */}
-              <div className={`p-4 rounded-[8px] border flex flex-col gap-3 ${cardBg}`} data-testid="settings-personalize-card">
+              <div className={`p-4 rounded-[8px] border flex flex-col gap-3 win11-card-hover ${cardBg}`} data-testid="settings-personalize-card">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <Palette size={16} style={{ color: 'var(--win-accent)' }} />

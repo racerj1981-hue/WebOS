@@ -228,3 +228,76 @@ export function pickMostVisibleReelIndex(
   }
   return bestIndex;
 }
+
+export interface ShortsMountReadinessInput {
+  hasReelPlayerContainer: boolean;
+  hasOverlayHydrated: boolean;
+  hasPlayerError: boolean;
+  elapsedSinceLoadMs: number;
+  elapsedSinceHostMountedMs: number;
+}
+
+/**
+ * Prevents mounting the direct embed iframe before YouTube Polymer finishes
+ * hydrating `ytd-shorts` / `ytd-reel-video-renderer` / `ytd-reel-player-overlay-renderer`.
+ * Mounting too early mutates `#shorts-player` before Polymer boots and suppresses
+ * YouTube's real action rail and channel metadata.
+ */
+export function shouldMountYouTubeShortsPlayer(input: ShortsMountReadinessInput): boolean {
+  if (input.hasReelPlayerContainer) {
+    if (input.hasOverlayHydrated) {
+      return input.elapsedSinceHostMountedMs >= 150;
+    }
+    return input.elapsedSinceHostMountedMs >= 1200;
+  }
+  // Safety ceiling only if Polymer failed to hydrate ytd-reel-video-renderer at all
+  return input.elapsedSinceLoadMs >= 12000;
+}
+
+export interface ShortsFallbackNavInput {
+  nativeDownVisible: boolean;
+  hasReelPlayerContainer: boolean;
+  elapsedSinceLoadMs: number;
+  elapsedSinceHostMountedMs: number;
+}
+
+/**
+ * Only show fallback floating Up/Down controls if YouTube's native
+ * `#navigation-button-down` button failed to appear after Shorts hydrated.
+ */
+export function shouldShowFallbackShortsNav(input: ShortsFallbackNavInput): boolean {
+  if (input.nativeDownVisible) return false;
+  if (input.hasReelPlayerContainer) {
+    return input.elapsedSinceHostMountedMs >= 2000;
+  }
+  return input.elapsedSinceLoadMs >= 6000;
+}
+
+/**
+ * Identifies dead `googlevideo.com/videoplayback` fetches initiated by YouTube's
+ * native `#shorts-player` on `/shorts/` pages (whose server-fetched URLs are
+ * datacenter-IP-locked and always fail with 403/502 while our direct embed plays).
+ * Never matches `/watch` or non-Shorts pages.
+ */
+export function isShortsVideoPlaybackNoiseRequest(
+  targetUrl: string,
+  pageContextUrl?: string
+): boolean {
+  if (!targetUrl || !pageContextUrl) return false;
+  try {
+    const target = new URL(targetUrl);
+    const host = target.hostname.toLowerCase();
+    if (host !== 'googlevideo.com' && !host.endsWith('.googlevideo.com')) {
+      return false;
+    }
+    if (!target.pathname.startsWith('/videoplayback')) {
+      return false;
+    }
+    const ctx = new URL(pageContextUrl);
+    if (!isYouTubeHostname(ctx.hostname)) return false;
+    return /^\/shorts(?:\/|$)/i.test(ctx.pathname);
+  } catch {
+    return false;
+  }
+}
+

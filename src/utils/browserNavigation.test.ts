@@ -7,6 +7,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   formatOmniboxDisplayParts,
+  formatOmniboxFullDisplayParts,
+  getCanonicalOmniboxUrl,
+  unwrapLinwizeProxyUrl,
   resolveBrowserDestination,
   TAB_GROUP_COLORS,
   TabGroupColor,
@@ -226,4 +229,57 @@ test('getWifiVisualState prioritizes airplane mode and maps wifi enabled flag cl
   assert.equal(getWifiVisualState(false, false), 'disconnected');
   assert.equal(getWifiVisualState(true, true), 'airplane');
   assert.equal(getWifiVisualState(false, true), 'airplane');
+});
+
+test('unwrapLinwizeProxyUrl & getCanonicalOmniboxUrl unwrap Linwize proxy routes cleanly', () => {
+  assert.equal(
+    unwrapLinwizeProxyUrl('/proxy/https/www.youtube.com/watch?v=aqz-KE-bpKQ'),
+    'https://www.youtube.com/watch?v=aqz-KE-bpKQ'
+  );
+  assert.equal(
+    unwrapLinwizeProxyUrl('http://localhost:3000/proxy/https/example.com/docs/intro?tab=1#top'),
+    'https://example.com/docs/intro?tab=1#top'
+  );
+  assert.equal(
+    unwrapLinwizeProxyUrl('/api/proxy?url=https%3A%2F%2Fen.wikipedia.org%2Fwiki%2FChrome'),
+    'https://en.wikipedia.org/wiki/Chrome'
+  );
+  assert.equal(
+    unwrapLinwizeProxyUrl('https://www.youtube.com/?linwize_feed=1'),
+    'https://www.youtube.com/'
+  );
+  assert.equal(getCanonicalOmniboxUrl('chrome://newtab', 'home'), '');
+  assert.equal(
+    getCanonicalOmniboxUrl('/proxy/https/github.com/openai', 'web'),
+    'https://github.com/openai'
+  );
+  assert.equal(
+    resolveBrowserDestination('/proxy/https/example.com/hello')?.url,
+    'https://example.com/hello'
+  );
+});
+
+test('formatOmniboxFullDisplayParts matches canonical URL character-for-character so highlighting never shifts', () => {
+  const urls = [
+    'https://www.youtube.com/watch?v=aqz-KE-bpKQ',
+    'https://example.com/',
+    'http://neverssl.com/test?a=1#hash',
+    'chrome://settings/help',
+    'chrome://history',
+  ];
+  for (const url of urls) {
+    const parts = formatOmniboxFullDisplayParts(url);
+    assert.equal(
+      `${parts.scheme}${parts.host}${parts.rest}`,
+      url,
+      `Overlay text must match input URL 1:1 for ${url}`
+    );
+  }
+  const proxiedParts = formatOmniboxFullDisplayParts(
+    'http://localhost:3000/proxy/https/www.youtube.com/shorts/abc123'
+  );
+  assert.equal(
+    `${proxiedParts.scheme}${proxiedParts.host}${proxiedParts.rest}`,
+    'https://www.youtube.com/shorts/abc123'
+  );
 });

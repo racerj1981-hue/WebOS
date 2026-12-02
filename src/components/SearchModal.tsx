@@ -30,6 +30,7 @@ import {
   isAppInstalled,
 } from '../utils/appManagement';
 import { renderAppIcon, SearchHighlightsIcon } from './Win11Icons';
+import { handleFluentRevealMove } from '../utils/fluentHover';
 
 interface SearchModalProps {
   isOpen: boolean;
@@ -51,7 +52,7 @@ interface SearchAppEntry {
 }
 
 const BASE_APPS: SearchAppEntry[] = [
-  { shortcutId: 'sc-browser', name: 'Google Chrome', appId: 'browser', icon: 'chrome', publisher: 'Google LLC • Linwize Proxy' },
+  { shortcutId: 'sc-browser', name: 'Google Chrome', appId: 'browser', icon: 'chrome', publisher: 'Google LLC • Web Browser' },
   { shortcutId: 'sc-explorer', name: 'File Explorer', appId: 'explorer', icon: 'explorer', publisher: 'Windows System App' },
   { shortcutId: 'sc-settings', name: 'Settings', appId: 'settings', icon: 'settings', publisher: 'Windows System Settings' },
   { shortcutId: 'sc-cmd', name: 'Terminal / CMD', appId: 'cmd', icon: 'terminal', publisher: 'Windows Terminal' },
@@ -393,8 +394,9 @@ export const SearchModal: React.FC<SearchModalProps> = ({
                     </div>
                     <button
                       type="button"
+                      onMouseMove={handleFluentRevealMove}
                       onClick={launchBestMatch}
-                      className={`w-full p-3 rounded-[6px] border flex items-center justify-between gap-3 text-left transition-[background-color,border-color] cursor-pointer hover:brightness-[1.02] ${cardSurface}`}
+                      className={`w-full p-3 rounded-[6px] border flex items-center justify-between gap-3 text-left win11-card-hover win11-reveal cursor-pointer ${cardSurface}`}
                     >
                       <div className="flex items-center gap-3 min-w-0">
                         {bestMatch.kind === 'app' && renderAppIcon(bestMatch.item.icon, 32)}
@@ -562,25 +564,26 @@ export const SearchModal: React.FC<SearchModalProps> = ({
                 {/* Featured Windows 11 Search Highlight Hero Card */}
                 <button
                   type="button"
+                  onMouseMove={handleFluentRevealMove}
                   onClick={() => {
                     onLaunchApp('browser', { url: 'https://en.wikipedia.org/wiki/Windows_11' });
                     onClose();
                   }}
-                  className={`group rounded-[8px] border overflow-hidden text-left transition-all cursor-pointer ${cardSurface}`}
+                  className={`group rounded-[8px] border overflow-hidden text-left win11-card-hover win11-reveal cursor-pointer ${cardSurface}`}
                 >
                   <div className="h-28 relative p-3.5 flex flex-col justify-between bg-gradient-to-br from-[#0078D4] via-[#005FB8] to-[#1a3b70] text-white">
                     <div className="flex items-center justify-between">
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] bg-white/15 text-[10px] font-medium backdrop-blur-sm">
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] bg-[#0a4b8a] border border-white/20 text-[10px] font-medium">
                         <Sparkles size={11} />
                         Featured
                       </span>
-                      <ExternalLink size={13} className="opacity-70 group-hover:opacity-100" />
+                      <ExternalLink size={13} className="opacity-70 group-hover:opacity-100 transition-opacity" />
                     </div>
                     <div>
                       <div className="text-sm font-semibold leading-snug">
-                        Explore the Web with Linwize Proxy
+                        Explore the Web with Google Chrome
                       </div>
-                      <div className="text-[11px] text-white/80">
+                      <div className="text-[11px] text-white/85">
                         Open fast articles, tools & web apps in Chrome
                       </div>
                     </div>
@@ -597,12 +600,15 @@ export const SearchModal: React.FC<SearchModalProps> = ({
                       <button
                         key={chip.label}
                         type="button"
+                        onMouseMove={handleFluentRevealMove}
                         onClick={() => {
                           onLaunchApp('browser', { url: chip.url });
                           onClose();
                         }}
-                        className={`px-2.5 py-1.5 rounded-[6px] border text-[11px] flex items-center gap-1.5 win11-tile-hover cursor-pointer ${
-                          isDark ? 'border-white/[0.07] bg-white/[0.04]' : 'border-black/[0.07] bg-white/75'
+                        className={`px-2.5 py-1.5 rounded-[6px] border text-[11px] flex items-center gap-1.5 win11-card-hover win11-reveal cursor-pointer ${
+                          isDark
+                            ? 'border-[#3d3d3d] border-t-[#484848] bg-[#2d2d2d]'
+                            : 'border-[#dcdcdc] border-b-[#c8c8c8] bg-white'
                         }`}
                       >
                         <Search size={11} className="opacity-65" />
@@ -622,15 +628,20 @@ export const SearchModal: React.FC<SearchModalProps> = ({
                       <button
                         key={`${app.appId}-${app.name}-${idx}`}
                         type="button"
+                        onMouseMove={handleFluentRevealMove}
                         onClick={() => {
                           onLaunchApp(app.appId, app.params);
                           onClose();
                         }}
-                        className={`p-2.5 rounded-[6px] border flex items-center gap-2.5 text-left win11-tile-hover cursor-pointer ${
-                          isDark ? 'border-white/[0.07] bg-white/[0.04]' : 'border-black/[0.07] bg-white/75'
+                        className={`group p-2.5 rounded-[6px] border flex items-center gap-2.5 text-left win11-card-hover win11-reveal cursor-pointer ${
+                          isDark
+                            ? 'border-[#3d3d3d] border-t-[#484848] bg-[#2d2d2d]'
+                            : 'border-[#dcdcdc] border-b-[#c8c8c8] bg-white'
                         }`}
                       >
-                        {renderAppIcon(app.icon, 24)}
+                        <span className="transition-transform duration-150 ease-out group-hover:scale-[1.06] shrink-0">
+                          {renderAppIcon(app.icon, 24)}
+                        </span>
                         <span className="text-xs font-medium truncate">{app.name}</span>
                       </button>
                     ))}
@@ -671,7 +682,7 @@ export const SearchModal: React.FC<SearchModalProps> = ({
                           ? bestMatch.item.subtitle
                           : bestMatch.kind === 'file'
                           ? `Modified ${bestMatch.item.updatedAt}`
-                          : 'Web search via Linwize Proxy'}
+                          : 'Search the web in Chrome'}
                       </p>
                     </div>
 

@@ -202,6 +202,70 @@ export function buildSearchDestinationUrl(query: string, searchEngine: SearchEng
   }
 }
 
+export function unwrapLinwizeProxyUrl(rawUrl: string): string {
+  let current = String(rawUrl || '').trim();
+  if (!current) return '';
+
+  for (let pass = 0; pass < 3; pass++) {
+    let next = current;
+
+    // 1. Relative or full-origin /proxy/<proto>/<host>...
+    const proxyPathMatch = next.match(
+      /^(?:https?:\/\/[^/?#]+)?\/proxy\/(https?)\/(.+)$/i
+    );
+    if (proxyPathMatch) {
+      const proto = proxyPathMatch[1].toLowerCase();
+      const remainder = proxyPathMatch[2].replace(/^\/+/, '');
+      if (remainder) {
+        next = `${proto}://${remainder}`;
+      }
+    } else {
+      // 2. Relative or full-origin /api/proxy?url=...
+      const apiProxyMatch = next.match(
+        /^(?:https?:\/\/[^/?#]+)?\/api\/proxy\?(.+)$/i
+      );
+      if (apiProxyMatch) {
+        try {
+          const params = new URLSearchParams(apiProxyMatch[1]);
+          const inner = params.get('url');
+          if (inner && /^https?:\/\//i.test(inner.trim())) {
+            next = inner.trim();
+          }
+        } catch {}
+      }
+    }
+
+    if (next === current) break;
+    current = next;
+  }
+
+  // Strip internal linwize_feed=1 flag on YouTube URLs so users never see internal proxy params
+  if (/linwize_feed=1/i.test(current) && /^https?:\/\//i.test(current)) {
+    try {
+      const parsed = new URL(current);
+      if (/(^|\.)youtube\.com$/i.test(parsed.hostname)) {
+        parsed.searchParams.delete('linwize_feed');
+        current = parsed.toString();
+      }
+    } catch {}
+  }
+
+  return current;
+}
+
+export function getCanonicalOmniboxUrl(
+  rawUrl: string,
+  tabType?: BrowserTabType
+): string {
+  if (tabType === 'home') return '';
+  const unwrapped = unwrapLinwizeProxyUrl(rawUrl);
+  const lower = unwrapped.toLowerCase();
+  if (!unwrapped || lower === 'chrome://newtab' || lower === 'chrome://newtab/' || lower === 'about:blank') {
+    return '';
+  }
+  return unwrapped;
+}
+
 export function toLinwizeProxyPath(rawUrl: string): string {
   const trimmed = rawUrl.trim();
   if (!trimmed) return '/proxy/https/example.com/';
@@ -354,7 +418,7 @@ export function resolveBrowserDestination(
   customTitle?: string,
   searchEngine: SearchEngineId = 'Google'
 ): ResolvedDestination | null {
-  let clean = destination.trim();
+  let clean = unwrapLinwizeProxyUrl(destination.trim());
   if (!clean) return null;
 
   let targetType: BrowserTabType = 'web';
@@ -607,7 +671,7 @@ export interface OmniboxDisplayParts {
 }
 
 export function formatOmniboxDisplayParts(rawUrl: string): OmniboxDisplayParts {
-  const clean = String(rawUrl || '').trim();
+  const clean = unwrapLinwizeProxyUrl(String(rawUrl || '').trim());
   if (!clean) {
     return { scheme: '', host: '', rest: '', isSecure: false, isInternal: false };
   }
@@ -643,4 +707,44 @@ export function formatOmniboxDisplayParts(rawUrl: string): OmniboxDisplayParts {
   } catch {
     return { scheme: '', host: clean, rest: '', isSecure: false, isInternal: false };
   }
+}
+
+/**
+ * Character-exact omnibox display parts where `scheme + host + rest === canonicalUrl`
+ * so the unfocused domain-highlighted overlay aligns 1:1 with the `<input>` underneath
+ * and dragging to highlight never jumps, shifts, or selects different characters.
+ */
+export function formatOmniboxFullDisplayParts(rawUrl: string): OmniboxDisplayParts {
+  const clean = unwrapLinwizeProxyUrl(String(rawUrl || '').trim());
+  if (!clean) {
+    return { scheme: '', host: '', rest: '', isSecure: false, isInternal: false };
+  }
+  if (clean.startsWith('chrome://')) {
+    const body = clean.slice('chrome://'.length);
+    const slashIdx = body.indexOf('/');
+    const host = slashIdx === -1 ? body : body.slice(0, slashIdx);
+    const rest = slashIdx === -1 ? '' : body.slice(slashIdx);
+    return {
+      scheme: 'chrome://',
+      host,
+      rest,
+      isSecure: true,
+      isInternal: true,
+    };
+  }
+  const urlMatch = clean.match(/^(https?:\/\/)(www\.)?([^/?#]+)(.*)$/i);
+  if (urlMatch) {
+    const proto = urlMatch[1];
+    const wwwPrefix = urlMatch[2] || '';
+    const host = urlMatch[3];
+    const rest = urlMatch[4] || '';
+    return {
+      scheme: `${proto}${wwwPrefix}`,
+      host,
+      rest,
+      isSecure: proto.toLowerCase() === 'https://',
+      isInternal: false,
+    };
+  }
+  return { scheme: '', host: clean, rest: '', isSecure: false, isInternal: false };
 }

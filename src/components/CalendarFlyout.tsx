@@ -17,6 +17,7 @@ import {
   loadCalendarAgendaEvents,
   saveCalendarAgendaEvents,
 } from '../utils/win11Features';
+import { handleFluentRevealMove } from '../utils/fluentHover';
 
 interface CalendarFlyoutProps {
   isOpen: boolean;
@@ -145,8 +146,8 @@ export const CalendarFlyout: React.FC<CalendarFlyoutProps> = ({
     ? 'bg-[#242424] border-[#383838] text-neutral-100 shadow-[0_24px_56px_-12px_rgba(0,0,0,0.72)]'
     : 'bg-[#f3f3f3] border-[#dcdcdc] text-neutral-900 shadow-[0_22px_52px_-12px_rgba(0,0,0,0.20)]';
 
-  const headerSolidBg = isDark ? 'bg-black/26' : 'bg-black/[0.032]';
-  const footerSolidBg = isDark ? 'bg-black/26' : 'bg-black/[0.032]';
+  const headerSolidBg = isDark ? 'bg-[#1c1c1c] border-[#333333]' : 'bg-[#e8e8e8] border-[#dcdcdc]';
+  const footerSolidBg = isDark ? 'bg-[#1c1c1c] border-[#333333]' : 'bg-[#e8e8e8] border-[#dcdcdc]';
   const accentFill = isDark ? '#60CDFF' : 'var(--win-accent)';
   const accentTextClass = isDark ? 'text-[#111111]' : 'text-white';
 
@@ -185,10 +186,10 @@ export const CalendarFlyout: React.FC<CalendarFlyoutProps> = ({
               type="button"
               onClick={onToggleDnd}
               style={dndEnabled ? { backgroundColor: accentFill } : undefined}
-              className={`w-7 h-7 rounded-[4px] flex items-center justify-center cursor-pointer transition-colors duration-75 ${
+              className={`w-7 h-7 rounded-[5px] flex items-center justify-center cursor-pointer transition-[background-color,border-color,box-shadow] duration-120 ${
                 dndEnabled
-                  ? `${accentTextClass} shadow-xs`
-                  : 'bg-white/85 dark:bg-white/[0.07] border border-black/[0.08] dark:border-white/[0.08] hover:bg-white dark:hover:bg-white/[0.12] text-neutral-700 dark:text-neutral-200'
+                  ? `${accentTextClass} shadow-xs hover:brightness-110`
+                  : 'bg-white dark:bg-[#2f2f2f] border border-[#d6d6d6] border-b-[#c2c2c2] dark:border-[#424242] hover:bg-[#f6f6f6] hover:border-[#c4c4c4] dark:hover:bg-[#383838] text-neutral-700 dark:text-neutral-200'
               }`}
               title={dndEnabled ? 'Do not disturb is on' : 'Do not disturb'}
               aria-label="Do not disturb"
@@ -208,7 +209,8 @@ export const CalendarFlyout: React.FC<CalendarFlyoutProps> = ({
             {notifications.map((n) => (
               <div
                 key={n.id}
-                className="group p-2.5 rounded-[6px] bg-white/80 dark:bg-white/[0.06] border border-black/[0.06] dark:border-white/[0.08] hover:bg-white/95 dark:hover:bg-white/[0.095] transition-colors text-xs shadow-2xs"
+                onMouseMove={handleFluentRevealMove}
+                className="group p-2.5 rounded-[6px] bg-white dark:bg-[#2c2c2c] border border-[#e2e2e2] dark:border-[#3c3c3c] hover:bg-[#fafafa] hover:border-[#cfcfcf] hover:shadow-[0_2px_8px_rgba(0,0,0,0.06)] dark:hover:bg-[#353535] dark:hover:border-[#4e4e4e] transition-[background-color,border-color,box-shadow] duration-120 text-xs shadow-[0_1px_2px_rgba(0,0,0,0.03)] win11-reveal"
               >
                 <div className="flex items-center justify-between gap-2 mb-0.5">
                   <span className="font-semibold text-neutral-800 dark:text-neutral-100 truncate">{n.title}</span>
@@ -236,7 +238,7 @@ export const CalendarFlyout: React.FC<CalendarFlyoutProps> = ({
       {/* Bottom Card: Windows 11 Calendar & Focus Session */}
       <div className={`rounded-[8px] border overflow-hidden flex flex-col ${cardAcrylicBg}`}>
         {/* Date Display Header */}
-        <div className={`px-4 py-2.5 border-b border-black/[0.06] dark:border-white/[0.07] flex items-center justify-between ${headerSolidBg}`}>
+        <div className={`px-4 py-2.5 border-b flex items-center justify-between ${headerSolidBg}`}>
           <button
             type="button"
             onClick={jumpToday}
@@ -251,7 +253,7 @@ export const CalendarFlyout: React.FC<CalendarFlyoutProps> = ({
             type="button"
             onClick={() => setIsCalendarCollapsed((c) => !c)}
             aria-label={isCalendarCollapsed ? 'Expand calendar' : 'Collapse calendar'}
-            className="w-6 h-6 rounded-[4px] flex items-center justify-center bg-black/[0.04] dark:bg-white/[0.06] hover:bg-black/[0.09] dark:hover:bg-white/[0.12] text-neutral-600 dark:text-neutral-300 cursor-pointer transition-colors"
+            className="w-6 h-6 rounded-[4px] flex items-center justify-center win11-control text-neutral-600 dark:text-neutral-300 cursor-pointer"
             title={isCalendarCollapsed ? 'Expand calendar' : 'Collapse calendar'}
           >
             {isCalendarCollapsed ? (
@@ -321,14 +323,14 @@ export const CalendarFlyout: React.FC<CalendarFlyoutProps> = ({
                         ? { borderColor: accentFill }
                         : undefined
                     }
-                    className={`relative w-8 h-8 mx-auto rounded-full flex items-center justify-center font-medium transition-colors duration-75 cursor-pointer tabular-nums ${
+                    className={`relative w-8 h-8 mx-auto rounded-full flex items-center justify-center font-medium transition-[background-color,border-color,box-shadow,transform] duration-100 cursor-pointer tabular-nums ${
                       cell.isToday
-                        ? `${accentTextClass} font-bold shadow-xs`
+                        ? `${accentTextClass} font-bold shadow-xs hover:brightness-110`
                         : isSelected
-                        ? 'border-2 bg-black/[0.04] dark:bg-white/[0.08] text-neutral-900 dark:text-white font-semibold'
+                        ? 'border-2 bg-white dark:bg-[#323232] text-neutral-900 dark:text-white font-semibold shadow-2xs'
                         : cell.inCurrentMonth
-                        ? 'border border-transparent hover:border-black/15 dark:hover:border-white/20 hover:bg-black/[0.05] dark:hover:bg-white/[0.08] text-neutral-800 dark:text-neutral-200'
-                        : 'text-neutral-400 dark:text-neutral-500 hover:bg-black/[0.03] dark:hover:bg-white/[0.04]'
+                        ? 'border border-transparent hover:border-[#c8c8c8] dark:hover:border-[#525252] hover:bg-white dark:hover:bg-[#343434] hover:shadow-[0_1px_3px_rgba(0,0,0,0.06)] text-neutral-800 dark:text-neutral-200'
+                        : 'border border-transparent text-neutral-400 dark:text-neutral-500 hover:bg-white/80 dark:hover:bg-[#303030]'
                     }`}
                   >
                     <span>{cell.day}</span>
@@ -368,7 +370,7 @@ export const CalendarFlyout: React.FC<CalendarFlyoutProps> = ({
                   {selectedDayEvents.map((evt) => (
                     <div
                       key={evt.id}
-                      className="flex items-center justify-between gap-2 px-2 py-1 rounded-[5px] bg-white/80 dark:bg-white/[0.06] border border-black/[0.06] dark:border-white/[0.08] text-[11.5px]"
+                      className="flex items-center justify-between gap-2 px-2 py-1 rounded-[5px] bg-white dark:bg-[#2c2c2c] border border-[#e2e2e2] dark:border-[#3c3c3c] hover:border-[#cfcfcf] dark:hover:border-[#4c4c4c] transition-colors text-[11.5px]"
                     >
                       <span className="flex items-center gap-1.5 min-w-0">
                         <span
@@ -399,7 +401,7 @@ export const CalendarFlyout: React.FC<CalendarFlyoutProps> = ({
                   onChange={(e) => setEventDraft(e.target.value)}
                   placeholder="Add an event or reminder..."
                   aria-label="Add an event or reminder"
-                  className="flex-1 px-2.5 py-1 rounded-[4px] border border-black/[0.1] dark:border-white/[0.12] bg-white/85 dark:bg-[#1f1f1f]/85 text-[11.5px] outline-none win11-input-focus text-neutral-900 dark:text-neutral-100 placeholder:text-neutral-500 dark:placeholder:text-neutral-400"
+                  className="flex-1 px-2.5 py-1 rounded-[4px] border border-[#d6d6d6] border-b-[#bdbdbd] dark:border-[#3e3e3e] bg-white dark:bg-[#1c1c1c] text-[11.5px] outline-none win11-input-focus text-neutral-900 dark:text-neutral-100 placeholder:text-neutral-500 dark:placeholder:text-neutral-400"
                 />
                 <button
                   type="submit"
@@ -415,7 +417,7 @@ export const CalendarFlyout: React.FC<CalendarFlyoutProps> = ({
         )}
 
         {/* Windows 11 Focus Session Footer */}
-        <div className={`px-3.5 py-2.5 border-t border-black/[0.06] dark:border-white/[0.07] ${footerSolidBg} flex items-center justify-between gap-2`}>
+        <div className={`px-3.5 py-2.5 border-t ${footerSolidBg} flex items-center justify-between gap-2`}>
           <div className="flex items-center gap-2">
             <button
               type="button"

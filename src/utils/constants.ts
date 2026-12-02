@@ -80,7 +80,7 @@ export const DEFAULT_SETTINGS: SystemSettings = {
   volume: 80,
   brightness: 100,
   scale: 100,
-  showWidgetsButton: false,
+  showWidgetsButton: true,
   showTaskViewButton: true,
   showSearchButton: true,
   autoHideTaskbar: false,

@@ -923,14 +923,14 @@ export const ExplorerApp: React.FC<ExplorerAppProps> = ({
   };
 
   const themeBg = isDark ? 'bg-[#191919] text-neutral-100' : 'bg-[#ffffff] text-neutral-900';
-  const sidebarBg = isDark ? 'bg-[#1f1f1f] border-white/[0.06]' : 'bg-[#f4f7fb] border-black/[0.06]';
-  const navBarBg = isDark ? 'bg-[#2c2c2c] border-white/[0.06]' : 'bg-[#f9fafc] border-black/[0.06]';
-  const commandBarBg = isDark ? 'bg-[#202020] border-white/[0.06]' : 'bg-[#f9fafc] border-black/[0.06]';
-  const tabStripBg = isDark ? 'bg-[#202020]' : 'bg-[#e6edf6]';
-  const statusBarBg = isDark ? 'bg-[#202020] border-white/[0.06]' : 'bg-[#f4f7fb] border-black/[0.06]';
+  const sidebarBg = isDark ? 'bg-[#1f1f1f] border-[#2e2e2e]' : 'bg-[#f3f3f3] border-[#e5e5e5]';
+  const navBarBg = isDark ? 'bg-[#2c2c2c] border-[#383838]' : 'bg-[#f9f9f9] border-[#e5e5e5]';
+  const commandBarBg = isDark ? 'bg-[#202020] border-[#2e2e2e]' : 'bg-[#f9f9f9] border-[#e5e5e5]';
+  const tabStripBg = isDark ? 'bg-[#202020]' : 'bg-[#eaeaea]';
+  const statusBarBg = isDark ? 'bg-[#202020] border-[#2e2e2e]' : 'bg-[#f3f3f3] border-[#e5e5e5]';
   const cardBorder = isDark
-    ? 'border-transparent hover:bg-white/[0.06] hover:border-white/[0.09]'
-    : 'border-transparent hover:bg-[#e5f3ff]/75 hover:border-[#cce8ff]';
+    ? 'border-transparent hover:bg-white/[0.075] hover:border-white/[0.12] transition-[background-color,border-color] duration-100'
+    : 'border-transparent hover:bg-[#e5f3ff] hover:border-[#b8dcff] transition-[background-color,border-color] duration-100';
 
   const selectedItem = items.find((i) => i.id === selectedId) || null;
   const isInRecycleBin = currentFolder.id === 'recyclebin';
@@ -1059,10 +1059,10 @@ export const ExplorerApp: React.FC<ExplorerAppProps> = ({
                 isTabActive
                   ? isDark
                     ? 'bg-[#2c2c2c] text-neutral-100 font-normal relative z-10 shadow-[0_-1px_4px_rgba(0,0,0,0.28)]'
-                    : 'bg-[#f9fafc] text-neutral-900 font-normal relative z-10 shadow-[0_-1px_3px_rgba(0,0,0,0.04)]'
+                    : 'bg-[#f9f9f9] text-neutral-900 font-normal relative z-10 shadow-[0_-1px_3px_rgba(0,0,0,0.04)]'
                   : isDark
-                  ? 'bg-transparent text-neutral-400 hover:bg-white/[0.06] mb-1 h-[29px] rounded-[6px]'
-                  : 'bg-transparent text-neutral-700 hover:bg-black/[0.045] mb-1 h-[29px] rounded-[6px]'
+                  ? 'bg-transparent text-neutral-400 hover:bg-white/[0.075] mb-1 h-[29px] rounded-[6px]'
+                  : 'bg-transparent text-neutral-700 hover:bg-black/[0.06] mb-1 h-[29px] rounded-[6px]'
               }`}
             >
               {isTabActive && (
@@ -1074,7 +1074,7 @@ export const ExplorerApp: React.FC<ExplorerAppProps> = ({
                     className="pointer-events-none absolute -left-[8px] bottom-0"
                     aria-hidden="true"
                   >
-                    <path d="M8 0V8H0C4.42 8 8 4.42 8 0Z" fill={isDark ? '#2c2c2c' : '#f9fafc'} />
+                    <path d="M8 0V8H0C4.42 8 8 4.42 8 0Z" fill={isDark ? '#2c2c2c' : '#f9f9f9'} />
                   </svg>
                   <svg
                     width="8"
@@ -1083,7 +1083,7 @@ export const ExplorerApp: React.FC<ExplorerAppProps> = ({
                     className="pointer-events-none absolute -right-[8px] bottom-0"
                     aria-hidden="true"
                   >
-                    <path d="M0 0V8H8C3.58 8 0 4.42 0 0Z" fill={isDark ? '#2c2c2c' : '#f9fafc'} />
+                    <path d="M0 0V8H8C3.58 8 0 4.42 0 0Z" fill={isDark ? '#2c2c2c' : '#f9f9f9'} />
                   </svg>
                 </>
               )}
