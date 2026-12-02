@@ -656,44 +656,6 @@ export const SolitaireIcon: React.FC<IconProps> = ({ className = '', size = 32 }
   </svg>
 );
 
-export const InvisiProxyIcon: React.FC<IconProps> = ({ className = '', size = 32 }) => {
-  const [imgFailed, setImgFailed] = React.useState(false);
-  const pad = Math.max(2, Math.round(size * 0.14));
-  return (
-    <span
-      className={`inline-flex items-center justify-center rounded-[22%] select-none shrink-0 overflow-hidden shadow-sm border border-[#ff5861]/35 ${className}`}
-      style={{
-        width: `${size}px`,
-        height: `${size}px`,
-        padding: `${pad}px`,
-        background: 'linear-gradient(145deg, #1a2130 0%, #0d1016 100%)',
-      }}
-      aria-hidden="true"
-    >
-      {!imgFailed ? (
-        <img
-          src={resolvePublicAssetUrl('/assets/invisiproxy/icon.png')}
-          alt="InvisiProxy LTS"
-          width={size}
-          height={size}
-          className="w-full h-full object-contain"
-          draggable={false}
-          onError={() => setImgFailed(true)}
-        />
-      ) : (
-        <svg viewBox="0 0 32 32" fill="none" className="w-full h-full">
-          <path
-            d="M16 4C9.925 4 5 8.925 5 15v11l3.6-2.8L12.3 26l3.7-2.8L19.7 26l3.7-2.8L27 26V15c0-6.075-4.925-11-11-11Z"
-            fill="#ff5861"
-          />
-          <circle cx="12.5" cy="14" r="2" fill="#0d1016" />
-          <circle cx="19.5" cy="14" r="2" fill="#0d1016" />
-        </svg>
-      )}
-    </span>
-  );
-};
-
 export const FluentFolderIcon: React.FC<
   IconProps & {
     variant?:
@@ -1543,8 +1505,6 @@ export const renderAppIcon = (iconName: string, size = 28, className = '') => {
       return <StickyNotesIcon size={size} className={className} />;
     case 'solitaire':
       return <SolitaireIcon size={size} className={className} />;
-    case 'invisiproxy':
-      return <InvisiProxyIcon size={size} className={className} />;
     case 'webapp':
       return (
         <span

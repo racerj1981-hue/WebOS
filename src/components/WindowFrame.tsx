@@ -636,11 +636,11 @@ export const WindowFrame: React.FC<WindowFrameProps> = React.memo(({
 
   const micaBg = isDark
     ? effectiveActive
-      ? 'win11-mica-window bg-[#202020]/95 text-neutral-100'
-      : 'win11-mica-window bg-[#1c1c1c]/92 text-neutral-400'
+      ? 'bg-[#202020] text-neutral-100'
+      : 'bg-[#1c1c1c] text-neutral-400'
     : effectiveActive
-    ? 'win11-mica-window bg-[#f3f6fb]/95 text-neutral-900'
-    : 'win11-mica-window bg-[#eceff5]/92 text-neutral-600';
+    ? 'bg-[#f3f3f3] text-neutral-900'
+    : 'bg-[#eaeaea] text-neutral-600';
 
   const isFullyHidden = win.isMinimized && minPhase === 'minimized' && !isClosing;
   const openCloseMotion = computeWindowOpenCloseMotion(win.isMaximized);
@@ -740,11 +740,11 @@ export const WindowFrame: React.FC<WindowFrameProps> = React.memo(({
             : `flex items-center justify-between h-[34px] pl-3.5 pr-0 shrink-0 cursor-default select-none border-b ${
                 isDark
                   ? effectiveActive
-                    ? 'border-white/[0.06] bg-[#202020]/90'
-                    : 'border-white/[0.04] bg-[#1c1c1c]/88'
+                    ? 'border-[#2f2f2f] bg-[#202020]'
+                    : 'border-[#2a2a2a] bg-[#1c1c1c]'
                   : effectiveActive
-                  ? 'border-black/[0.06] bg-[#f3f3f3]/90'
-                  : 'border-black/[0.05] bg-[#eaeaea]/88'
+                  ? 'border-[#e2e2e2] bg-[#f3f3f3]'
+                  : 'border-[#dcdcdc] bg-[#eaeaea]'
               }`
         }
       >
@@ -837,7 +837,7 @@ export const WindowFrame: React.FC<WindowFrameProps> = React.memo(({
             {showSnapMenu && (
               <div
                 data-snap-layouts-menu="true"
-                className="absolute top-[36px] right-0 w-[304px] p-2.5 bg-[#f9f9f9]/94 dark:bg-[#2b2b2b]/94 win11-acrylic border border-black/[0.09] dark:border-white/[0.09] rounded-[8px] shadow-[0_18px_42px_rgba(0,0,0,0.24)] z-50 win11-menu-pop"
+                className="absolute top-[36px] right-0 w-[304px] p-2.5 bg-[#f9f9f9] dark:bg-[#2b2b2b] border border-[#dcdcdc] dark:border-[#3e3e3e] rounded-[8px] shadow-[0_18px_42px_rgba(0,0,0,0.24)] z-50 win11-menu-pop"
                 onMouseEnter={() => setShowSnapMenu(true)}
               >
                 <div className="grid grid-cols-3 gap-2">

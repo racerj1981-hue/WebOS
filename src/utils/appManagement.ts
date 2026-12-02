@@ -248,23 +248,6 @@ export const MANAGED_APP_CATALOG: ManagedAppCatalogEntry[] = [
 
   // Uninstallable optional apps (pre-installed on Desktop & Start, re-downloadable via Microsoft Store)
   {
-    id: 'invisiproxy',
-    name: 'InvisiProxy LTS',
-    publisher: 'InvisiProxy (AGPL-3.0)',
-    version: '8.4.1',
-    size: '48 MB',
-    sizeBytes: 48 * 1024 * 1024,
-    iconName: 'invisiproxy',
-    shortcutId: 'sc-invisiproxy',
-    appId: 'invisiproxy',
-    isBuiltIn: false,
-    defaultInstalled: true,
-    isStoreApp: true,
-    category: 'Internet & Privacy',
-    rating: 4.9,
-    description: 'Open-source Scramjet web proxy suite (v8.4.1 LTS) with multi-tab browsing, fingerprint spoofing, tab cloaking, and Dark/Nord/Light themes.',
-  },
-  {
     id: 'blender',
     name: 'Blender 4.2',
     publisher: 'Blender Foundation',

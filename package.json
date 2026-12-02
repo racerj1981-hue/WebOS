@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "tsx server.ts",
     "start": "tsx server.ts",
-    "build": "vite build && ([ -f invisiproxy-lts/compiled/server.js ] && [ -f invisiproxy-lts/views/compiled/scram3/scramjet3.js ] || (([ -x invisiproxy-lts/node_modules/.bin/vite ] || env -C invisiproxy-lts npm install --legacy-peer-deps --no-audit --no-fund --engine-strict=false) && env -C invisiproxy-lts ./node_modules/.bin/vite build --configLoader native))",
+    "build": "vite build",
     "build:pages": "vite build",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",

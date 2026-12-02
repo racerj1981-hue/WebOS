@@ -402,8 +402,8 @@ export const CalculatorApp: React.FC<{ isDark?: boolean }> = ({ isDark = false }
           />
           <div
             data-testid="calc-nav-drawer"
-            className={`absolute top-[36px] left-0 bottom-0 w-60 p-2 border-r win11-acrylic shadow-[8px_0_28px_rgba(0,0,0,0.18)] z-30 flex flex-col gap-0.5 win11-menu-pop ${
-              isDark ? 'bg-[#252525]/96 border-white/[0.09]' : 'bg-[#f6f6f6]/96 border-black/[0.09]'
+            className={`absolute top-[36px] left-0 bottom-0 w-60 p-2 border-r shadow-[8px_0_28px_rgba(0,0,0,0.18)] z-30 flex flex-col gap-0.5 win11-menu-pop ${
+              isDark ? 'bg-[#252525] border-[#3a3a3a]' : 'bg-[#f6f6f6] border-[#dcdcdc]'
             }`}
           >
             <button

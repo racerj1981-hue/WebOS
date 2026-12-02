@@ -68,8 +68,8 @@ export const WidgetsFlyout: React.FC<WidgetsFlyoutProps> = ({
   if (!isOpen) return null;
 
   const micaBg = isDark
-    ? 'bg-[#242424]/88 border-white/[0.09] text-neutral-100 shadow-[0_26px_60px_-12px_rgba(0,0,0,0.72),inset_0_1px_0_rgba(255,255,255,0.06)]'
-    : 'bg-[#f3f3f3]/88 border-black/[0.08] text-neutral-900 shadow-[0_24px_56px_-12px_rgba(0,0,0,0.22),inset_0_1px_0_rgba(255,255,255,0.74)]';
+    ? 'bg-[#242424] border-[#383838] text-neutral-100 shadow-[0_26px_60px_-12px_rgba(0,0,0,0.72)]'
+    : 'bg-[#f3f3f3] border-[#dcdcdc] text-neutral-900 shadow-[0_24px_56px_-12px_rgba(0,0,0,0.22)]';
 
   const cardBg = isDark
     ? 'bg-white/[0.055] border-white/[0.08]'
@@ -117,7 +117,7 @@ export const WidgetsFlyout: React.FC<WidgetsFlyoutProps> = ({
       onClick={(e) => e.stopPropagation()}
       onPointerDown={(e) => e.stopPropagation()}
       style={{ bottom: 'var(--win-flyout-bottom, 56px)' }}
-      className={`fixed top-3 left-3 w-96 max-w-[95vw] rounded-[10px] border win11-acrylic p-5 z-40 flex flex-col gap-3.5 overflow-y-auto win11-flyout-left ${micaBg}`}
+      className={`fixed top-3 left-3 w-96 max-w-[95vw] rounded-[10px] border p-5 z-40 flex flex-col gap-3.5 overflow-y-auto win11-flyout-left ${micaBg}`}
     >
       {/* Header */}
       <div className="flex items-center justify-between">

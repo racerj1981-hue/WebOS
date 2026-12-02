@@ -329,10 +329,10 @@ export const QuickSettings: React.FC<QuickSettingsProps> = ({
       style={{ bottom: 'var(--win-flyout-bottom, 56px)' }}
       className="fixed right-3 w-[360px] z-50 flex flex-col select-none win11-flyout-up text-neutral-900 dark:text-neutral-100"
     >
-      {/* Main Authentic Windows 11 23H2/24H2 Quick Settings Acrylic Panel */}
+      {/* Main Solid Windows 11 Quick Settings Panel */}
       <div
         data-testid="qs-main-panel"
-        className="rounded-[8px] border border-black/[0.08] dark:border-white/[0.09] bg-[#f3f3f3]/88 dark:bg-[#242424]/88 win11-acrylic shadow-[0_24px_56px_rgba(0,0,0,0.20),0_4px_14px_rgba(0,0,0,0.08),inset_0_1px_0_rgba(255,255,255,0.74)] dark:shadow-[0_26px_60px_rgba(0,0,0,0.68),inset_0_1px_0_rgba(255,255,255,0.06)] overflow-hidden"
+        className="rounded-[8px] border border-[#dcdcdc] dark:border-[#383838] bg-[#f3f3f3] dark:bg-[#242424] shadow-[0_24px_56px_rgba(0,0,0,0.20),0_4px_14px_rgba(0,0,0,0.08)] dark:shadow-[0_26px_60px_rgba(0,0,0,0.68)] overflow-hidden"
       >
       {subPanel === 'main' ? (
         <>

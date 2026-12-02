@@ -223,15 +223,6 @@ export const APPS: Record<string, AppDefinition> = {
     defaultWidth: 740,
     defaultHeight: 520,
   },
-  invisiproxy: {
-    id: 'invisiproxy',
-    title: 'InvisiProxy LTS',
-    iconName: 'invisiproxy',
-    pinned: true,
-    category: 'Productivity',
-    defaultWidth: 1160,
-    defaultHeight: 700,
-  },
   webapp: {
     id: 'webapp',
     title: 'Application',
@@ -247,7 +238,6 @@ export const DEFAULT_DESKTOP_SHORTCUTS: DesktopShortcut[] = [
   { id: 'sc-recycle', appId: 'explorer', name: 'Recycle Bin', iconName: 'recycle', targetFolderId: 'recyclebin' },
   { id: 'sc-explorer', appId: 'explorer', name: 'File Explorer', iconName: 'explorer' },
   { id: 'sc-browser', appId: 'browser', name: 'Google Chrome', iconName: 'chrome' },
-  { id: 'sc-invisiproxy', appId: 'invisiproxy', name: 'InvisiProxy LTS', iconName: 'invisiproxy' },
   { id: 'sc-store', appId: 'store', name: 'Microsoft Store', iconName: 'store' },
   { id: 'sc-settings', appId: 'settings', name: 'Settings', iconName: 'settings' },
   { id: 'sc-notepad', appId: 'notepad', name: 'Notepad', iconName: 'notepad' },

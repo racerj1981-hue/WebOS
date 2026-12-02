@@ -18,7 +18,6 @@ export type AppId =
   | 'photos'
   | 'clock'
   | 'stickynotes'
-  | 'invisiproxy'
   | 'webapp';
 
 export type SnapMode =

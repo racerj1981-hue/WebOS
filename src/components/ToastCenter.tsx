@@ -32,10 +32,10 @@ export const ToastCenter: React.FC<ToastCenterProps> = ({
           key={toast.id}
           data-toast-item={toast.id}
           onClick={() => onOpenCenter?.()}
-          className={`pointer-events-auto rounded-[8px] border win11-acrylic p-3 shadow-[0_14px_34px_rgba(0,0,0,0.28)] flex flex-col gap-1 cursor-pointer win11-flyout-bottom ${
+          className={`pointer-events-auto rounded-[8px] border p-3 shadow-[0_14px_34px_rgba(0,0,0,0.28)] flex flex-col gap-1 cursor-pointer win11-flyout-bottom ${
             isDark
-              ? 'bg-[#242424]/92 border-white/[0.1] text-neutral-100'
-              : 'bg-[#f8f8f8]/94 border-black/[0.08] text-neutral-800'
+              ? 'bg-[#242424] border-[#383838] text-neutral-100'
+              : 'bg-[#f8f8f8] border-[#dcdcdc] text-neutral-800'
           }`}
         >
           <div className="flex items-center justify-between gap-2">

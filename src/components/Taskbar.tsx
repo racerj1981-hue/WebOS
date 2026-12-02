@@ -604,18 +604,18 @@ export const Taskbar: React.FC<TaskbarProps> = ({
 
   const micaTaskbarBg = isFloatingTaskbar
     ? isDark
-      ? 'bg-[#202020]/82 border border-white/[0.1] text-neutral-100 shadow-[0_12px_32px_rgba(0,0,0,0.48),inset_0_1px_0_rgba(255,255,255,0.07)]'
-      : 'bg-[#f3f3f3]/84 border border-black/[0.08] text-neutral-900 shadow-[0_12px_30px_rgba(0,0,0,0.14),inset_0_1px_0_rgba(255,255,255,0.82)]'
+      ? 'bg-[#202020] border border-[#353535] text-neutral-100 shadow-[0_12px_32px_rgba(0,0,0,0.48)]'
+      : 'bg-[#f3f3f3] border border-[#dcdcdc] text-neutral-900 shadow-[0_12px_30px_rgba(0,0,0,0.14)]'
     : isDark
-    ? 'bg-[#202020]/78 border-t border-white/[0.08] text-neutral-100 shadow-[inset_0_1px_0_rgba(255,255,255,0.055)]'
-    : 'bg-[#f3f3f3]/78 border-t border-black/[0.08] text-neutral-900 shadow-[inset_0_1px_0_rgba(255,255,255,0.74)]';
+    ? 'bg-[#202020] border-t border-[#323232] text-neutral-100'
+    : 'bg-[#f3f3f3] border-t border-[#e0e0e0] text-neutral-900';
 
   const flyoutPopoverBg = isDark
-    ? 'bg-[#2c2c2c]/94 border-white/[0.095] text-neutral-100 shadow-[0_16px_38px_rgba(0,0,0,0.56),inset_0_1px_0_rgba(255,255,255,0.06)]'
-    : 'bg-[#f9f9f9]/94 border-black/[0.085] text-neutral-900 shadow-[0_14px_34px_rgba(0,0,0,0.16),inset_0_1px_0_rgba(255,255,255,0.82)]';
+    ? 'bg-[#2c2c2c] border-[#3d3d3d] text-neutral-100 shadow-[0_16px_38px_rgba(0,0,0,0.56)]'
+    : 'bg-[#f9f9f9] border-[#dcdcdc] text-neutral-900 shadow-[0_14px_34px_rgba(0,0,0,0.16)]';
 
   const activePillClass =
-    'bg-white/60 hover:bg-white/78 dark:bg-white/[0.085] dark:hover:bg-white/[0.125] border border-black/[0.055] border-b-black/[0.095] dark:border-white/[0.075] dark:border-t-white/[0.12] shadow-[0_1px_2px_rgba(0,0,0,0.035),inset_0_1px_0_rgba(255,255,255,0.78)] dark:shadow-none';
+    'bg-white hover:bg-[#fafafa] dark:bg-[#333333] dark:hover:bg-[#3d3d3d] border border-[#dcdcdc] border-b-[#cfcfcf] dark:border-[#424242] dark:border-t-[#4c4c4c] shadow-[0_1px_2px_rgba(0,0,0,0.04)] dark:shadow-none';
 
   const [isHovered, setIsHovered] = useState<boolean>(false);
   const isAnyFlyoutOpen =
@@ -653,7 +653,7 @@ export const Taskbar: React.FC<TaskbarProps> = ({
             left: isCenter ? 'calc(50% - 210px)' : '12px',
             bottom: 'var(--win-flyout-bottom, 56px)',
           }}
-          className={`fixed w-64 p-1 rounded-[8px] border win11-acrylic z-[70] flex flex-col gap-[1px] text-[12px] win11-flyout-bottom ${flyoutPopoverBg}`}
+          className={`fixed w-64 p-1 rounded-[8px] border z-[70] flex flex-col gap-[1px] text-[12px] win11-flyout-bottom ${flyoutPopoverBg}`}
         >
           <button
             type="button"
@@ -900,7 +900,7 @@ export const Taskbar: React.FC<TaskbarProps> = ({
             left: `${Math.max(8, Math.min(typeof window !== 'undefined' ? window.innerWidth - 220 : 1000, taskbarContextMenu.x - 95))}px`,
             bottom: 'var(--win-flyout-bottom, 56px)',
           }}
-          className={`fixed w-52 p-1 rounded-[8px] border win11-acrylic z-[70] flex flex-col gap-0.5 text-xs win11-menu-pop ${flyoutPopoverBg}`}
+          className={`fixed w-52 p-1 rounded-[8px] border z-[70] flex flex-col gap-0.5 text-xs win11-menu-pop ${flyoutPopoverBg}`}
         >
           {taskbarContextMenu.kind === 'app' && taskbarContextMenu.appId ? (
             (() => {
@@ -1020,7 +1020,7 @@ export const Taskbar: React.FC<TaskbarProps> = ({
         }}
         onMouseEnter={() => setIsHovered(true)}
         onMouseLeave={() => setIsHovered(false)}
-        className={`fixed h-12 win11-acrylic z-50 px-3 select-none font-sans transition-[transform,border-radius,left,right,bottom,box-shadow] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+        className={`fixed h-12 z-50 px-3 select-none font-sans transition-[transform,border-radius,left,right,bottom,box-shadow] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] ${
           isCenter
             ? 'grid grid-cols-[1fr_auto_1fr] items-center gap-2'
             : 'flex items-center justify-between gap-2'
@@ -1095,8 +1095,8 @@ export const Taskbar: React.FC<TaskbarProps> = ({
               onClick={onToggleSearch}
               className={`group h-[32px] w-9 md:w-[120px] md:px-3 mx-0.5 rounded-full flex items-center justify-center gap-2 border transition-[background-color,border-color,box-shadow] duration-120 cursor-pointer ${
                 isSearchOpen
-                  ? 'bg-white dark:bg-[#2f2f2f] border-black/[0.12] dark:border-white/[0.16] shadow-[0_1px_3px_rgba(0,0,0,0.06)]'
-                  : 'bg-white/78 hover:bg-white/92 dark:bg-white/[0.09] dark:hover:bg-white/[0.13] border-black/[0.065] border-b-black/[0.12] dark:border-white/[0.08] dark:border-t-white/[0.14] shadow-[0_1px_2px_rgba(0,0,0,0.03),inset_0_1px_0_rgba(255,255,255,0.85)] dark:shadow-none'
+                  ? 'bg-white dark:bg-[#2f2f2f] border-[#cfcfcf] dark:border-[#4a4a4a] shadow-[0_1px_3px_rgba(0,0,0,0.06)]'
+                  : 'bg-white hover:bg-[#fafafa] dark:bg-[#2e2e2e] dark:hover:bg-[#383838] border-[#dcdcdc] border-b-[#cccccc] dark:border-[#3e3e3e] dark:border-t-[#4a4a4a] shadow-[0_1px_2px_rgba(0,0,0,0.03)] dark:shadow-none'
               }`}
               title="Search (Win+S)"
               aria-label="Search"
@@ -1209,10 +1209,10 @@ export const Taskbar: React.FC<TaskbarProps> = ({
                                 onAeroPeekWindowChange?.(null);
                                 onToggleMinimizeWindow(winItem.id);
                               }}
-                              className={`group/card w-[208px] rounded-[8px] border win11-acrylic shadow-[0_14px_34px_rgba(0,0,0,0.26)] p-2.5 cursor-pointer transition-colors duration-100 ${
+                              className={`group/card w-[208px] rounded-[8px] border shadow-[0_14px_34px_rgba(0,0,0,0.26)] p-2.5 cursor-pointer transition-colors duration-100 ${
                                 isDark
-                                  ? 'bg-[#2c2c2c]/94 border-white/[0.1] text-neutral-100 hover:bg-[#353535]/96'
-                                  : 'bg-[#f9f9f9]/94 border-black/[0.085] text-neutral-900 hover:bg-white/98'
+                                  ? 'bg-[#2c2c2c] border-[#3d3d3d] text-neutral-100 hover:bg-[#353535]'
+                                  : 'bg-[#f9f9f9] border-[#dcdcdc] text-neutral-900 hover:bg-white'
                               }`}
                             >
                               <div className="flex items-center justify-between gap-1.5 mb-2">
@@ -1371,10 +1371,10 @@ export const Taskbar: React.FC<TaskbarProps> = ({
                         </div>
                       ) : (
                         <div
-                          className={`px-2.5 py-1.5 rounded-[6px] border win11-acrylic shadow-[0_6px_18px_rgba(0,0,0,0.18)] text-[11.5px] font-normal whitespace-nowrap pointer-events-none ${
+                          className={`px-2.5 py-1.5 rounded-[6px] border shadow-[0_6px_18px_rgba(0,0,0,0.18)] text-[11.5px] font-normal whitespace-nowrap pointer-events-none ${
                             isDark
-                              ? 'bg-[#2c2c2c]/95 border-white/[0.1] text-neutral-100'
-                              : 'bg-[#fafafa]/95 border-black/[0.085] text-neutral-800'
+                              ? 'bg-[#2c2c2c] border-[#3d3d3d] text-neutral-100'
+                              : 'bg-[#fafafa] border-[#dcdcdc] text-neutral-800'
                           }`}
                         >
                           {displayAppTitle}
@@ -1513,7 +1513,7 @@ export const Taskbar: React.FC<TaskbarProps> = ({
                 data-hidden-icons-flyout="true"
                 data-testid="tray-hidden-icons-flyout"
                 onClick={(e) => e.stopPropagation()}
-                className={`absolute bottom-[52px] left-1/2 -translate-x-1/2 w-[138px] p-1.5 rounded-[8px] border win11-acrylic z-[70] grid grid-cols-3 gap-0.5 win11-menu-pop ${flyoutPopoverBg}`}
+                className={`absolute bottom-[52px] left-1/2 -translate-x-1/2 w-[138px] p-1.5 rounded-[8px] border z-[70] grid grid-cols-3 gap-0.5 win11-menu-pop ${flyoutPopoverBg}`}
               >
                 <button
                   type="button"

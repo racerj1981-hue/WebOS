@@ -8,7 +8,6 @@ import { APPS } from './constants';
 import { reorderArrayItem } from './desktopLayout';
 
 export const TASKBAR_PINS_STORAGE_KEY = 'win11_taskbar_order_v4';
-export const TASKBAR_INVISIPROXY_MIGRATION_KEY = 'win11_taskbar_invisiproxy_v1';
 export const TASKBAR_PINS_CHANGED_EVENT = 'win11-taskbar-pins-changed';
 
 export type CustomAppPinId = `custom-app-${string}`;
@@ -16,7 +15,6 @@ export type TaskbarPinId = AppId | CustomAppPinId;
 
 export const DEFAULT_PINNED_APP_IDS: TaskbarPinId[] = [
   'browser',
-  'invisiproxy',
   'explorer',
   'store',
 ];
@@ -53,23 +51,6 @@ export function normalizePinnedAppIds(ids: unknown): TaskbarPinId[] {
   return valid;
 }
 
-export function migrateTaskbarPinsWithInvisiProxy(
-  pins: TaskbarPinId[],
-  alreadyMigrated: boolean
-): { pins: TaskbarPinId[]; didMigrate: boolean } {
-  if (alreadyMigrated || pins.includes('invisiproxy')) {
-    return { pins, didMigrate: false };
-  }
-  const next = [...pins];
-  const browserIdx = next.indexOf('browser');
-  if (browserIdx >= 0) {
-    next.splice(browserIdx + 1, 0, 'invisiproxy');
-  } else {
-    next.unshift('invisiproxy');
-  }
-  return { pins: next, didMigrate: true };
-}
-
 export function loadPinnedAppIds(): TaskbarPinId[] {
   if (typeof window === 'undefined' || !window.localStorage) {
     return [...DEFAULT_PINNED_APP_IDS];
@@ -77,24 +58,10 @@ export function loadPinnedAppIds(): TaskbarPinId[] {
   try {
     const raw = localStorage.getItem(TASKBAR_PINS_STORAGE_KEY);
     if (!raw) {
-      try {
-        localStorage.setItem(TASKBAR_INVISIPROXY_MIGRATION_KEY, '1');
-      } catch {}
       return [...DEFAULT_PINNED_APP_IDS];
     }
     const parsed = JSON.parse(raw);
-    const valid = normalizePinnedAppIds(parsed);
-    const alreadyMigrated = localStorage.getItem(TASKBAR_INVISIPROXY_MIGRATION_KEY) === '1';
-    const { pins, didMigrate } = migrateTaskbarPinsWithInvisiProxy(valid, alreadyMigrated);
-    if (!alreadyMigrated) {
-      try {
-        localStorage.setItem(TASKBAR_INVISIPROXY_MIGRATION_KEY, '1');
-        if (didMigrate) {
-          localStorage.setItem(TASKBAR_PINS_STORAGE_KEY, JSON.stringify(pins));
-        }
-      } catch {}
-    }
-    return pins;
+    return normalizePinnedAppIds(parsed);
   } catch {
     return [...DEFAULT_PINNED_APP_IDS];
   }

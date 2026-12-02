@@ -15,20 +15,6 @@ import { fileURLToPath } from 'url';
 import { Readable } from 'stream';
 import zlib from 'zlib';
 import {
-  ensureInvisiProxyProcess,
-  createInvisiProxyHttpMiddleware,
-  proxyInvisiProxyUpgrade,
-  isInvisiProxyPath,
-} from './src/utils/invisiproxyBridge';
-import {
-  normalizeSearchEngine,
-  normalizeSearchPage,
-  rankAndDedupeSearchResults,
-  renderInvisiSearchPage,
-  sanitizeSearchQuery,
-  type InvisiSearchEngine,
-} from './src/utils/invisiproxySearch';
-import {
   extractBalancedJsonVar,
   parseYouTubeVideosFromInitialData,
   parseYouTubeWatchMetadata,
@@ -1228,7 +1214,7 @@ function getCompactedProxyBridgeTail(): string {
           return '/';
         }
         var pathPart = (nu.pathname || '/') + nu.search + nu.hash;
-        if (pathPart.indexOf('/proxy/') === 0 || pathPart.indexOf('/api/') === 0 || pathPart.indexOf('/invisiproxy') === 0) return '/';
+        if (pathPart.indexOf('/proxy/') === 0 || pathPart.indexOf('/api/') === 0) return '/';
         return pathPart;
       } catch (e) {
         return '/';
@@ -1308,7 +1294,7 @@ function getCompactedProxyBridgeTail(): string {
 
           if (!isCrossOriginEscape) {
             if (ev.navigationType === 'reload') return;
-            if (destParsed.pathname.indexOf('/proxy/') === 0 || destParsed.pathname.indexOf('/api/') === 0 || destParsed.pathname.indexOf('/invisiproxy') === 0) return;
+            if (destParsed.pathname.indexOf('/proxy/') === 0 || destParsed.pathname.indexOf('/api/') === 0) return;
           }
 
           var targetUpstream = isCrossOriginEscape ? destParsed.toString() : resolveUpstream(destUrl);
@@ -8672,11 +8658,23 @@ async function startServer() {
   app.set('trust proxy', 1);
   const port = process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
 
+  const sanitizeSearchQuery = (raw: unknown): string =>
+    String(raw ?? '')
+      .replace(/[\u0000-\u001f\u007f]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 260);
+
+  const normalizeSearchPage = (raw: unknown): number => {
+    const n = Number.parseInt(String(raw ?? '1'), 10);
+    if (!Number.isFinite(n) || n < 1) return 1;
+    return Math.min(20, n);
+  };
+
   // Shared live multi-engine web search aggregator (DuckDuckGo + Bing + Wikipedia + Lite + HN + GitHub)
   async function performLiveWebSearch(
     rawQuery: string,
-    page: number,
-    preferredEngine: InvisiSearchEngine = 'InvisiSearch'
+    page: number
   ): Promise<SearchResultItem[]> {
     const query = sanitizeSearchQuery(rawQuery);
     if (!query) return [];
@@ -8918,38 +8916,8 @@ async function startServer() {
       } catch {}
     }
 
-    return rankAndDedupeSearchResults(merged, preferredEngine, 15);
+    return merged.slice(0, 15);
   }
-
-  // First-party live web search results page for InvisiProxy LTS (bypasses datacenter CAPTCHAs/blank pages)
-  app.get('/invisiproxy/search', async (req, res) => {
-    const t0 = Date.now();
-    const query = sanitizeSearchQuery(req.query.q);
-    const page = normalizeSearchPage(req.query.page);
-    const engine = normalizeSearchEngine(req.query.engine);
-    const results = query ? await performLiveWebSearch(query, page, engine) : [];
-    const html = renderInvisiSearchPage({
-      query,
-      page,
-      engine,
-      results,
-      elapsedMs: Date.now() - t0,
-    });
-    res.setHeader('Content-Type', 'text/html; charset=utf-8');
-    res.setHeader('Cache-Control', 'no-store');
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Referrer-Policy', 'no-referrer');
-    res.setHeader(
-      'Content-Security-Policy',
-      "default-src 'self'; img-src 'self' data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; object-src 'none'"
-    );
-    res.status(200).send(html);
-  });
-
-  // Launch and mount the real InvisiProxy LTS v8.4.1 server under /invisiproxy/*
-  // Mounted before body parsers so POST requests stream untouched to the upstream server.
-  ensureInvisiProxyProcess(__dirname);
-  app.use(createInvisiProxyHttpMiddleware(undefined, __dirname));
 
   app.use('/proxy', express.raw({ type: () => true, limit: '10mb' }));
   app.use('/api/proxy', express.raw({ type: () => true, limit: '10mb' }));
@@ -9499,7 +9467,7 @@ async function startServer() {
       res.json({ results: [], page });
       return;
     }
-    const results = await performLiveWebSearch(query, page, 'InvisiSearch');
+    const results = await performLiveWebSearch(query, page);
     res.json({ results, page });
   });
 
@@ -10167,7 +10135,6 @@ async function startServer() {
       req.method === 'GET' ||
       req.method === 'HEAD' ||
       reqPath.startsWith('/proxy/') ||
-      reqPath.startsWith('/invisiproxy') ||
       reqPath.startsWith('/api/') ||
       reqPath.startsWith('/src/') ||
       reqPath.startsWith('/@') ||
@@ -10188,7 +10155,6 @@ async function startServer() {
         fs.existsSync(path.join(__dirname, 'dist', reqPath)));
     if (
       reqPath.startsWith('/proxy/') ||
-      reqPath.startsWith('/invisiproxy') ||
       reqPath.startsWith('/api/') ||
       reqPath.startsWith('/src/') ||
       reqPath.startsWith('/@') ||
@@ -10260,15 +10226,9 @@ async function startServer() {
   const server = http.createServer(app);
   const wsProxyServer = new WebSocketServer({ noServer: true });
 
-  // Bidirectional WebSocket Upgrade Router:
-  // 1) Real InvisiProxy LTS v8.4.1 Wisp/FinalWisp upgrades (/invisiproxy/*)
-  // 2) Legacy Linwize WebSocket proxy relay (/ws-proxy/...)
+  // Bidirectional WebSocket Upgrade Router (Linwize WebSocket proxy relay /ws-proxy/...)
   server.on('upgrade', (req, socket, head) => {
     const reqUrl = req.url || '';
-    if (isInvisiProxyPath(reqUrl)) {
-      proxyInvisiProxyUpgrade(req, socket as net.Socket, head);
-      return;
-    }
 
     const wsMatch = reqUrl.match(/^\/ws-proxy\/(wss?)\/([^/?#]+)(.*)$/i);
     if (!wsMatch) {

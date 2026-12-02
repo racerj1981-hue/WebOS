@@ -20,9 +20,8 @@ import {
 test('DEFAULT_START_PINNED_NAMES fills authentic Windows 11 6x3 Start grid cleanly', () => {
   assert.ok(DEFAULT_START_PINNED_NAMES.length >= START_PINS_PER_PAGE);
   assert.equal(DEFAULT_START_PINNED_NAMES[0], 'Google Chrome');
-  assert.equal(DEFAULT_START_PINNED_NAMES[1], 'InvisiProxy LTS');
-  assert.equal(DEFAULT_START_PINNED_NAMES[2], 'File Explorer');
-  assert.equal(DEFAULT_START_PINNED_NAMES[3], 'Microsoft Store');
+  assert.equal(DEFAULT_START_PINNED_NAMES[1], 'File Explorer');
+  assert.equal(DEFAULT_START_PINNED_NAMES[2], 'Microsoft Store');
   assert.equal(new Set(DEFAULT_START_PINNED_NAMES).size, DEFAULT_START_PINNED_NAMES.length);
 });
 

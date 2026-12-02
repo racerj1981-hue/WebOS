@@ -71,21 +71,21 @@ test('movePinnedAppOnTaskbar, partitionTaskbarApps, and getWindowPinId handle cu
 });
 
 test('taskbar only displays default pinned apps when closed and dynamically adds/removes unpinned open apps', () => {
-  assert.deepEqual(DEFAULT_PINNED_APP_IDS, ['browser', 'invisiproxy', 'explorer', 'store']);
+  assert.deepEqual(DEFAULT_PINNED_APP_IDS, ['browser', 'explorer', 'store']);
 
   // Nothing open -> only pinned apps appear
   const idle = partitionTaskbarApps(DEFAULT_PINNED_APP_IDS, []);
-  assert.deepEqual(idle.all, ['browser', 'invisiproxy', 'explorer', 'store']);
+  assert.deepEqual(idle.all, ['browser', 'explorer', 'store']);
   assert.deepEqual(idle.unpinnedOpen, []);
 
   // Open an unpinned app -> it appears alongside pinned apps
   const withNotepadOpen = partitionTaskbarApps(DEFAULT_PINNED_APP_IDS, ['notepad']);
-  assert.deepEqual(withNotepadOpen.all, ['browser', 'invisiproxy', 'explorer', 'store', 'notepad']);
+  assert.deepEqual(withNotepadOpen.all, ['browser', 'explorer', 'store', 'notepad']);
   assert.deepEqual(withNotepadOpen.unpinnedOpen, ['notepad']);
 
   // Close the unpinned app -> it disappears from the taskbar
   const afterClose = partitionTaskbarApps(DEFAULT_PINNED_APP_IDS, []);
-  assert.deepEqual(afterClose.all, ['browser', 'invisiproxy', 'explorer', 'store']);
+  assert.deepEqual(afterClose.all, ['browser', 'explorer', 'store']);
 
   // Unpin all apps -> taskbar shows strictly open apps (or empty when none open)
   assert.deepEqual(normalizePinnedAppIds([]), []);

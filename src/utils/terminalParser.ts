@@ -1443,7 +1443,6 @@ function parseAndExecuteSingleCommand(
     case 'store':
     case 'blender':
     case 'three3d':
-    case 'invisiproxy':
       return {
         output: `Launching ${command}...`,
         action: { type: 'launch_app', payload: command === 'chrome' ? 'browser' : command },

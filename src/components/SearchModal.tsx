@@ -52,7 +52,6 @@ interface SearchAppEntry {
 
 const BASE_APPS: SearchAppEntry[] = [
   { shortcutId: 'sc-browser', name: 'Google Chrome', appId: 'browser', icon: 'chrome', publisher: 'Google LLC • Linwize Proxy' },
-  { shortcutId: 'sc-invisiproxy', name: 'InvisiProxy LTS', appId: 'invisiproxy', icon: 'invisiproxy', publisher: 'InvisiProxy (v8.4.1 LTS • Scramjet)' },
   { shortcutId: 'sc-explorer', name: 'File Explorer', appId: 'explorer', icon: 'explorer', publisher: 'Windows System App' },
   { shortcutId: 'sc-settings', name: 'Settings', appId: 'settings', icon: 'settings', publisher: 'Windows System Settings' },
   { shortcutId: 'sc-cmd', name: 'Terminal / CMD', appId: 'cmd', icon: 'terminal', publisher: 'Windows Terminal' },
@@ -217,12 +216,12 @@ export const SearchModal: React.FC<SearchModalProps> = ({
   };
 
   const micaBg = isDark
-    ? 'bg-[#242424]/88 border-white/[0.09] text-neutral-100 shadow-[0_28px_64px_-12px_rgba(0,0,0,0.74),inset_0_1px_0_rgba(255,255,255,0.06)]'
-    : 'bg-[#f3f3f3]/88 border-black/[0.08] text-neutral-900 shadow-[0_26px_60px_-12px_rgba(0,0,0,0.22),inset_0_1px_0_rgba(255,255,255,0.74)]';
+    ? 'bg-[#242424] border-[#383838] text-neutral-100 shadow-[0_28px_64px_-12px_rgba(0,0,0,0.74)]'
+    : 'bg-[#f3f3f3] border-[#dcdcdc] text-neutral-900 shadow-[0_26px_60px_-12px_rgba(0,0,0,0.22)]';
 
   const cardSurface = isDark
-    ? 'bg-white/[0.055] border-white/[0.08]'
-    : 'bg-white/82 border-black/[0.06]';
+    ? 'bg-[#2d2d2d] border-[#3a3a3a]'
+    : 'bg-white border-[#e5e5e5]';
 
   const scopeTabs: { id: 'all' | 'apps' | 'docs' | 'settings' | 'web'; label: string }[] = [
     { id: 'all', label: 'All' },
@@ -242,11 +241,11 @@ export const SearchModal: React.FC<SearchModalProps> = ({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className={`w-[700px] max-w-[95vw] h-[550px] max-h-[82vh] rounded-[8px] border win11-acrylic flex flex-col overflow-hidden win11-flyout-bottom ${micaBg}`}
+        className={`w-[700px] max-w-[95vw] h-[550px] max-h-[82vh] rounded-[8px] border flex flex-col overflow-hidden win11-flyout-bottom ${micaBg}`}
       >
         {/* Top Windows 11 Search Box & Underline Filter Tabs */}
         <div className="px-6 pt-5 pb-0 border-b border-black/[0.06] dark:border-white/[0.08]">
-          <div className="relative flex items-center bg-white/85 dark:bg-[#1c1c1c]/80 rounded-full border border-black/[0.08] border-b-black/[0.16] dark:border-white/[0.08] dark:border-t-white/[0.12] px-4 h-[36px] win11-start-search">
+          <div className="relative flex items-center bg-white dark:bg-[#1c1c1c] rounded-full border border-[#d6d6d6] border-b-[#bdbdbd] dark:border-[#3c3c3c] px-4 h-[36px] win11-start-search">
             <Search size={15} strokeWidth={1.9} className="-scale-x-100 mr-2.5 shrink-0" style={{ color: isDark ? '#60CDFF' : 'var(--win-accent)' }} />
             <input
               type="text"

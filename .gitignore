@@ -7,6 +7,3 @@ coverage/
 .env*
 !.env.example
 .playwright-cli/
-invisiproxy-lts/node_modules/
-invisiproxy-lts/compiled/
-invisiproxy-lts/views/compiled/

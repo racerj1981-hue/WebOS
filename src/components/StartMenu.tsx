@@ -236,7 +236,6 @@ export const StartMenu: React.FC<StartMenuProps> = ({
 
   const baseKnownApps: StartAppTile[] = [
     { name: 'Google Chrome', appId: 'browser', icon: 'chrome', managedId: 'browser' },
-    { name: 'InvisiProxy LTS', appId: 'invisiproxy', icon: 'invisiproxy', managedId: 'invisiproxy' },
     { name: 'File Explorer', appId: 'explorer', icon: 'explorer', managedId: 'explorer' },
     { name: 'Microsoft Store', appId: 'store', icon: 'store', managedId: 'store' },
     { name: 'Photos', appId: 'photos', icon: 'photos', managedId: 'photos' },
@@ -433,13 +432,13 @@ export const StartMenu: React.FC<StartMenuProps> = ({
   };
 
   const micaBg = isDark
-    ? 'bg-[#242424]/88 border-white/[0.09] text-neutral-100 shadow-[0_28px_68px_-12px_rgba(0,0,0,0.74),0_4px_16px_rgba(0,0,0,0.36),inset_0_1px_0_rgba(255,255,255,0.06)]'
-    : 'bg-[#f3f3f3]/88 border-black/[0.08] text-neutral-900 shadow-[0_28px_64px_-12px_rgba(0,0,0,0.22),0_4px_14px_rgba(0,0,0,0.08),inset_0_1px_0_rgba(255,255,255,0.76)]';
+    ? 'bg-[#242424] border-[#383838] text-neutral-100 shadow-[0_28px_68px_-12px_rgba(0,0,0,0.74),0_4px_16px_rgba(0,0,0,0.36)]'
+    : 'bg-[#f3f3f3] border-[#dcdcdc] text-neutral-900 shadow-[0_28px_64px_-12px_rgba(0,0,0,0.22),0_4px_14px_rgba(0,0,0,0.08)]';
 
-  const bottomBg = isDark ? 'bg-black/26 border-white/[0.07]' : 'bg-black/[0.032] border-black/[0.06]';
+  const bottomBg = isDark ? 'bg-[#1c1c1c] border-[#333333]' : 'bg-[#e8e8e8] border-[#dcdcdc]';
   const popoverBg = isDark
-    ? 'bg-[#2c2c2c]/95 border-white/[0.09] text-neutral-100 win11-acrylic'
-    : 'bg-[#f9f9f9]/95 border-black/[0.08] text-neutral-900 win11-acrylic';
+    ? 'bg-[#2c2c2c] border-[#3d3d3d] text-neutral-100'
+    : 'bg-[#f9f9f9] border-[#dcdcdc] text-neutral-900';
 
   return (
     <div
@@ -453,11 +452,11 @@ export const StartMenu: React.FC<StartMenuProps> = ({
           e.stopPropagation();
           if (appContextMenu) setAppContextMenu(null);
         }}
-        className={`w-[640px] max-w-[95vw] h-[670px] max-h-[84vh] rounded-[8px] border win11-acrylic flex flex-col overflow-hidden win11-flyout-bottom relative ${micaBg}`}
+        className={`w-[640px] max-w-[95vw] h-[670px] max-h-[84vh] rounded-[8px] border flex flex-col overflow-hidden win11-flyout-bottom relative ${micaBg}`}
       >
       {/* Top Search Input (Authentic Windows 11 23H2/24H2 Pill Search Bar) */}
       <div className="px-8 pt-7 pb-4">
-        <div className="relative flex items-center bg-white/85 dark:bg-[#1c1c1c]/80 rounded-full border border-black/[0.08] border-b-black/[0.16] dark:border-white/[0.08] dark:border-t-white/[0.12] win11-start-search px-4 h-[34px]">
+        <div className="relative flex items-center bg-white dark:bg-[#1c1c1c] rounded-full border border-[#d6d6d6] border-b-[#bdbdbd] dark:border-[#3c3c3c] win11-start-search px-4 h-[34px]">
           <Search size={14} strokeWidth={1.9} className="-scale-x-100 text-neutral-600 dark:text-neutral-300 mr-2.5 shrink-0" />
           <input
             type="text"

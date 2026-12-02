@@ -142,8 +142,8 @@ export const CalendarFlyout: React.FC<CalendarFlyoutProps> = ({
   };
 
   const cardAcrylicBg = isDark
-    ? 'win11-acrylic bg-[#242424]/88 border-white/[0.09] text-neutral-100 shadow-[0_24px_56px_-12px_rgba(0,0,0,0.72),inset_0_1px_0_rgba(255,255,255,0.06)]'
-    : 'win11-acrylic bg-[#f3f3f3]/88 border-black/[0.08] text-neutral-900 shadow-[0_22px_52px_-12px_rgba(0,0,0,0.20),inset_0_1px_0_rgba(255,255,255,0.74)]';
+    ? 'bg-[#242424] border-[#383838] text-neutral-100 shadow-[0_24px_56px_-12px_rgba(0,0,0,0.72)]'
+    : 'bg-[#f3f3f3] border-[#dcdcdc] text-neutral-900 shadow-[0_22px_52px_-12px_rgba(0,0,0,0.20)]';
 
   const headerSolidBg = isDark ? 'bg-black/26' : 'bg-black/[0.032]';
   const footerSolidBg = isDark ? 'bg-black/26' : 'bg-black/[0.032]';

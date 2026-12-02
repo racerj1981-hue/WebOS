@@ -7,7 +7,6 @@ import { DesktopShortcut } from '../types';
 import { reorderArrayItem } from './desktopLayout';
 
 export const START_PINNED_STORAGE_KEY = 'win11_start_pinned_v2';
-export const START_INVISIPROXY_MIGRATION_KEY = 'win11_start_invisiproxy_v1';
 export const START_PINS_CHANGED_EVENT = 'win11-start-pins-changed';
 export const DESKTOP_USER_SHORTCUTS_STORAGE_KEY = 'win11_desktop_user_shortcuts_v1';
 export const DESKTOP_USER_SHORTCUTS_CHANGED_EVENT = 'win11-desktop-user-shortcuts-changed';
@@ -18,7 +17,6 @@ export const START_PINS_PER_PAGE = 18;
  */
 export const DEFAULT_START_PINNED_NAMES: string[] = [
   'Google Chrome',
-  'InvisiProxy LTS',
   'File Explorer',
   'Microsoft Store',
   'Photos',
@@ -45,30 +43,13 @@ export function normalizeStartPinnedNames(raw: unknown): string[] {
   for (const item of raw) {
     if (typeof item === 'string') {
       const trimmed = item.trim();
-      if (trimmed && !seen.has(trimmed)) {
+      if (trimmed && trimmed !== 'InvisiProxy LTS' && !seen.has(trimmed)) {
         seen.add(trimmed);
         out.push(trimmed);
       }
     }
   }
   return out;
-}
-
-export function migrateStartPinsWithInvisiProxy(
-  names: string[],
-  alreadyMigrated: boolean
-): { names: string[]; didMigrate: boolean } {
-  if (alreadyMigrated || names.includes('InvisiProxy LTS')) {
-    return { names, didMigrate: false };
-  }
-  const next = [...names];
-  const chromeIdx = next.indexOf('Google Chrome');
-  if (chromeIdx >= 0) {
-    next.splice(chromeIdx + 1, 0, 'InvisiProxy LTS');
-  } else {
-    next.unshift('InvisiProxy LTS');
-  }
-  return { names: next, didMigrate: true };
 }
 
 export function loadStartPinnedNames(): string[] {
@@ -78,25 +59,11 @@ export function loadStartPinnedNames(): string[] {
   try {
     const raw = localStorage.getItem(START_PINNED_STORAGE_KEY);
     if (!raw) {
-      try {
-        localStorage.setItem(START_INVISIPROXY_MIGRATION_KEY, '1');
-      } catch {}
       return [...DEFAULT_START_PINNED_NAMES];
     }
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [...DEFAULT_START_PINNED_NAMES];
-    const normalized = normalizeStartPinnedNames(parsed);
-    const alreadyMigrated = localStorage.getItem(START_INVISIPROXY_MIGRATION_KEY) === '1';
-    const { names, didMigrate } = migrateStartPinsWithInvisiProxy(normalized, alreadyMigrated);
-    if (!alreadyMigrated) {
-      try {
-        localStorage.setItem(START_INVISIPROXY_MIGRATION_KEY, '1');
-        if (didMigrate) {
-          localStorage.setItem(START_PINNED_STORAGE_KEY, JSON.stringify(names));
-        }
-      } catch {}
-    }
-    return names;
+    return normalizeStartPinnedNames(parsed);
   } catch {
     return [...DEFAULT_START_PINNED_NAMES];
   }

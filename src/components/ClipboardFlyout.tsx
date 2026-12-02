@@ -95,8 +95,8 @@ export const ClipboardFlyout: React.FC<ClipboardFlyoutProps> = ({
   if (!isOpen) return null;
 
   const micaBg = isDark
-    ? 'bg-[#242424]/92 border-white/[0.09] text-neutral-100 shadow-[0_24px_56px_-10px_rgba(0,0,0,0.78),inset_0_1px_0_rgba(255,255,255,0.06)]'
-    : 'bg-[#f3f3f3]/92 border-black/[0.08] text-neutral-900 shadow-[0_24px_56px_-10px_rgba(0,0,0,0.24),inset_0_1px_0_rgba(255,255,255,0.74)]';
+    ? 'bg-[#242424] border-[#383838] text-neutral-100 shadow-[0_24px_56px_-10px_rgba(0,0,0,0.78)]'
+    : 'bg-[#f3f3f3] border-[#dcdcdc] text-neutral-900 shadow-[0_24px_56px_-10px_rgba(0,0,0,0.24)]';
 
   const handleCopy = (id: string, text: string, trackRecent = false) => {
     onCopyItem(text);
@@ -124,7 +124,7 @@ export const ClipboardFlyout: React.FC<ClipboardFlyoutProps> = ({
       onClick={(e) => e.stopPropagation()}
       onPointerDown={(e) => e.stopPropagation()}
       style={{ bottom: 'var(--win-flyout-bottom, 56px)' }}
-      className={`fixed right-3 sm:right-auto sm:left-1/2 sm:-translate-x-1/2 w-[372px] max-w-[94vw] rounded-[8px] border win11-acrylic z-50 flex flex-col overflow-hidden win11-flyout-bottom ${micaBg}`}
+      className={`fixed right-3 sm:right-auto sm:left-1/2 sm:-translate-x-1/2 w-[372px] max-w-[94vw] rounded-[8px] border z-50 flex flex-col overflow-hidden win11-flyout-bottom ${micaBg}`}
     >
       {/* Windows 11 Win+. / Win+V Tab Header */}
       <div className="flex items-center justify-between px-2.5 pt-2.5 pb-2 border-b border-black/[0.06] dark:border-white/[0.07] gap-1">

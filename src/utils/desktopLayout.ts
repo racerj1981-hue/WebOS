@@ -50,7 +50,7 @@ export function computeDefaultShortcutPositions(
 
 /**
  * Merges saved desktop shortcut positions with the active shortcut list while ensuring
- * newly added shortcuts (such as InvisiProxy LTS on returning sessions) are placed into
+ * newly added shortcuts on returning sessions are placed into
  * unoccupied grid cells instead of colliding with existing saved icons.
  */
 export function reconcileSavedShortcutPositions(

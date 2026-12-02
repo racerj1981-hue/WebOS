@@ -16,7 +16,6 @@ interface RunDialogProps {
 
 const QUICK_RUN_COMMANDS = [
   'winver',
-  'invisiproxy',
   'mspaint',
   'photos',
   'clock',
@@ -48,8 +47,8 @@ export const RunDialog: React.FC<RunDialogProps> = ({
   };
 
   const micaBg = isDark
-    ? 'bg-[#202020]/95 text-neutral-100 border-white/[0.1] shadow-[0_24px_54px_rgba(0,0,0,0.72)]'
-    : 'bg-[#f3f3f3]/95 text-neutral-800 border-black/[0.09] shadow-[0_24px_54px_rgba(0,0,0,0.24)]';
+    ? 'bg-[#202020] text-neutral-100 border-[#383838] shadow-[0_24px_54px_rgba(0,0,0,0.72)]'
+    : 'bg-[#f3f3f3] text-neutral-800 border-[#d6d6d6] shadow-[0_24px_54px_rgba(0,0,0,0.24)]';
 
   return (
     <div
@@ -57,7 +56,7 @@ export const RunDialog: React.FC<RunDialogProps> = ({
       data-run-dialog="true"
       onClick={(e) => e.stopPropagation()}
       onPointerDown={(e) => e.stopPropagation()}
-      className={`fixed bottom-14 left-6 w-[416px] max-w-[92vw] rounded-[8px] border win11-acrylic overflow-hidden z-50 text-xs font-sans win11-menu-pop ${micaBg}`}
+      className={`fixed bottom-14 left-6 w-[416px] max-w-[92vw] rounded-[8px] border overflow-hidden z-50 text-xs font-sans win11-menu-pop ${micaBg}`}
     >
       {/* Win11 Window Caption Strip */}
       <div className="flex items-center justify-between pl-3.5 pr-0 h-8 border-b border-black/[0.06] dark:border-white/[0.07]">
@@ -76,7 +75,7 @@ export const RunDialog: React.FC<RunDialogProps> = ({
       </div>
 
       <form onSubmit={handleSubmit} className="flex flex-col">
-        <div className="p-4 flex flex-col gap-3 bg-white/75 dark:bg-[#272727]/80">
+        <div className="p-4 flex flex-col gap-3 bg-white dark:bg-[#272727]">
           <div className="flex items-start gap-3">
             <TerminalIcon size={28} className="shrink-0 mt-0.5" />
             <p className="text-[11px] text-neutral-600 dark:text-neutral-300 leading-relaxed">
@@ -105,7 +104,7 @@ export const RunDialog: React.FC<RunDialogProps> = ({
           </div>
 
           <div className="flex items-center flex-wrap gap-1.5 pl-11">
-            {['winver', 'invisiproxy', 'mspaint', 'photos', 'clock', 'cmd'].map((cmd) => (
+            {['winver', 'mspaint', 'photos', 'clock', 'cmd', 'notepad'].map((cmd) => (
               <button
                 key={cmd}
                 type="button"
