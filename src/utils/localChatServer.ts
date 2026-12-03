@@ -1,0 +1,1464 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import crypto from 'crypto';
+import fs from 'fs';
+import path from 'path';
+import type { Express, Request, Response } from 'express';
+import type { IncomingMessage } from 'http';
+import type { Duplex } from 'stream';
+import { WebSocketServer, WebSocket } from 'ws';
+import {
+  buildDmRoomId,
+  canAccessRoom,
+  canDeleteMessage,
+  canEditMessage,
+  canModerateTarget,
+  DEFAULT_CHAT_ROOMS,
+  DEFAULT_MODERATION_SETTINGS,
+  findBlockedWordMatch,
+  isModeratorRole,
+  isUserMuted,
+  MAX_CHAT_ROOMS,
+  MAX_MESSAGES_PER_ROOM,
+  MAX_MOD_LOG_ENTRIES,
+  MAX_REPORTS,
+  normalizeBlockedWords,
+  normalizeUsernameKey,
+  removeMessageById,
+  sanitizeAvatarColor,
+  updateMessageInList,
+  upsertMessageIdempotent,
+  upsertRoomIdempotent,
+  validateChatMessageText,
+  validateChatPassword,
+  validateChatRoomName,
+  validateChatUsername,
+  type ChatAuthSession,
+  type ChatMessage,
+  type ChatModerationAction,
+  type ChatModerationLogEntry,
+  type ChatModerationSettings,
+  type ChatReport,
+  type ChatRoom,
+  type ChatStatePayload,
+  type ChatUserPublic,
+  type ChatUserRole,
+  type ChatWsClientEvent,
+  type ChatWsServerEvent,
+} from './localChatLogic';
+
+interface StoredChatAccount {
+  username: string;
+  usernameKey: string;
+  salt: string;
+  passwordHash: string;
+  avatarColor: string;
+  createdAt: number;
+  role: ChatUserRole;
+  mutedUntil: number | null;
+  banned: boolean;
+}
+
+interface PersistedChatStore {
+  accounts: StoredChatAccount[];
+  rooms: ChatRoom[];
+  messagesByRoom: Record<string, ChatMessage[]>;
+  moderation?: ChatModerationSettings;
+  reports?: ChatReport[];
+  modLog?: ChatModerationLogEntry[];
+}
+
+interface ActiveSession {
+  token: string;
+  usernameKey: string;
+  createdAt: number;
+  expiresAt: number;
+}
+
+interface AuthedSocketMeta {
+  ws: WebSocket;
+  usernameKey: string;
+  username: string;
+  token: string;
+}
+
+const SESSION_TTL_MS = 24 * 60 * 60 * 1000;
+const LOGIN_WINDOW_MS = 2 * 60 * 1000;
+const MAX_LOGIN_FAILURES = 8;
+const MAX_ACCOUNTS = 200;
+
+function hashPasswordScrypt(password: string, salt: string): string {
+  return crypto.scryptSync(password, salt, 64).toString('hex');
+}
+
+function verifyPasswordScrypt(password: string, salt: string, expectedHashHex: string): boolean {
+  try {
+    const computed = crypto.scryptSync(password, salt, 64);
+    const expected = Buffer.from(expectedHashHex, 'hex');
+    if (computed.length !== expected.length) return false;
+    return crypto.timingSafeEqual(computed, expected);
+  } catch {
+    return false;
+  }
+}
+
+export interface LocalChatService {
+  register(input: {
+    username: string;
+    password: string;
+    avatarColor?: string;
+  }): { ok: true; session: ChatAuthSession } | { ok: false; status: number; error: string };
+  login(input: {
+    username: string;
+    password: string;
+  }): { ok: true; session: ChatAuthSession } | { ok: false; status: number; error: string };
+  logout(token: string): void;
+  verifyToken(token: string): StoredChatAccount | null;
+  getStateForUser(usernameKey: string): ChatStatePayload | null;
+  createChannel(
+    usernameKey: string,
+    input: { name: string; topic?: string }
+  ): { ok: true; room: ChatRoom } | { ok: false; status: number; error: string };
+  openOrCreateDm(
+    usernameKey: string,
+    targetUsername: string
+  ): { ok: true; room: ChatRoom } | { ok: false; status: number; error: string };
+  sendMessage(
+    usernameKey: string,
+    input: { roomId: string; text: string }
+  ): { ok: true; message: ChatMessage; room: ChatRoom } | { ok: false; status: number; error: string };
+  editMessage(
+    usernameKey: string,
+    input: { messageId: string; text: string }
+  ): { ok: true; message: ChatMessage; room: ChatRoom } | { ok: false; status: number; error: string };
+  deleteMessage(
+    usernameKey: string,
+    messageId: string
+  ): { ok: true; roomId: string; messageId: string; room: ChatRoom } | { ok: false; status: number; error: string };
+  setUserRole(
+    actorKey: string,
+    targetUsername: string,
+    role: 'moderator' | 'member'
+  ): { ok: true; user: ChatUserPublic } | { ok: false; status: number; error: string };
+  setUserMute(
+    actorKey: string,
+    targetUsername: string,
+    durationMinutes: number | null
+  ): { ok: true; user: ChatUserPublic } | { ok: false; status: number; error: string };
+  setUserBan(
+    actorKey: string,
+    targetUsername: string,
+    banned: boolean
+  ): { ok: true; user: ChatUserPublic } | { ok: false; status: number; error: string };
+  updateModerationSettings(
+    actorKey: string,
+    patch: Partial<ChatModerationSettings>
+  ): { ok: true; moderation: ChatModerationSettings } | { ok: false; status: number; error: string };
+  clearRoomMessages(
+    actorKey: string,
+    roomId: string
+  ): { ok: true; roomId: string } | { ok: false; status: number; error: string };
+  reportMessage(
+    actorKey: string,
+    input: { messageId: string; reason?: string }
+  ): { ok: true; report: ChatReport } | { ok: false; status: number; error: string };
+  resolveReport(
+    actorKey: string,
+    reportId: string,
+    status: 'resolved' | 'dismissed',
+    deleteMessageToo?: boolean
+  ): { ok: true; report: ChatReport } | { ok: false; status: number; error: string };
+  mountExpressRoutes(app: Express): void;
+  handleWebSocketUpgrade(req: IncomingMessage, socket: Duplex, head: Buffer): void;
+}
+
+export function createLocalChatService(options?: { persistPath?: string | null }): LocalChatService {
+  const persistPath =
+    options?.persistPath === undefined
+      ? path.resolve(process.cwd(), '.local-chat-data', 'chat-store.json')
+      : options.persistPath;
+
+  const accounts = new Map<string, StoredChatAccount>();
+  let rooms: ChatRoom[] = DEFAULT_CHAT_ROOMS.map((r) => ({ ...r, members: [...r.members] }));
+  const messagesByRoom = new Map<string, ChatMessage[]>();
+  let moderation: ChatModerationSettings = {
+    blockedWords: [...DEFAULT_MODERATION_SETTINGS.blockedWords],
+    slowModeSeconds: DEFAULT_MODERATION_SETTINGS.slowModeSeconds,
+    lockedRoomIds: [...DEFAULT_MODERATION_SETTINGS.lockedRoomIds],
+  };
+  let reports: ChatReport[] = [];
+  let modLog: ChatModerationLogEntry[] = [];
+
+  const sessions = new Map<string, ActiveSession>();
+  const loginFailures = new Map<string, { count: number; resetAt: number }>();
+  const lastMessageAtByUserRoom = new Map<string, number>();
+  const authedSockets = new Set<AuthedSocketMeta>();
+
+  for (const room of rooms) {
+    messagesByRoom.set(room.id, []);
+  }
+
+  // Hydrate persisted local store safely
+  if (persistPath) {
+    try {
+      if (fs.existsSync(persistPath)) {
+        const raw = fs.readFileSync(persistPath, 'utf-8');
+        const parsed = JSON.parse(raw) as Partial<PersistedChatStore>;
+        if (Array.isArray(parsed.accounts)) {
+          for (const acct of parsed.accounts) {
+            if (
+              acct &&
+              typeof acct.username === 'string' &&
+              typeof acct.usernameKey === 'string' &&
+              typeof acct.salt === 'string' &&
+              typeof acct.passwordHash === 'string'
+            ) {
+              const role: ChatUserRole =
+                acct.role === 'owner' || acct.role === 'moderator' ? acct.role : 'member';
+              const mutedUntil =
+                typeof acct.mutedUntil === 'number' && Number.isFinite(acct.mutedUntil)
+                  ? acct.mutedUntil
+                  : null;
+              accounts.set(acct.usernameKey, {
+                username: acct.username,
+                usernameKey: acct.usernameKey,
+                salt: acct.salt,
+                passwordHash: acct.passwordHash,
+                avatarColor: sanitizeAvatarColor(acct.avatarColor),
+                createdAt: typeof acct.createdAt === 'number' ? acct.createdAt : Date.now(),
+                role,
+                mutedUntil,
+                banned: Boolean(acct.banned),
+              });
+            }
+          }
+          // Migrate legacy stores without an owner so the earliest account gets owner role
+          if (accounts.size > 0 && !Array.from(accounts.values()).some((a) => a.role === 'owner')) {
+            const earliest = Array.from(accounts.values()).sort((a, b) => a.createdAt - b.createdAt)[0];
+            if (earliest) earliest.role = 'owner';
+          }
+        }
+        if (Array.isArray(parsed.rooms)) {
+          for (const room of parsed.rooms) {
+            if (room && typeof room.id === 'string' && typeof room.name === 'string') {
+              rooms = upsertRoomIdempotent(rooms, {
+                id: room.id,
+                name: room.name,
+                topic: typeof room.topic === 'string' ? room.topic : '',
+                type: room.type === 'dm' ? 'dm' : 'channel',
+                members: Array.isArray(room.members) ? room.members.map(normalizeUsernameKey) : [],
+                createdBy: typeof room.createdBy === 'string' ? room.createdBy : 'system',
+                createdAt: typeof room.createdAt === 'number' ? room.createdAt : Date.now(),
+              });
+              if (!messagesByRoom.has(room.id)) {
+                messagesByRoom.set(room.id, []);
+              }
+            }
+          }
+        }
+        if (parsed.messagesByRoom && typeof parsed.messagesByRoom === 'object') {
+          for (const [roomId, msgs] of Object.entries(parsed.messagesByRoom)) {
+            if (!Array.isArray(msgs)) continue;
+            const validMsgs = msgs
+              .filter(
+                (m) =>
+                  m &&
+                  typeof m.id === 'string' &&
+                  typeof m.text === 'string' &&
+                  typeof m.authorUsername === 'string'
+              )
+              .slice(-MAX_MESSAGES_PER_ROOM);
+            messagesByRoom.set(roomId, validMsgs);
+          }
+        }
+        if (parsed.moderation && typeof parsed.moderation === 'object') {
+          moderation = {
+            blockedWords: Array.isArray(parsed.moderation.blockedWords)
+              ? normalizeBlockedWords(parsed.moderation.blockedWords)
+              : [],
+            slowModeSeconds:
+              typeof parsed.moderation.slowModeSeconds === 'number'
+                ? Math.max(0, Math.min(120, Math.floor(parsed.moderation.slowModeSeconds)))
+                : 0,
+            lockedRoomIds: Array.isArray(parsed.moderation.lockedRoomIds)
+              ? parsed.moderation.lockedRoomIds.filter((id): id is string => typeof id === 'string')
+              : [],
+          };
+        }
+        if (Array.isArray(parsed.reports)) {
+          reports = parsed.reports
+            .filter((r) => r && typeof r.id === 'string' && typeof r.messageId === 'string')
+            .slice(-MAX_REPORTS);
+        }
+        if (Array.isArray(parsed.modLog)) {
+          modLog = parsed.modLog
+            .filter((entry) => entry && typeof entry.id === 'string' && typeof entry.action === 'string')
+            .slice(-MAX_MOD_LOG_ENTRIES);
+        }
+      }
+    } catch {
+      // Fall back cleanly to fresh defaults if local file is unreadable
+    }
+  }
+
+  const persistStore = () => {
+    if (!persistPath) return;
+    try {
+      const dir = path.dirname(persistPath);
+      fs.mkdirSync(dir, { recursive: true });
+      const payload: PersistedChatStore = {
+        accounts: Array.from(accounts.values()),
+        rooms,
+        messagesByRoom: Object.fromEntries(messagesByRoom.entries()),
+        moderation,
+        reports,
+        modLog,
+      };
+      const tmpPath = `${persistPath}.tmp`;
+      fs.writeFileSync(tmpPath, JSON.stringify(payload, null, 2), { encoding: 'utf-8', mode: 0o600 });
+      fs.renameSync(tmpPath, persistPath);
+    } catch {
+      // Ignore write failures on read-only filesystems
+    }
+  };
+
+  const appendModLog = (
+    actorUsername: string,
+    action: ChatModerationAction,
+    target: string,
+    detail: string
+  ) => {
+    const entry: ChatModerationLogEntry = {
+      id: `mod_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
+      actorUsername,
+      action,
+      target,
+      detail,
+      createdAt: Date.now(),
+    };
+    modLog = [entry, ...modLog].slice(0, MAX_MOD_LOG_ENTRIES);
+  };
+
+  const getOnlineKeys = (): Set<string> => {
+    const set = new Set<string>();
+    for (const meta of authedSockets) {
+      if (meta.ws.readyState === WebSocket.OPEN) {
+        set.add(meta.usernameKey);
+      }
+    }
+    return set;
+  };
+
+  const toPublicUser = (acct: StoredChatAccount, onlineSet: Set<string>): ChatUserPublic => {
+    // Clear expired temporary mutes cleanly
+    const now = Date.now();
+    const mutedUntil =
+      acct.mutedUntil !== null && acct.mutedUntil > 0 && acct.mutedUntil <= now
+        ? null
+        : acct.mutedUntil;
+    return {
+      username: acct.username,
+      usernameKey: acct.usernameKey,
+      avatarColor: acct.avatarColor,
+      createdAt: acct.createdAt,
+      online: onlineSet.has(acct.usernameKey),
+      role: acct.role,
+      mutedUntil,
+      banned: acct.banned,
+    };
+  };
+
+  const listPublicUsers = (): ChatUserPublic[] => {
+    const onlineSet = getOnlineKeys();
+    return Array.from(accounts.values())
+      .map((a) => toPublicUser(a, onlineSet))
+      .sort((a, b) => {
+        if (a.online !== b.online) return a.online ? -1 : 1;
+        return a.username.localeCompare(b.username);
+      });
+  };
+
+  const sendEvent = (ws: WebSocket, event: ChatWsServerEvent) => {
+    if (ws.readyState !== WebSocket.OPEN) return;
+    try {
+      ws.send(JSON.stringify(event));
+    } catch {}
+  };
+
+  const broadcastPresence = () => {
+    const users = listPublicUsers();
+    const payload: ChatWsServerEvent = { type: 'presence:update', users };
+    for (const meta of authedSockets) {
+      sendEvent(meta.ws, payload);
+    }
+  };
+
+  const broadcastModerationUpdate = () => {
+    for (const meta of authedSockets) {
+      const acct = accounts.get(meta.usernameKey);
+      if (!acct) continue;
+      if (isModeratorRole(acct.role)) {
+        sendEvent(meta.ws, {
+          type: 'moderation:update',
+          moderation: {
+            blockedWords: [...moderation.blockedWords],
+            slowModeSeconds: moderation.slowModeSeconds,
+            lockedRoomIds: [...moderation.lockedRoomIds],
+          },
+          reports: [...reports],
+          modLog: [...modLog],
+        });
+      } else {
+        sendEvent(meta.ws, {
+          type: 'moderation:update',
+          moderation: {
+            blockedWords: [],
+            slowModeSeconds: moderation.slowModeSeconds,
+            lockedRoomIds: [...moderation.lockedRoomIds],
+          },
+          reports: [],
+          modLog: [],
+        });
+      }
+    }
+  };
+
+  const broadcastToRoom = (room: ChatRoom, event: ChatWsServerEvent, excludeWs?: WebSocket) => {
+    for (const meta of authedSockets) {
+      if (excludeWs && meta.ws === excludeWs) continue;
+      if (canAccessRoom(room, meta.usernameKey)) {
+        sendEvent(meta.ws, event);
+      }
+    }
+  };
+
+  const kickUserSessions = (usernameKey: string, reason: string) => {
+    const key = normalizeUsernameKey(usernameKey);
+    for (const [token, sess] of Array.from(sessions.entries())) {
+      if (sess.usernameKey === key) {
+        sessions.delete(token);
+      }
+    }
+    for (const meta of Array.from(authedSockets)) {
+      if (meta.usernameKey === key) {
+        sendEvent(meta.ws, { type: 'user:kicked', reason });
+        authedSockets.delete(meta);
+        try {
+          meta.ws.close(4003, reason);
+        } catch {}
+      }
+    }
+  };
+
+  const issueSession = (acct: StoredChatAccount): ChatAuthSession => {
+    const token = crypto.randomBytes(32).toString('hex');
+    const now = Date.now();
+    sessions.set(token, {
+      token,
+      usernameKey: acct.usernameKey,
+      createdAt: now,
+      expiresAt: now + SESSION_TTL_MS,
+    });
+    return {
+      token,
+      user: toPublicUser(acct, getOnlineKeys()),
+    };
+  };
+
+  const verifyToken = (token: string): StoredChatAccount | null => {
+    const clean = String(token || '').trim();
+    if (!clean) return null;
+    const sess = sessions.get(clean);
+    if (!sess) return null;
+    if (Date.now() > sess.expiresAt) {
+      sessions.delete(clean);
+      return null;
+    }
+    const acct = accounts.get(sess.usernameKey) || null;
+    if (!acct || acct.banned) {
+      sessions.delete(clean);
+      return null;
+    }
+    return acct;
+  };
+
+  const extractBearerToken = (req: Request): string => {
+    const header = typeof req.headers.authorization === 'string' ? req.headers.authorization : '';
+    const match = header.match(/^Bearer\s+([A-Za-z0-9_-]{16,256})$/i);
+    return match ? match[1] : '';
+  };
+
+  const getStateForUser = (usernameKey: string): ChatStatePayload | null => {
+    const acct = accounts.get(normalizeUsernameKey(usernameKey));
+    if (!acct || acct.banned) return null;
+    const onlineSet = getOnlineKeys();
+    const visibleRooms = rooms.filter((r) => canAccessRoom(r, acct.usernameKey));
+    const visibleMessages: Record<string, ChatMessage[]> = {};
+    for (const room of visibleRooms) {
+      visibleMessages[room.id] = [...(messagesByRoom.get(room.id) || [])];
+    }
+    const isMod = isModeratorRole(acct.role);
+    return {
+      user: toPublicUser(acct, onlineSet),
+      users: listPublicUsers(),
+      rooms: visibleRooms,
+      messagesByRoom: visibleMessages,
+      moderation: {
+        blockedWords: isMod ? [...moderation.blockedWords] : [],
+        slowModeSeconds: moderation.slowModeSeconds,
+        lockedRoomIds: [...moderation.lockedRoomIds],
+      },
+      reports: isMod ? [...reports] : [],
+      modLog: isMod ? [...modLog] : [],
+    };
+  };
+
+  const register: LocalChatService['register'] = (input) => {
+    const userCheck = validateChatUsername(input?.username);
+    if (!userCheck.ok) {
+      return { ok: false, status: 400, error: userCheck.error };
+    }
+    const pwdCheck = validateChatPassword(input?.password);
+    if (!pwdCheck.ok) {
+      return { ok: false, status: 400, error: pwdCheck.error };
+    }
+    if (accounts.has(userCheck.key)) {
+      return {
+        ok: false,
+        status: 409,
+        error: 'That username is already taken. Sign in or pick a different username.',
+      };
+    }
+    if (accounts.size >= MAX_ACCOUNTS) {
+      return { ok: false, status: 400, error: 'Maximum number of local chat accounts reached.' };
+    }
+
+    const salt = crypto.randomBytes(16).toString('hex');
+    const passwordHash = hashPasswordScrypt(input.password, salt);
+    // First local account becomes the workspace Owner with full moderation access
+    const role: ChatUserRole = accounts.size === 0 ? 'owner' : 'member';
+    const acct: StoredChatAccount = {
+      username: userCheck.username,
+      usernameKey: userCheck.key,
+      salt,
+      passwordHash,
+      avatarColor: sanitizeAvatarColor(input.avatarColor),
+      createdAt: Date.now(),
+      role,
+      mutedUntil: null,
+      banned: false,
+    };
+    accounts.set(acct.usernameKey, acct);
+    persistStore();
+    broadcastPresence();
+
+    return { ok: true, session: issueSession(acct) };
+  };
+
+  const login: LocalChatService['login'] = (input) => {
+    const userCheck = validateChatUsername(input?.username);
+    if (!userCheck.ok) {
+      return { ok: false, status: 400, error: userCheck.error };
+    }
+    const pwd = String(input?.password || '');
+    if (!pwd) {
+      return { ok: false, status: 400, error: 'Please enter your password.' };
+    }
+
+    const now = Date.now();
+    const failureState = loginFailures.get(userCheck.key);
+    if (failureState && failureState.resetAt > now && failureState.count >= MAX_LOGIN_FAILURES) {
+      return {
+        ok: false,
+        status: 429,
+        error: 'Too many failed sign-in attempts. Please wait a moment and try again.',
+      };
+    }
+
+    const acct = accounts.get(userCheck.key);
+    if (!acct || !verifyPasswordScrypt(pwd, acct.salt, acct.passwordHash)) {
+      const nextCount =
+        failureState && failureState.resetAt > now ? failureState.count + 1 : 1;
+      loginFailures.set(userCheck.key, { count: nextCount, resetAt: now + LOGIN_WINDOW_MS });
+      return { ok: false, status: 401, error: 'Invalid username or password.' };
+    }
+
+    if (acct.banned) {
+      return {
+        ok: false,
+        status: 403,
+        error: 'This account has been banned by a moderator.',
+      };
+    }
+
+    loginFailures.delete(userCheck.key);
+    return { ok: true, session: issueSession(acct) };
+  };
+
+  const logout = (token: string) => {
+    const clean = String(token || '').trim();
+    if (!clean) return;
+    sessions.delete(clean);
+    for (const meta of Array.from(authedSockets)) {
+      if (meta.token === clean) {
+        authedSockets.delete(meta);
+        try {
+          meta.ws.close(1000, 'Signed out');
+        } catch {}
+      }
+    }
+    broadcastPresence();
+  };
+
+  const createChannel: LocalChatService['createChannel'] = (usernameKey, input) => {
+    const acct = accounts.get(normalizeUsernameKey(usernameKey));
+    if (!acct || acct.banned) return { ok: false, status: 401, error: 'Sign in required.' };
+    if (isUserMuted(acct)) {
+      return { ok: false, status: 403, error: 'You are currently muted and cannot create channels.' };
+    }
+
+    const nameCheck = validateChatRoomName(input?.name);
+    if (!nameCheck.ok) {
+      return { ok: false, status: 400, error: nameCheck.error };
+    }
+    if (rooms.some((r) => r.id === nameCheck.slug)) {
+      return { ok: false, status: 409, error: `Channel #${nameCheck.slug} already exists.` };
+    }
+    if (rooms.length >= MAX_CHAT_ROOMS) {
+      return { ok: false, status: 400, error: 'Channel limit reached.' };
+    }
+
+    const topic = String(input?.topic || '').trim().slice(0, 120);
+    const room: ChatRoom = {
+      id: nameCheck.slug,
+      name: nameCheck.name,
+      topic: topic || `Created by ${acct.username}`,
+      type: 'channel',
+      members: [],
+      createdBy: acct.username,
+      createdAt: Date.now(),
+    };
+    rooms = upsertRoomIdempotent(rooms, room);
+    messagesByRoom.set(room.id, []);
+    persistStore();
+    broadcastToRoom(room, { type: 'room:created', room });
+    return { ok: true, room };
+  };
+
+  const openOrCreateDm: LocalChatService['openOrCreateDm'] = (usernameKey, targetUsername) => {
+    const acct = accounts.get(normalizeUsernameKey(usernameKey));
+    if (!acct || acct.banned) return { ok: false, status: 401, error: 'Sign in required.' };
+    const targetKey = normalizeUsernameKey(targetUsername);
+    const targetAcct = accounts.get(targetKey);
+    if (!targetAcct) {
+      return { ok: false, status: 404, error: 'User not found.' };
+    }
+    if (targetAcct.usernameKey === acct.usernameKey) {
+      return { ok: false, status: 400, error: 'Choose another person to start a direct message.' };
+    }
+
+    const dmId = buildDmRoomId(acct.usernameKey, targetAcct.usernameKey);
+    const existing = rooms.find((r) => r.id === dmId);
+    if (existing) {
+      return { ok: true, room: existing };
+    }
+
+    const room: ChatRoom = {
+      id: dmId,
+      name: `${acct.username} & ${targetAcct.username}`,
+      topic: 'Private direct message',
+      type: 'dm',
+      members: [acct.usernameKey, targetAcct.usernameKey].sort(),
+      createdBy: acct.username,
+      createdAt: Date.now(),
+    };
+    rooms = upsertRoomIdempotent(rooms, room);
+    messagesByRoom.set(room.id, []);
+    persistStore();
+    broadcastToRoom(room, { type: 'room:created', room });
+    return { ok: true, room };
+  };
+
+  const sendMessage: LocalChatService['sendMessage'] = (usernameKey, input) => {
+    const acct = accounts.get(normalizeUsernameKey(usernameKey));
+    if (!acct || acct.banned) return { ok: false, status: 401, error: 'Sign in required.' };
+
+    const now = Date.now();
+    if (isUserMuted(acct, now)) {
+      return {
+        ok: false,
+        status: 403,
+        error: 'You are currently muted by a moderator and cannot send messages.',
+      };
+    }
+
+    const roomId = String(input?.roomId || '').trim();
+    const room = rooms.find((r) => r.id === roomId);
+    if (!room || !canAccessRoom(room, acct.usernameKey)) {
+      return { ok: false, status: 404, error: 'Room not found or access denied.' };
+    }
+
+    if (
+      room.type === 'channel' &&
+      moderation.lockedRoomIds.includes(room.id) &&
+      !isModeratorRole(acct.role)
+    ) {
+      return {
+        ok: false,
+        status: 403,
+        error: `Channel #${room.name} is locked by a moderator.`,
+      };
+    }
+
+    if (
+      room.type === 'channel' &&
+      moderation.slowModeSeconds > 0 &&
+      !isModeratorRole(acct.role)
+    ) {
+      const rateKey = `${acct.usernameKey}:${room.id}`;
+      const lastSent = lastMessageAtByUserRoom.get(rateKey) || 0;
+      const waitMs = moderation.slowModeSeconds * 1000 - (now - lastSent);
+      if (waitMs > 0) {
+        const secs = Math.ceil(waitMs / 1000);
+        return {
+          ok: false,
+          status: 429,
+          error: `Slow mode is active. Wait ${secs}s before sending another message.`,
+        };
+      }
+    }
+
+    const textCheck = validateChatMessageText(input?.text);
+    if (!textCheck.ok) {
+      return { ok: false, status: 400, error: textCheck.error };
+    }
+
+    if (!isModeratorRole(acct.role)) {
+      const matched = findBlockedWordMatch(textCheck.text, moderation.blockedWords);
+      if (matched) {
+        return {
+          ok: false,
+          status: 400,
+          error: 'Your message was blocked by the chat moderation word filter.',
+        };
+      }
+    }
+
+    const message: ChatMessage = {
+      id: `msg_${now}_${crypto.randomBytes(4).toString('hex')}`,
+      roomId: room.id,
+      authorUsername: acct.username,
+      authorKey: acct.usernameKey,
+      authorColor: acct.avatarColor,
+      text: textCheck.text,
+      createdAt: now,
+    };
+    const nextList = upsertMessageIdempotent(
+      messagesByRoom.get(room.id) || [],
+      message,
+      MAX_MESSAGES_PER_ROOM
+    );
+    messagesByRoom.set(room.id, nextList);
+    lastMessageAtByUserRoom.set(`${acct.usernameKey}:${room.id}`, now);
+    persistStore();
+    broadcastToRoom(room, { type: 'message:created', message });
+    return { ok: true, message, room };
+  };
+
+  const editMessage: LocalChatService['editMessage'] = (usernameKey, input) => {
+    const acct = accounts.get(normalizeUsernameKey(usernameKey));
+    if (!acct || acct.banned) return { ok: false, status: 401, error: 'Sign in required.' };
+
+    const now = Date.now();
+    if (isUserMuted(acct, now)) {
+      return {
+        ok: false,
+        status: 403,
+        error: 'You are currently muted and cannot edit messages.',
+      };
+    }
+
+    const cleanId = String(input?.messageId || '').trim();
+    if (!cleanId) return { ok: false, status: 400, error: 'Message ID required.' };
+
+    const textCheck = validateChatMessageText(input?.text);
+    if (!textCheck.ok) {
+      return { ok: false, status: 400, error: textCheck.error };
+    }
+
+    if (!isModeratorRole(acct.role)) {
+      const matched = findBlockedWordMatch(textCheck.text, moderation.blockedWords);
+      if (matched) {
+        return {
+          ok: false,
+          status: 400,
+          error: 'Your edit was blocked by the chat moderation word filter.',
+        };
+      }
+    }
+
+    for (const room of rooms) {
+      const list = messagesByRoom.get(room.id) || [];
+      const found = list.find((m) => m.id === cleanId);
+      if (!found) continue;
+      if (!canAccessRoom(room, acct.usernameKey)) {
+        return { ok: false, status: 404, error: 'Message not found.' };
+      }
+      // Strictly author-only editing — nobody (not even a moderator) can alter another person's words
+      if (!canEditMessage(found, acct.usernameKey)) {
+        return { ok: false, status: 403, error: 'You can only edit your own messages.' };
+      }
+
+      const updated: ChatMessage = {
+        ...found,
+        text: textCheck.text,
+        editedAt: now,
+      };
+      messagesByRoom.set(room.id, updateMessageInList(list, updated));
+      persistStore();
+      broadcastToRoom(room, { type: 'message:updated', message: updated });
+      return { ok: true, message: updated, room };
+    }
+
+    return { ok: false, status: 404, error: 'Message not found.' };
+  };
+
+  const deleteMessage: LocalChatService['deleteMessage'] = (usernameKey, messageId) => {
+    const acct = accounts.get(normalizeUsernameKey(usernameKey));
+    if (!acct || acct.banned) return { ok: false, status: 401, error: 'Sign in required.' };
+    const cleanId = String(messageId || '').trim();
+    if (!cleanId) return { ok: false, status: 400, error: 'Message ID required.' };
+
+    for (const room of rooms) {
+      const list = messagesByRoom.get(room.id) || [];
+      const found = list.find((m) => m.id === cleanId);
+      if (!found) continue;
+      if (!canAccessRoom(room, acct.usernameKey)) {
+        return { ok: false, status: 404, error: 'Message not found.' };
+      }
+      if (!canDeleteMessage(found, room, acct.usernameKey, acct.role)) {
+        return { ok: false, status: 403, error: 'You can only delete your own messages.' };
+      }
+      messagesByRoom.set(room.id, removeMessageById(list, cleanId));
+      const isModAction = found.authorKey !== acct.usernameKey;
+      if (isModAction) {
+        appendModLog(
+          acct.username,
+          'delete_message',
+          found.authorUsername,
+          `Removed message in #${room.name}`
+        );
+      }
+      persistStore();
+      broadcastToRoom(room, { type: 'message:deleted', roomId: room.id, messageId: cleanId });
+      if (isModAction) {
+        broadcastModerationUpdate();
+      }
+      return { ok: true, roomId: room.id, messageId: cleanId, room };
+    }
+    return { ok: false, status: 404, error: 'Message not found.' };
+  };
+
+  const setUserRole: LocalChatService['setUserRole'] = (actorKey, targetUsername, role) => {
+    const actor = accounts.get(normalizeUsernameKey(actorKey));
+    if (!actor || actor.banned) return { ok: false, status: 401, error: 'Sign in required.' };
+    if (actor.role !== 'owner') {
+      return { ok: false, status: 403, error: 'Only the workspace owner can manage moderator roles.' };
+    }
+    const target = accounts.get(normalizeUsernameKey(targetUsername));
+    if (!target) return { ok: false, status: 404, error: 'User not found.' };
+    if (target.usernameKey === actor.usernameKey || target.role === 'owner') {
+      return { ok: false, status: 400, error: 'Cannot change the workspace owner role.' };
+    }
+    if (role !== 'moderator' && role !== 'member') {
+      return { ok: false, status: 400, error: 'Invalid role.' };
+    }
+
+    target.role = role;
+    appendModLog(
+      actor.username,
+      'role_change',
+      target.username,
+      role === 'moderator' ? 'Promoted to Moderator' : 'Changed to Member'
+    );
+    persistStore();
+    broadcastPresence();
+    broadcastModerationUpdate();
+    return { ok: true, user: toPublicUser(target, getOnlineKeys()) };
+  };
+
+  const setUserMute: LocalChatService['setUserMute'] = (
+    actorKey,
+    targetUsername,
+    durationMinutes
+  ) => {
+    const actor = accounts.get(normalizeUsernameKey(actorKey));
+    if (!actor || actor.banned) return { ok: false, status: 401, error: 'Sign in required.' };
+    if (!isModeratorRole(actor.role)) {
+      return { ok: false, status: 403, error: 'Moderator permission required.' };
+    }
+    const target = accounts.get(normalizeUsernameKey(targetUsername));
+    if (!target) return { ok: false, status: 404, error: 'User not found.' };
+    if (!canModerateTarget(actor.role, target.role, actor.usernameKey, target.usernameKey)) {
+      return { ok: false, status: 403, error: 'You cannot mute this user.' };
+    }
+
+    if (durationMinutes === null) {
+      target.mutedUntil = null;
+      appendModLog(actor.username, 'unmute', target.username, 'Unmuted user');
+    } else if (durationMinutes === 0) {
+      target.mutedUntil = 0; // Indefinite mute
+      appendModLog(actor.username, 'mute', target.username, 'Muted indefinitely');
+    } else {
+      const clamped = Math.max(1, Math.min(1440, Math.floor(durationMinutes)));
+      target.mutedUntil = Date.now() + clamped * 60 * 1000;
+      appendModLog(actor.username, 'mute', target.username, `Muted for ${clamped}m`);
+    }
+
+    persistStore();
+    broadcastPresence();
+    broadcastModerationUpdate();
+    return { ok: true, user: toPublicUser(target, getOnlineKeys()) };
+  };
+
+  const setUserBan: LocalChatService['setUserBan'] = (actorKey, targetUsername, banned) => {
+    const actor = accounts.get(normalizeUsernameKey(actorKey));
+    if (!actor || actor.banned) return { ok: false, status: 401, error: 'Sign in required.' };
+    if (!isModeratorRole(actor.role)) {
+      return { ok: false, status: 403, error: 'Moderator permission required.' };
+    }
+    const target = accounts.get(normalizeUsernameKey(targetUsername));
+    if (!target) return { ok: false, status: 404, error: 'User not found.' };
+    if (!canModerateTarget(actor.role, target.role, actor.usernameKey, target.usernameKey)) {
+      return { ok: false, status: 403, error: 'You cannot ban this user.' };
+    }
+
+    target.banned = Boolean(banned);
+    if (target.banned) {
+      appendModLog(actor.username, 'ban', target.username, 'Banned account from Local Chat');
+      kickUserSessions(target.usernameKey, 'Your account has been banned by a moderator.');
+    } else {
+      appendModLog(actor.username, 'unban', target.username, 'Unbanned account');
+    }
+
+    persistStore();
+    broadcastPresence();
+    broadcastModerationUpdate();
+    return { ok: true, user: toPublicUser(target, getOnlineKeys()) };
+  };
+
+  const updateModerationSettings: LocalChatService['updateModerationSettings'] = (
+    actorKey,
+    patch
+  ) => {
+    const actor = accounts.get(normalizeUsernameKey(actorKey));
+    if (!actor || actor.banned) return { ok: false, status: 401, error: 'Sign in required.' };
+    if (!isModeratorRole(actor.role)) {
+      return { ok: false, status: 403, error: 'Moderator permission required.' };
+    }
+
+    const details: string[] = [];
+    if (Array.isArray(patch.blockedWords)) {
+      moderation.blockedWords = normalizeBlockedWords(patch.blockedWords);
+      details.push(`Word filter (${moderation.blockedWords.length} terms)`);
+    }
+    if (typeof patch.slowModeSeconds === 'number' && Number.isFinite(patch.slowModeSeconds)) {
+      moderation.slowModeSeconds = Math.max(0, Math.min(120, Math.floor(patch.slowModeSeconds)));
+      details.push(`Slow mode ${moderation.slowModeSeconds}s`);
+    }
+    if (Array.isArray(patch.lockedRoomIds)) {
+      const validChannelIds = new Set(rooms.filter((r) => r.type === 'channel').map((r) => r.id));
+      moderation.lockedRoomIds = Array.from(
+        new Set(patch.lockedRoomIds.filter((id) => validChannelIds.has(id)))
+      );
+      details.push(`Locked channels: ${moderation.lockedRoomIds.length}`);
+    }
+
+    if (details.length > 0) {
+      appendModLog(actor.username, 'filter_update', 'Workspace', details.join(' · '));
+    }
+
+    persistStore();
+    broadcastModerationUpdate();
+    return {
+      ok: true,
+      moderation: {
+        blockedWords: [...moderation.blockedWords],
+        slowModeSeconds: moderation.slowModeSeconds,
+        lockedRoomIds: [...moderation.lockedRoomIds],
+      },
+    };
+  };
+
+  const clearRoomMessages: LocalChatService['clearRoomMessages'] = (actorKey, roomId) => {
+    const actor = accounts.get(normalizeUsernameKey(actorKey));
+    if (!actor || actor.banned) return { ok: false, status: 401, error: 'Sign in required.' };
+    if (!isModeratorRole(actor.role)) {
+      return { ok: false, status: 403, error: 'Moderator permission required.' };
+    }
+    const room = rooms.find((r) => r.id === String(roomId || '').trim() && r.type === 'channel');
+    if (!room) return { ok: false, status: 404, error: 'Channel not found.' };
+
+    messagesByRoom.set(room.id, []);
+    appendModLog(actor.username, 'room_clear', `#${room.name}`, 'Cleared channel messages');
+    persistStore();
+    broadcastToRoom(room, { type: 'room:cleared', roomId: room.id });
+    broadcastModerationUpdate();
+    return { ok: true, roomId: room.id };
+  };
+
+  const reportMessage: LocalChatService['reportMessage'] = (actorKey, input) => {
+    const actor = accounts.get(normalizeUsernameKey(actorKey));
+    if (!actor || actor.banned) return { ok: false, status: 401, error: 'Sign in required.' };
+    const cleanId = String(input?.messageId || '').trim();
+    if (!cleanId) return { ok: false, status: 400, error: 'Message ID required.' };
+    const reason = String(input?.reason || '').trim().slice(0, 200) || 'Flagged for moderation review';
+
+    for (const room of rooms) {
+      const list = messagesByRoom.get(room.id) || [];
+      const found = list.find((m) => m.id === cleanId);
+      if (!found) continue;
+      if (!canAccessRoom(room, actor.usernameKey)) {
+        return { ok: false, status: 404, error: 'Message not found.' };
+      }
+      if (
+        reports.some(
+          (r) =>
+            r.messageId === found.id &&
+            r.reporterKey === actor.usernameKey &&
+            r.status === 'open'
+        )
+      ) {
+        return { ok: false, status: 409, error: 'You already reported this message.' };
+      }
+
+      const report: ChatReport = {
+        id: `rep_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
+        roomId: room.id,
+        messageId: found.id,
+        messageText: found.text.slice(0, 240),
+        messageAuthor: found.authorUsername,
+        reporterUsername: actor.username,
+        reporterKey: actor.usernameKey,
+        reason,
+        createdAt: Date.now(),
+        status: 'open',
+      };
+      reports = [report, ...reports].slice(0, MAX_REPORTS);
+      persistStore();
+      broadcastModerationUpdate();
+      return { ok: true, report };
+    }
+    return { ok: false, status: 404, error: 'Message not found.' };
+  };
+
+  const resolveReport: LocalChatService['resolveReport'] = (
+    actorKey,
+    reportId,
+    status,
+    deleteMessageToo
+  ) => {
+    const actor = accounts.get(normalizeUsernameKey(actorKey));
+    if (!actor || actor.banned) return { ok: false, status: 401, error: 'Sign in required.' };
+    if (!isModeratorRole(actor.role)) {
+      return { ok: false, status: 403, error: 'Moderator permission required.' };
+    }
+    const targetReport = reports.find((r) => r.id === String(reportId || '').trim());
+    if (!targetReport) return { ok: false, status: 404, error: 'Report not found.' };
+
+    if (deleteMessageToo) {
+      deleteMessage(actor.usernameKey, targetReport.messageId);
+    }
+
+    targetReport.status = status === 'dismissed' ? 'dismissed' : 'resolved';
+    targetReport.resolvedBy = actor.username;
+    targetReport.resolvedAt = Date.now();
+    appendModLog(
+      actor.username,
+      'report_resolve',
+      targetReport.messageAuthor,
+      `${targetReport.status === 'dismissed' ? 'Dismissed' : 'Resolved'} report${deleteMessageToo ? ' and removed message' : ''}`
+    );
+    persistStore();
+    broadcastModerationUpdate();
+    return { ok: true, report: targetReport };
+  };
+
+  const requireAuth = (req: Request, res: Response): StoredChatAccount | null => {
+    const token = extractBearerToken(req);
+    const acct = verifyToken(token);
+    if (!acct) {
+      res.status(401).json({ error: 'Authentication required. Please sign in.' });
+      return null;
+    }
+    return acct;
+  };
+
+  const mountExpressRoutes = (app: Express) => {
+    app.post('/api/local-chat/register', (req, res) => {
+      const result = register({
+        username: String(req.body?.username || ''),
+        password: String(req.body?.password || ''),
+        avatarColor: typeof req.body?.avatarColor === 'string' ? req.body.avatarColor : undefined,
+      });
+      if (!result.ok) {
+        res.status(result.status).json({ error: result.error });
+        return;
+      }
+      res.status(201).json(result.session);
+    });
+
+    app.post('/api/local-chat/login', (req, res) => {
+      const result = login({
+        username: String(req.body?.username || ''),
+        password: String(req.body?.password || ''),
+      });
+      if (!result.ok) {
+        res.status(result.status).json({ error: result.error });
+        return;
+      }
+      res.json(result.session);
+    });
+
+    app.post('/api/local-chat/logout', (req, res) => {
+      const token = extractBearerToken(req);
+      if (token) logout(token);
+      res.json({ ok: true });
+    });
+
+    app.get('/api/local-chat/state', (req, res) => {
+      const acct = requireAuth(req, res);
+      if (!acct) return;
+      const state = getStateForUser(acct.usernameKey);
+      if (!state) {
+        res.status(404).json({ error: 'Account not found.' });
+        return;
+      }
+      res.json(state);
+    });
+
+    app.post('/api/local-chat/rooms', (req, res) => {
+      const acct = requireAuth(req, res);
+      if (!acct) return;
+      const result = createChannel(acct.usernameKey, {
+        name: String(req.body?.name || ''),
+        topic: typeof req.body?.topic === 'string' ? req.body.topic : '',
+      });
+      if (!result.ok) {
+        res.status(result.status).json({ error: result.error });
+        return;
+      }
+      res.status(201).json({ room: result.room });
+    });
+
+    app.post('/api/local-chat/dm', (req, res) => {
+      const acct = requireAuth(req, res);
+      if (!acct) return;
+      const result = openOrCreateDm(acct.usernameKey, String(req.body?.targetUsername || ''));
+      if (!result.ok) {
+        res.status(result.status).json({ error: result.error });
+        return;
+      }
+      res.json({ room: result.room });
+    });
+
+    app.post('/api/local-chat/messages', (req, res) => {
+      const acct = requireAuth(req, res);
+      if (!acct) return;
+      const result = sendMessage(acct.usernameKey, {
+        roomId: String(req.body?.roomId || ''),
+        text: String(req.body?.text || ''),
+      });
+      if (!result.ok) {
+        res.status(result.status).json({ error: result.error });
+        return;
+      }
+      res.status(201).json({ message: result.message });
+    });
+
+    app.patch('/api/local-chat/messages/:id', (req, res) => {
+      const acct = requireAuth(req, res);
+      if (!acct) return;
+      const result = editMessage(acct.usernameKey, {
+        messageId: String(req.params.id || ''),
+        text: String(req.body?.text || ''),
+      });
+      if (!result.ok) {
+        res.status(result.status).json({ error: result.error });
+        return;
+      }
+      res.json({ message: result.message });
+    });
+
+    app.delete('/api/local-chat/messages/:id', (req, res) => {
+      const acct = requireAuth(req, res);
+      if (!acct) return;
+      const result = deleteMessage(acct.usernameKey, String(req.params.id || ''));
+      if (!result.ok) {
+        res.status(result.status).json({ error: result.error });
+        return;
+      }
+      res.json({ ok: true, roomId: result.roomId, messageId: result.messageId });
+    });
+
+    app.post('/api/local-chat/reports', (req, res) => {
+      const acct = requireAuth(req, res);
+      if (!acct) return;
+      const result = reportMessage(acct.usernameKey, {
+        messageId: String(req.body?.messageId || ''),
+        reason: typeof req.body?.reason === 'string' ? req.body.reason : '',
+      });
+      if (!result.ok) {
+        res.status(result.status).json({ error: result.error });
+        return;
+      }
+      res.status(201).json({ report: result.report });
+    });
+
+    app.post('/api/local-chat/moderation/role', (req, res) => {
+      const acct = requireAuth(req, res);
+      if (!acct) return;
+      const role = req.body?.role === 'moderator' ? 'moderator' : 'member';
+      const result = setUserRole(acct.usernameKey, String(req.body?.targetUsername || ''), role);
+      if (!result.ok) {
+        res.status(result.status).json({ error: result.error });
+        return;
+      }
+      res.json({ user: result.user });
+    });
+
+    app.post('/api/local-chat/moderation/mute', (req, res) => {
+      const acct = requireAuth(req, res);
+      if (!acct) return;
+      const rawDuration = req.body?.durationMinutes;
+      const durationMinutes =
+        rawDuration === null || rawDuration === undefined
+          ? null
+          : Number(rawDuration);
+      if (durationMinutes !== null && !Number.isFinite(durationMinutes)) {
+        res.status(400).json({ error: 'Invalid mute duration.' });
+        return;
+      }
+      const result = setUserMute(
+        acct.usernameKey,
+        String(req.body?.targetUsername || ''),
+        durationMinutes
+      );
+      if (!result.ok) {
+        res.status(result.status).json({ error: result.error });
+        return;
+      }
+      res.json({ user: result.user });
+    });
+
+    app.post('/api/local-chat/moderation/ban', (req, res) => {
+      const acct = requireAuth(req, res);
+      if (!acct) return;
+      const result = setUserBan(
+        acct.usernameKey,
+        String(req.body?.targetUsername || ''),
+        Boolean(req.body?.banned)
+      );
+      if (!result.ok) {
+        res.status(result.status).json({ error: result.error });
+        return;
+      }
+      res.json({ user: result.user });
+    });
+
+    app.put('/api/local-chat/moderation/settings', (req, res) => {
+      const acct = requireAuth(req, res);
+      if (!acct) return;
+      const patch: Partial<ChatModerationSettings> = {};
+      if (Array.isArray(req.body?.blockedWords)) {
+        patch.blockedWords = req.body.blockedWords.map((w: unknown) => String(w || ''));
+      }
+      if (typeof req.body?.slowModeSeconds === 'number') {
+        patch.slowModeSeconds = req.body.slowModeSeconds;
+      }
+      if (Array.isArray(req.body?.lockedRoomIds)) {
+        patch.lockedRoomIds = req.body.lockedRoomIds.map((id: unknown) => String(id || ''));
+      }
+      const result = updateModerationSettings(acct.usernameKey, patch);
+      if (!result.ok) {
+        res.status(result.status).json({ error: result.error });
+        return;
+      }
+      res.json({ moderation: result.moderation });
+    });
+
+    app.post('/api/local-chat/moderation/clear-room', (req, res) => {
+      const acct = requireAuth(req, res);
+      if (!acct) return;
+      const result = clearRoomMessages(acct.usernameKey, String(req.body?.roomId || ''));
+      if (!result.ok) {
+        res.status(result.status).json({ error: result.error });
+        return;
+      }
+      res.json({ ok: true, roomId: result.roomId });
+    });
+
+    app.post('/api/local-chat/moderation/reports/:id/resolve', (req, res) => {
+      const acct = requireAuth(req, res);
+      if (!acct) return;
+      const status = req.body?.status === 'dismissed' ? 'dismissed' : 'resolved';
+      const result = resolveReport(
+        acct.usernameKey,
+        String(req.params.id || ''),
+        status,
+        Boolean(req.body?.deleteMessageToo)
+      );
+      if (!result.ok) {
+        res.status(result.status).json({ error: result.error });
+        return;
+      }
+      res.json({ report: result.report });
+    });
+  };
+
+  const chatWss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 });
+
+  chatWss.on('connection', (ws: WebSocket) => {
+    let authedMeta: AuthedSocketMeta | null = null;
+    const authTimeout = setTimeout(() => {
+      if (!authedMeta && ws.readyState === WebSocket.OPEN) {
+        sendEvent(ws, { type: 'auth:error', error: 'Authentication timeout.' });
+        ws.close(4001, 'Auth timeout');
+      }
+    }, 8000);
+
+    ws.on('message', (raw) => {
+      let evt: ChatWsClientEvent;
+      try {
+        evt = JSON.parse(String(raw)) as ChatWsClientEvent;
+      } catch {
+        return;
+      }
+      if (!evt || typeof evt !== 'object' || typeof evt.type !== 'string') return;
+
+      if (evt.type === 'ping') {
+        sendEvent(ws, { type: 'pong' });
+        return;
+      }
+
+      if (evt.type === 'auth') {
+        const acct = verifyToken(String(evt.token || ''));
+        if (!acct) {
+          sendEvent(ws, { type: 'auth:error', error: 'Invalid or expired session.' });
+          ws.close(4003, 'Unauthorized');
+          return;
+        }
+        clearTimeout(authTimeout);
+        if (authedMeta) {
+          authedSockets.delete(authedMeta);
+        }
+        authedMeta = {
+          ws,
+          usernameKey: acct.usernameKey,
+          username: acct.username,
+          token: String(evt.token || ''),
+        };
+        authedSockets.add(authedMeta);
+        const state = getStateForUser(acct.usernameKey);
+        if (state) {
+          sendEvent(ws, { type: 'auth:ok', state });
+        }
+        broadcastPresence();
+        return;
+      }
+
+      if (!authedMeta) {
+        sendEvent(ws, { type: 'auth:error', error: 'Please sign in first.' });
+        return;
+      }
+
+      if (evt.type === 'message:send') {
+        const result = sendMessage(authedMeta.usernameKey, {
+          roomId: String(evt.roomId || ''),
+          text: String(evt.text || ''),
+        });
+        if (!result.ok) {
+          sendEvent(ws, { type: 'error', error: result.error });
+        }
+        return;
+      }
+
+      if (evt.type === 'message:edit') {
+        const result = editMessage(authedMeta.usernameKey, {
+          messageId: String(evt.messageId || ''),
+          text: String(evt.text || ''),
+        });
+        if (!result.ok) {
+          sendEvent(ws, { type: 'error', error: result.error });
+        }
+        return;
+      }
+
+      if (evt.type === 'message:delete') {
+        const result = deleteMessage(authedMeta.usernameKey, String(evt.messageId || ''));
+        if (!result.ok) {
+          sendEvent(ws, { type: 'error', error: result.error });
+        }
+        return;
+      }
+
+      if (evt.type === 'typing') {
+        const acct = accounts.get(authedMeta.usernameKey);
+        if (!acct || acct.banned || isUserMuted(acct)) return;
+        const room = rooms.find((r) => r.id === String(evt.roomId || ''));
+        if (!room || !canAccessRoom(room, authedMeta.usernameKey)) return;
+        broadcastToRoom(
+          room,
+          {
+            type: 'typing:update',
+            roomId: room.id,
+            username: authedMeta.username,
+            usernameKey: authedMeta.usernameKey,
+            isTyping: Boolean(evt.isTyping),
+          },
+          ws
+        );
+      }
+    });
+
+    ws.on('close', () => {
+      clearTimeout(authTimeout);
+      if (authedMeta) {
+        authedSockets.delete(authedMeta);
+        authedMeta = null;
+        broadcastPresence();
+      }
+    });
+  });
+
+  const handleWebSocketUpgrade = (req: IncomingMessage, socket: Duplex, head: Buffer) => {
+    chatWss.handleUpgrade(req, socket, head, (ws) => {
+      chatWss.emit('connection', ws, req);
+    });
+  };
+
+  return {
+    register,
+    login,
+    logout,
+    verifyToken,
+    getStateForUser,
+    createChannel,
+    openOrCreateDm,
+    sendMessage,
+    editMessage,
+    deleteMessage,
+    setUserRole,
+    setUserMute,
+    setUserBan,
+    updateModerationSettings,
+    clearRoomMessages,
+    reportMessage,
+    resolveReport,
+    mountExpressRoutes,
+    handleWebSocketUpgrade,
+  };
+}

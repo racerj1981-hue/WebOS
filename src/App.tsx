@@ -91,7 +91,10 @@ import { SnippingOverlay } from './components/SnippingOverlay';
 import { ProjectFlyout } from './components/ProjectFlyout';
 import { LiveCaptionsBar } from './components/LiveCaptionsBar';
 import { WinverDialog } from './components/WinverDialog';
+import { GameBarOverlay } from './components/GameBarOverlay';
+import { MagnifierBar } from './components/MagnifierBar';
 import { isImageFileName, resolveRunCommand } from './utils/win11AppsLogic';
+import { detectActiveMediaSession, stepMagnifierZoom } from './utils/win11PowerFeatures';
 
 export default function App() {
   const fs = useMemo(() => new VirtualFileSystem(), []);
@@ -244,6 +247,21 @@ export default function App() {
     };
   }, []);
 
+  // Live Chrome / YouTube tab metadata for Windows 11 Quick Settings SMTC card
+  const [browserMediaMeta, setBrowserMediaMeta] = useState<{ title: string; url: string } | null>(null);
+  useEffect(() => {
+    const onMediaUpdate = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ title?: string; url?: string }>).detail;
+      if (!detail) return;
+      setBrowserMediaMeta({
+        title: (detail.title || '').trim(),
+        url: (detail.url || '').trim(),
+      });
+    };
+    window.addEventListener('win11-media-session-update', onMediaUpdate);
+    return () => window.removeEventListener('win11-media-session-update', onMediaUpdate);
+  }, []);
+
   // Taskbar Pinned Apps State synced across Desktop, Start Menu & Taskbar
   const [pinnedAppIds, setPinnedAppIds] = useState<TaskbarPinId[]>(() => loadPinnedAppIds());
 
@@ -344,6 +362,9 @@ export default function App() {
   const [projectMode, setProjectMode] = useState<ProjectDisplayMode>('pc-only');
   const [isLiveCaptionsOpen, setIsLiveCaptionsOpen] = useState<boolean>(false);
   const [liveCaptionText, setLiveCaptionText] = useState<string>('Ready to caption system audio in real time.');
+  const [isGameBarOpen, setIsGameBarOpen] = useState<boolean>(false);
+  const [isMagnifierOpen, setIsMagnifierOpen] = useState<boolean>(false);
+  const [magnifierZoom, setMagnifierZoom] = useState<number>(100);
   const [focusSession, setFocusSession] = useState<{ running: boolean; remaining: number }>({
     running: false,
     remaining: 1800,
@@ -387,6 +408,7 @@ export default function App() {
     setIsClipboardOpen(false);
     setIsWinXOpen(false);
     setIsProjectOpen(false);
+    setIsGameBarOpen(false);
   }, []);
 
   // Windows State
@@ -1046,6 +1068,30 @@ export default function App() {
         return;
       }
 
+      // Win+G (and Alt+Shift+G) Windows 11 Xbox Game Bar
+      if (((e.metaKey && !e.ctrlKey) || (e.altKey && e.shiftKey)) && e.key.toLowerCase() === 'g') {
+        e.preventDefault();
+        setIsGameBarOpen((prev) => !prev);
+        return;
+      }
+
+      // Win+= / Win+- (and Alt+Shift+= / Alt+Shift+-) Windows 11 Magnifier
+      if (((e.metaKey && !e.ctrlKey) || (e.altKey && e.shiftKey)) && (e.key === '=' || e.key === '+')) {
+        e.preventDefault();
+        setIsMagnifierOpen(true);
+        setMagnifierZoom((z) => stepMagnifierZoom(z, 'in'));
+        return;
+      }
+      if (((e.metaKey && !e.ctrlKey) || (e.altKey && e.shiftKey)) && e.key === '-') {
+        e.preventDefault();
+        setMagnifierZoom((z) => {
+          const next = stepMagnifierZoom(z, 'out');
+          if (next <= 100) setIsMagnifierOpen(false);
+          return next;
+        });
+        return;
+      }
+
       const isMeta = e.metaKey || e.ctrlKey;
 
       if (e.key === 'Meta' && !e.ctrlKey && !e.altKey) {
@@ -1293,7 +1339,18 @@ export default function App() {
         isDark={isDark}
       />
 
-      {/* Main Desktop Surface (Scoped to Active Virtual Desktop) */}
+      {/* Main Desktop Surface (Scoped to Active Virtual Desktop, with Magnifier Zoom) */}
+      <div
+        className="w-full h-full transition-transform duration-200 ease-out"
+        style={
+          magnifierZoom !== 100
+            ? {
+                transform: `scale(${magnifierZoom / 100})`,
+                transformOrigin: 'center top',
+              }
+            : undefined
+        }
+      >
       <Desktop
         settings={settings}
         onUpdateSettings={updateSettings}
@@ -1330,6 +1387,7 @@ export default function App() {
         onDismissSnapAssist={() => setSnapAssist(null)}
         desktopSwitchAnim={desktopSwitchAnim}
       />
+      </div>
 
       {/* Windows 11 App Installer Wizard for downloaded .exe / .msi / packages */}
       {pendingInstaller && (
@@ -1434,6 +1492,61 @@ export default function App() {
         onOpenProjectFlyout={() => {
           closeAllFlyouts();
           setIsProjectOpen(true);
+        }}
+        activeMediaSession={(() => {
+          const base = detectActiveMediaSession(windows);
+          if (!base) return null;
+          if (browserMediaMeta?.title) {
+            const isYt = /youtube\.com|youtu\.be/i.test(browserMediaMeta.url) || /youtube/i.test(browserMediaMeta.title);
+            const cleanTitle = browserMediaMeta.title.replace(/\s*-\s*YouTube$/i, '').trim() || base.title;
+            return {
+              ...base,
+              title: cleanTitle,
+              sourceApp: isYt ? 'YouTube • Google Chrome' : base.sourceApp,
+              isYouTube: isYt,
+            };
+          }
+          return base;
+        })()}
+        onMediaCommand={(action) => {
+          window.dispatchEvent(new CustomEvent('win11-media-command', { detail: { action } }));
+        }}
+        magnifierOpen={isMagnifierOpen}
+        onToggleMagnifier={() => {
+          setIsMagnifierOpen((prev) => {
+            const next = !prev;
+            setMagnifierZoom(next ? 125 : 100);
+            return next;
+          });
+        }}
+        onOpenGameBar={() => {
+          closeAllFlyouts();
+          setIsGameBarOpen(true);
+        }}
+        isDark={isDark}
+      />
+
+      {/* Windows 11 Xbox Game Bar Overlay (Win+G) + Pinned Performance HUD */}
+      <GameBarOverlay
+        isOpen={isGameBarOpen}
+        onClose={() => setIsGameBarOpen(false)}
+        volume={settings.volume}
+        onVolumeChange={(v) => updateSettings({ volume: v })}
+        openWindowCount={windows.length}
+        onTakeScreenshot={() => setIsSnippingOpen(true)}
+        onNotify={pushNotification}
+      />
+
+      {/* Windows 11 Magnifier Floating Bar (Win+= / Win+-) */}
+      <MagnifierBar
+        isOpen={isMagnifierOpen}
+        zoom={magnifierZoom}
+        onZoomIn={() => setMagnifierZoom((z) => stepMagnifierZoom(z, 'in'))}
+        onZoomOut={() => setMagnifierZoom((z) => stepMagnifierZoom(z, 'out'))}
+        onReset={() => setMagnifierZoom(100)}
+        onClose={() => {
+          setIsMagnifierOpen(false);
+          setMagnifierZoom(100);
         }}
         isDark={isDark}
       />
@@ -1700,6 +1813,10 @@ export default function App() {
         onOpenSnipping={() => {
           closeAllFlyouts();
           setIsSnippingOpen(true);
+        }}
+        onOpenGameBar={() => {
+          closeAllFlyouts();
+          setIsGameBarOpen(true);
         }}
         onOpenRun={() => {
           closeAllFlyouts();

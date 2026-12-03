@@ -685,6 +685,7 @@ test('Store catalog includes all uninstallable pre-installed apps and getVisible
     'sc-calc',
     'sc-clock',
     'sc-stickynotes',
+    'sc-chat',
     'sc-cmd',
     'sc-taskmgr',
     'sc-blender',

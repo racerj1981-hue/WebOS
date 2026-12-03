@@ -19,11 +19,15 @@ import {
   Volume2,
   Square,
   RotateCw,
+  Search,
+  Settings,
+  X,
 } from 'lucide-react';
 import {
   BrowserRenderEngine,
   BROWSER_RENDER_ENGINES,
   buildRenderEngineUrl,
+  isDirectFrameBlockedHost,
   resolveSafeRenderEngine,
   PLAYABLE_IFRAME_ALLOW_POLICY,
 } from '../../../utils/siteCompatibility';
@@ -31,8 +35,10 @@ import {
   isStaticHostingWithoutBackend,
   isTrustedProxyMessageOrigin,
   resolveBackendUrl,
+  resolveFaviconUrl,
   resolveStealthBackendUrl,
   resolveStaticBrowserTarget,
+  resolveStaticHostFrameStrategy,
 } from '../../../utils/githubHosting';
 import { encodeStealthProxyUrl } from '../../../utils/stealthTransport';
 
@@ -126,6 +132,8 @@ export const UnblockedWebReader: React.FC<UnblockedWebReaderProps> = ({
   const [isSpeaking, setIsSpeaking] = useState<boolean>(false);
   const [copied, setCopied] = useState<boolean>(false);
   const [localReloadCounter, setLocalReloadCounter] = useState<number>(0);
+  const [forceStaticDirectFrame, setForceStaticDirectFrame] = useState<boolean>(false);
+  const [dismissStaticBanner, setDismissStaticBanner] = useState<boolean>(false);
   const iframeRef = useRef<HTMLIFrameElement>(null);
 
   const cleanUrl = strippedUrl.startsWith('http') ? strippedUrl : `https://${strippedUrl}`;
@@ -135,6 +143,11 @@ export const UnblockedWebReader: React.FC<UnblockedWebReaderProps> = ({
   } catch {
     domain = cleanUrl.split('/')[0] || 'web';
   }
+
+  useEffect(() => {
+    setForceStaticDirectFrame(false);
+    setDismissStaticBanner(false);
+  }, [cleanUrl, navVersion]);
 
   const [directFrameCheck, setDirectFrameCheck] = useState<{
     url: string;
@@ -147,6 +160,15 @@ export const UnblockedWebReader: React.FC<UnblockedWebReaderProps> = ({
 
   const staticNoBackend = isStaticHostingWithoutBackend();
   const staticTarget = staticNoBackend ? resolveStaticBrowserTarget(cleanUrl) : null;
+  const staticStrategy = staticNoBackend
+    ? resolveStaticHostFrameStrategy(cleanUrl, isDirectFrameBlockedHost(cleanUrl))
+    : null;
+  const showStaticBlockedCard =
+    staticNoBackend &&
+    viewMode !== 'reader' &&
+    viewMode !== 'source' &&
+    staticStrategy === 'frame-blocked' &&
+    !forceStaticDirectFrame;
 
   // When Direct Frame is requested on an unknown host, verify via /api/frame-check before
   // ever putting a raw third-party URL into <iframe src> (prevents "<host> refused to connect.").
@@ -188,7 +210,9 @@ export const UnblockedWebReader: React.FC<UnblockedWebReaderProps> = ({
       directFrameCheck.status !== 'allowed');
 
   const resolvedEngine: WebReaderViewMode = staticNoBackend
-    ? 'direct'
+    ? viewMode === 'reader' || viewMode === 'source'
+      ? viewMode
+      : 'direct'
     : viewMode === 'direct' && directAutoProtected
     ? 'proxy'
     : staticSafeEngine;
@@ -223,13 +247,13 @@ export const UnblockedWebReader: React.FC<UnblockedWebReaderProps> = ({
   const iframeSrc = lockedSrcRef.current.src;
 
   useEffect(() => {
-    setProxyLoading(true);
+    setProxyLoading(!showStaticBlockedCard);
     setProxyError(null);
-  }, [tabId, navVersion, effectiveReload, resolvedEngine]);
+  }, [tabId, navVersion, effectiveReload, resolvedEngine, showStaticBlockedCard]);
 
   useEffect(() => {
-    onLoadingChange?.(isIframeViewMode && proxyLoading);
-  }, [proxyLoading, isIframeViewMode, onLoadingChange]);
+    onLoadingChange?.(isIframeViewMode && !showStaticBlockedCard && proxyLoading);
+  }, [proxyLoading, isIframeViewMode, showStaticBlockedCard, onLoadingChange]);
 
   useEffect(() => {
     if (!isIframeViewMode) return;
@@ -332,7 +356,11 @@ export const UnblockedWebReader: React.FC<UnblockedWebReaderProps> = ({
       })
       .catch(() => {
         if (!cancelled) {
-          setSourceCode('<!-- Failed to load source through proxy -->');
+          setSourceCode(
+            staticNoBackend
+              ? `<!-- Direct cross-origin source fetch was blocked by ${domain}'s CORS policy on static hosting.\n     Open ${cleanUrl} in a new browser tab or configure a companion backend in chrome://settings/proxy. -->`
+              : '<!-- Failed to load source through proxy -->'
+          );
           setSourceLoading(false);
         }
       });
@@ -514,11 +542,159 @@ export const UnblockedWebReader: React.FC<UnblockedWebReaderProps> = ({
       )}
 
       {/* VIEW MODE 1: FULL-BLEED CHROME WEB VIEWPORT (Proxy / Direct / Mobile / Archive) */}
-      {isIframeViewMode && (
+      {isIframeViewMode && showStaticBlockedCard && (
+        <div
+          data-testid="static-host-fallback-card"
+          className={`flex-1 w-full overflow-y-auto flex items-center justify-center p-6 select-text ${
+            isDark ? 'bg-[#202124] text-[#e8eaed]' : 'bg-[#f8f9fa] text-[#202124]'
+          }`}
+        >
+          <div
+            className={`w-full max-w-lg rounded-2xl border p-6 sm:p-7 shadow-sm flex flex-col gap-5 ${
+              isDark ? 'bg-[#292a2d] border-white/[0.1]' : 'bg-white border-black/[0.08]'
+            }`}
+          >
+            <div className="flex items-start gap-3.5">
+              <div
+                className={`w-11 h-11 rounded-xl border flex items-center justify-center shrink-0 overflow-hidden ${
+                  isDark ? 'bg-[#202124] border-white/[0.1]' : 'bg-[#f1f3f4] border-black/[0.08]'
+                }`}
+              >
+                <img
+                  src={resolveFaviconUrl(domain)}
+                  alt=""
+                  className="w-6 h-6 object-contain"
+                  onError={(e) => {
+                    (e.currentTarget as HTMLImageElement).style.display = 'none';
+                  }}
+                />
+              </div>
+              <div className="min-w-0 flex-1">
+                <h2 className="text-[16px] font-semibold leading-snug truncate">{domain}</h2>
+                <p
+                  className={`text-[12px] truncate mt-0.5 ${
+                    isDark ? 'text-[#9aa0a6]' : 'text-[#5f6368]'
+                  }`}
+                >
+                  {cleanUrl}
+                </p>
+              </div>
+            </div>
+
+            <div
+              className={`rounded-xl p-3.5 text-[12.5px] leading-relaxed border ${
+                isDark
+                  ? 'bg-[#202124]/80 border-white/[0.08] text-[#bdc1c6]'
+                  : 'bg-[#f8f9fa] border-black/[0.06] text-[#3c4043]'
+              }`}
+            >
+              <strong className={isDark ? 'text-white' : 'text-[#202124]'}>{domain}</strong> blocks
+              being embedded inside an iframe (<code className="text-[11px]">X-Frame-Options</code>{' '}
+              / <code className="text-[11px]">CSP</code>) when this app runs on static hosting
+              (such as GitHub Pages) without a connected server backend.
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              <a
+                href={cleanUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[#1a73e8] hover:bg-[#1765cc] text-white text-[13px] font-medium transition shadow-xs"
+              >
+                <ExternalLink size={14} />
+                <span>Open {domain} in New Tab</span>
+              </a>
+
+              <button
+                type="button"
+                onClick={() => onNavigate(`google://search?q=${encodeURIComponent(domain)}`)}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-[12.5px] font-medium border transition cursor-pointer ${
+                  isDark
+                    ? 'border-white/[0.14] hover:bg-white/[0.08] text-[#e8eaed]'
+                    : 'border-black/[0.12] hover:bg-black/[0.04] text-[#202124]'
+                }`}
+              >
+                <Search size={13} />
+                <span>Search {domain}</span>
+              </button>
+            </div>
+
+            <div
+              className={`pt-3 border-t flex flex-wrap items-center justify-between gap-2 text-[11.5px] ${
+                isDark ? 'border-white/[0.08] text-[#9aa0a6]' : 'border-black/[0.08] text-[#5f6368]'
+              }`}
+            >
+              <button
+                type="button"
+                onClick={() => setForceStaticDirectFrame(true)}
+                className="hover:underline cursor-pointer"
+              >
+                Try embedded frame anyway
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('chrome://settings/proxy', 'Settings')}
+                className="inline-flex items-center gap-1 text-[#1a73e8] dark:text-[#8ab4f8] hover:underline font-medium cursor-pointer"
+              >
+                <Settings size={12} />
+                <span>Connect Backend Server</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {isIframeViewMode && !showStaticBlockedCard && (
         <div className="flex-1 w-full flex flex-col relative overflow-hidden bg-white dark:bg-neutral-900">
           {!hideToolbar && proxyLoading && (
             <div className="absolute top-0 left-0 right-0 h-[2px] bg-blue-500/20 overflow-hidden z-20">
               <div className="h-full bg-[#1a73e8] animate-pulse w-full" />
+            </div>
+          )}
+
+          {staticNoBackend && !dismissStaticBanner && staticStrategy !== 'youtube-embed' && (
+            <div
+              data-testid="static-host-direct-banner"
+              className={`px-3 py-1.5 border-b text-[11.5px] flex flex-wrap items-center justify-between gap-2 shrink-0 ${
+                isDark
+                  ? 'bg-[#292a2d] border-white/[0.08] text-[#bdc1c6]'
+                  : 'bg-[#f1f3f4] border-black/[0.08] text-[#3c4043]'
+              }`}
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <Globe size={13} className="text-[#1a73e8] dark:text-[#8ab4f8] shrink-0" />
+                <span className="truncate">
+                  Static hosting mode — if <strong>{domain}</strong> refuses to connect inside this
+                  frame, open it directly:
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <a
+                  href={cleanUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#1a73e8] hover:bg-[#1765cc] text-white font-medium text-[11px] transition"
+                >
+                  <ExternalLink size={11} />
+                  <span>Open in New Tab</span>
+                </a>
+                <button
+                  type="button"
+                  onClick={() => onNavigate(`google://search?q=${encodeURIComponent(domain)}`)}
+                  className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-black/[0.06] dark:bg-white/[0.1] hover:bg-black/[0.1] dark:hover:bg-white/[0.16] font-medium text-[11px] cursor-pointer"
+                >
+                  <Search size={11} />
+                  <span>Search</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDismissStaticBanner(true)}
+                  aria-label="Dismiss static hosting notice"
+                  className="p-0.5 rounded-full hover:bg-black/[0.08] dark:hover:bg-white/[0.12] cursor-pointer"
+                >
+                  <X size={12} />
+                </button>
+              </div>
             </div>
           )}
 
@@ -529,6 +705,15 @@ export const UnblockedWebReader: React.FC<UnblockedWebReaderProps> = ({
                 <span>Could not load {domain} normally. Try another engine:</span>
               </div>
               <div className="flex items-center gap-1.5 flex-wrap">
+                <a
+                  href={cleanUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-2.5 py-1 rounded-full bg-black/5 dark:bg-white/10 hover:bg-black/10 font-medium flex items-center gap-1"
+                >
+                  <ExternalLink size={11} />
+                  <span>Open in New Tab</span>
+                </a>
                 <button
                   type="button"
                   onClick={handleReload}
@@ -537,27 +722,31 @@ export const UnblockedWebReader: React.FC<UnblockedWebReaderProps> = ({
                   <RotateCw size={11} />
                   <span>Retry</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setViewMode('mobile')}
-                  className="px-2.5 py-1 rounded-full bg-black/5 dark:bg-white/10 hover:bg-black/10 font-medium cursor-pointer"
-                >
-                  Mobile Engine
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setViewMode('archive')}
-                  className="px-2.5 py-1 rounded-full bg-black/5 dark:bg-white/10 hover:bg-black/10 font-medium cursor-pointer"
-                >
-                  Web Archive
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setViewMode('reader')}
-                  className="px-2.5 py-1 rounded-full bg-[#1a73e8] text-white font-semibold hover:bg-[#1557b0] cursor-pointer"
-                >
-                  Reader Mode
-                </button>
+                {!staticNoBackend && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setViewMode('mobile')}
+                      className="px-2.5 py-1 rounded-full bg-black/5 dark:bg-white/10 hover:bg-black/10 font-medium cursor-pointer"
+                    >
+                      Mobile Engine
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setViewMode('archive')}
+                      className="px-2.5 py-1 rounded-full bg-black/5 dark:bg-white/10 hover:bg-black/10 font-medium cursor-pointer"
+                    >
+                      Web Archive
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setViewMode('reader')}
+                      className="px-2.5 py-1 rounded-full bg-[#1a73e8] text-white font-semibold hover:bg-[#1557b0] cursor-pointer"
+                    >
+                      Reader Mode
+                    </button>
+                  </>
+                )}
               </div>
             </div>
           )}
@@ -587,7 +776,7 @@ export const UnblockedWebReader: React.FC<UnblockedWebReaderProps> = ({
             }
           >
             <iframe
-              key={`${tabId}-${navVersion}-${effectiveReload}-${resolvedEngine}`}
+              key={`${tabId}-${navVersion}-${effectiveReload}-${resolvedEngine}-${forceStaticDirectFrame ? 'forced' : 'auto'}`}
               ref={(el) => {
                 iframeRef.current = el;
                 iframeRefCallback?.(el);

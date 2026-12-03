@@ -60,6 +60,7 @@ const BASE_APPS: SearchAppEntry[] = [
   { name: 'Photos', appId: 'photos', icon: 'photos', publisher: 'Windows Photo Gallery & Editor' },
   { name: 'Clock', appId: 'clock', icon: 'clock', publisher: 'Focus Sessions, Timer & World Clock' },
   { name: 'Sticky Notes', appId: 'stickynotes', icon: 'stickynotes', publisher: 'Quick Notes & Checklists' },
+  { shortcutId: 'sc-chat', name: 'Local Chat', appId: 'chat', icon: 'chat', publisher: 'Local Multi-User Messaging' },
   { shortcutId: 'sc-blender', name: 'Blender 4.2', appId: 'blender', icon: 'blender', publisher: 'Blender Foundation' },
   { shortcutId: 'sc-notepad', name: 'Notepad', appId: 'notepad', icon: 'notepad', publisher: 'Windows Accessories' },
   { shortcutId: 'sc-calc', name: 'Calculator', appId: 'calc', icon: 'calc', publisher: 'Windows Accessories' },

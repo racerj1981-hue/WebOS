@@ -999,6 +999,33 @@ export const BrowserApp: React.FC<{
     }
   };
 
+  useEffect(() => {
+    const onMediaCmd = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ action?: 'play-pause' | 'prev' | 'next' }>).detail;
+      if (!detail?.action) return;
+      const frame = tabIframesRef.current.get(activeTab.id);
+      try {
+        frame?.contentWindow?.postMessage(
+          { type: 'WIN11_MEDIA_COMMAND', action: detail.action },
+          window.location.origin
+        );
+      } catch {}
+    };
+    window.addEventListener('win11-media-command', onMediaCmd);
+    return () => window.removeEventListener('win11-media-command', onMediaCmd);
+  }, [activeTab.id]);
+
+  useEffect(() => {
+    window.dispatchEvent(
+      new CustomEvent('win11-media-session-update', {
+        detail: {
+          title: activeTab.title || 'Google Chrome',
+          url: activeTab.url || '',
+        },
+      })
+    );
+  }, [activeTab.id, activeTab.title, activeTab.url]);
+
   const handleSavePendingPassword = () => {
     if (!pendingPasswordCapture) return;
     const cap = pendingPasswordCapture;

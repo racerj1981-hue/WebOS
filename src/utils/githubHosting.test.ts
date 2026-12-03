@@ -17,8 +17,10 @@ import {
   resolveFaviconUrl,
   markRuntimeBackendUnavailable,
   resetRuntimeBackendUnavailable,
+  resolveStaticHostFrameStrategy,
 } from './githubHosting';
-import { resolveBrowserDestination } from './browserNavigation';
+import { resolveBrowserDestination, sanitizeWikipediaHtml } from './browserNavigation';
+import { isDirectFrameBlockedHost } from './siteCompatibility';
 
 test('resolvePublicAssetUrl resolves root-relative assets cleanly under ./ and GitHub Pages subpaths', () => {
   assert.equal(resolvePublicAssetUrl('/assets/bloom_light.jpg', './'), './assets/bloom_light.jpg');
@@ -109,13 +111,23 @@ test('resolveFaviconUrl uses Google S2 favicons on static GitHub Pages and backe
   );
 });
 
-test('resolveBrowserDestination routes searches and Wikipedia to built-in CORS viewers in static GitHub Pages mode', () => {
+test('resolveBrowserDestination routes searches, Google home, and Wikipedia cleanly in static GitHub Pages mode', () => {
   try {
     markRuntimeBackendUnavailable();
     const searchDest = resolveBrowserDestination('Windows 11');
     assert.ok(searchDest);
     assert.equal(searchDest.type, 'search');
     assert.equal(searchDest.searchQuery, 'Windows 11');
+
+    const googleDest = resolveBrowserDestination('https://www.google.com/');
+    assert.ok(googleDest);
+    assert.equal(googleDest.type, 'home');
+    assert.equal(googleDest.url, 'chrome://newtab');
+
+    const wikiRootDest = resolveBrowserDestination('wikipedia.org');
+    assert.ok(wikiRootDest);
+    assert.equal(wikiRootDest.type, 'wiki');
+    assert.equal(wikiRootDest.url, 'https://en.wikipedia.org/wiki/Wikipedia');
 
     const wikiDest = resolveBrowserDestination('https://en.wikipedia.org/wiki/Windows_11');
     assert.ok(wikiDest);
@@ -124,4 +136,53 @@ test('resolveBrowserDestination routes searches and Wikipedia to built-in CORS v
     resetRuntimeBackendUnavailable();
   }
   assert.equal(resolveBrowserDestination('Windows 11')?.type, 'web');
+  assert.equal(resolveBrowserDestination('https://www.google.com/')?.type, 'web');
+});
+
+test('resolveStaticHostFrameStrategy distinguishes YouTube embeds, frame-blocked hosts, and embeddable sites', () => {
+  assert.equal(
+    resolveStaticHostFrameStrategy(
+      'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+      isDirectFrameBlockedHost('https://www.youtube.com/watch?v=dQw4w9WgXcQ')
+    ),
+    'youtube-embed'
+  );
+  assert.equal(
+    resolveStaticHostFrameStrategy(
+      'https://github.com/openai',
+      isDirectFrameBlockedHost('https://github.com/openai')
+    ),
+    'frame-blocked'
+  );
+  assert.equal(
+    resolveStaticHostFrameStrategy(
+      'https://www.youtube.com/',
+      isDirectFrameBlockedHost('https://www.youtube.com/')
+    ),
+    'frame-blocked'
+  );
+  assert.equal(
+    resolveStaticHostFrameStrategy(
+      'https://example.com/',
+      isDirectFrameBlockedHost('https://example.com/')
+    ),
+    'direct-iframe'
+  );
+});
+
+test('sanitizeWikipediaHtml uses direct HTTPS Wikimedia URLs in static GitHub Pages mode', () => {
+  const raw =
+    '<img src="//upload.wikimedia.org/wikipedia/commons/thumb/a/a9/Example.jpg/220px-Example.jpg" srcset="//upload.wikimedia.org/wikipedia/commons/a/a9/Example.jpg 2x" /><a href="/wiki/Windows_11">Win11</a>';
+  const staticOut = sanitizeWikipediaHtml(raw, false);
+  assert.ok(!staticOut.includes('/proxy/'), 'Static mode must not emit /proxy/ image URLs');
+  assert.ok(
+    staticOut.includes('src="https://upload.wikimedia.org/wikipedia/commons/thumb/a/a9/Example.jpg/220px-Example.jpg"')
+  );
+  assert.ok(
+    staticOut.includes('srcset="https://upload.wikimedia.org/wikipedia/commons/a/a9/Example.jpg 2x"')
+  );
+  assert.ok(staticOut.includes('data-wikilink="Windows_11"'));
+
+  const proxiedOut = sanitizeWikipediaHtml(raw, true);
+  assert.ok(proxiedOut.includes('/proxy/https/upload.wikimedia.org/'));
 });

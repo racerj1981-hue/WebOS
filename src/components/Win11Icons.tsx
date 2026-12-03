@@ -1466,6 +1466,42 @@ export const ClockIcon: React.FC<IconProps> = ({ className = '', size = 32 }) =>
   );
 };
 
+export const ChatIcon: React.FC<IconProps> = ({ className = '', size = 32 }) => {
+  const uid = React.useId().replace(/:/g, '');
+  return (
+    <svg width={size} height={size} viewBox="0 0 48 48" fill="none" className={`select-none ${className}`} aria-hidden="true">
+      <defs>
+        <linearGradient id={`chat-back-${uid}`} x1="16" y1="8" x2="43" y2="35" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#60CDFF" />
+          <stop offset="100%" stopColor="#0078D4" />
+        </linearGradient>
+        <linearGradient id={`chat-front-${uid}`} x1="5" y1="14" x2="36" y2="42" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#2899F5" />
+          <stop offset="55%" stopColor="#0078D4" />
+          <stop offset="100%" stopColor="#004E8C" />
+        </linearGradient>
+      </defs>
+      {/* Back secondary bubble */}
+      <path
+        d="M21 8H37C40.3137 8 43 10.6863 43 14V25C43 28.3137 40.3137 31 37 31H35L39.5 36.2C40 36.8 39.55 37.7 38.75 37.6L29.5 31H21C17.6863 31 15 28.3137 15 25V14C15 10.6863 17.6863 8 21 8Z"
+        fill={`url(#chat-back-${uid})`}
+      />
+      {/* Front primary Fluent chat bubble */}
+      <path
+        d="M11 14H29C32.3137 14 35 16.6863 35 20V31C35 34.3137 32.3137 37 29 37H19.2L10.4 42.3C9.65 42.75 8.75 42.05 9 41.2L10.8 36.8C7.5 36.4 5 33.9 5 31V20C5 16.6863 7.6863 14 11 14Z"
+        fill={`url(#chat-front-${uid})`}
+        stroke="#FFFFFF"
+        strokeOpacity="0.22"
+        strokeWidth="1"
+      />
+      {/* Crisp three-dot message indicator inside front bubble */}
+      <circle cx="14.5" cy="25.5" r="2.2" fill="#FFFFFF" fillOpacity="0.95" />
+      <circle cx="20" cy="25.5" r="2.2" fill="#FFFFFF" fillOpacity="0.95" />
+      <circle cx="25.5" cy="25.5" r="2.2" fill="#FFFFFF" fillOpacity="0.95" />
+    </svg>
+  );
+};
+
 export const StickyNotesIcon: React.FC<IconProps> = ({ className = '', size = 32 }) => {
   const uid = React.useId().replace(/:/g, '');
   return (
@@ -1607,6 +1643,8 @@ export const renderAppIcon = (iconName: string, size = 28, className = '') => {
       return <ClockIcon size={size} className={className} />;
     case 'stickynotes':
       return <StickyNotesIcon size={size} className={className} />;
+    case 'chat':
+      return <ChatIcon size={size} className={className} />;
     case 'solitaire':
       return <SolitaireIcon size={size} className={className} />;
     case 'webapp':

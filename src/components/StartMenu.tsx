@@ -249,6 +249,7 @@ export const StartMenu: React.FC<StartMenuProps> = ({
     { name: 'Terminal', appId: 'cmd', icon: 'terminal', managedId: 'cmd' },
     { name: 'Task Manager', appId: 'taskmgr', icon: 'taskmgr', managedId: 'taskmgr' },
     { name: 'Sticky Notes', appId: 'stickynotes', icon: 'stickynotes', managedId: 'stickynotes' },
+    { name: 'Local Chat', appId: 'chat', icon: 'chat', managedId: 'chat' },
     { name: 'OneDrive', appId: 'explorer', icon: 'onedrive', managedId: 'onedrive', launchParams: { initialFolderId: 'onedrive' } },
     { name: 'Clipboard', appId: 'notepad', icon: 'clipboard', customAction: 'clipboard' },
     { name: 'PowerShell', appId: 'cmd', icon: 'powershell', managedId: 'cmd', launchParams: { initialShell: 'powershell' } },

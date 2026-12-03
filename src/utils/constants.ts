@@ -223,6 +223,15 @@ export const APPS: Record<string, AppDefinition> = {
     defaultWidth: 740,
     defaultHeight: 520,
   },
+  chat: {
+    id: 'chat',
+    title: 'Local Chat',
+    iconName: 'chat',
+    pinned: true,
+    category: 'Productivity',
+    defaultWidth: 1040,
+    defaultHeight: 640,
+  },
   webapp: {
     id: 'webapp',
     title: 'Application',
@@ -246,6 +255,7 @@ export const DEFAULT_DESKTOP_SHORTCUTS: DesktopShortcut[] = [
   { id: 'sc-calc', appId: 'calc', name: 'Calculator', iconName: 'calc' },
   { id: 'sc-clock', appId: 'clock', name: 'Clock', iconName: 'clock' },
   { id: 'sc-stickynotes', appId: 'stickynotes', name: 'Sticky Notes', iconName: 'stickynotes' },
+  { id: 'sc-chat', appId: 'chat', name: 'Local Chat', iconName: 'chat' },
   { id: 'sc-cmd', appId: 'cmd', name: 'Terminal', iconName: 'terminal' },
   { id: 'sc-taskmgr', appId: 'taskmgr', name: 'Task Manager', iconName: 'taskmgr' },
   { id: 'sc-blender', appId: 'blender', name: 'Blender 4.2', iconName: 'blender' },

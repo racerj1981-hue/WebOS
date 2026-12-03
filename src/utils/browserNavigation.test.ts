@@ -81,6 +81,13 @@ test('resolveBrowserDestination resolves all chrome:// internal routes and built
     searchQuery: undefined,
   });
 
+  assert.deepEqual(resolveBrowserDestination('chrome://settings/proxy'), {
+    url: 'chrome://settings/proxy',
+    title: 'Settings',
+    type: 'internal',
+    searchQuery: undefined,
+  });
+
   assert.deepEqual(resolveBrowserDestination('chrome://version'), {
     url: 'chrome://version',
     title: 'About Version',

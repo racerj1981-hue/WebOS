@@ -372,7 +372,7 @@ export function splitSrcsetCandidates(rawSrcset: string): string[] {
   return candidates;
 }
 
-function rewriteSrcsetThroughProxy(rawSrcset: string): string {
+function rewriteSrcsetThroughProxy(rawSrcset: string, useProxy = true): string {
   return splitSrcsetCandidates(rawSrcset)
     .map((candidate) => {
       const trimmed = candidate.trim();
@@ -385,10 +385,11 @@ function rewriteSrcsetThroughProxy(rawSrcset: string): string {
         return `${normalized}${descriptor}`;
       }
       if (/^https?:\/\//i.test(normalized)) {
-        return `${toLinwizeProxyPath(normalized)}${descriptor}`;
+        return `${useProxy ? toLinwizeProxyPath(normalized) : normalized}${descriptor}`;
       }
       if (normalized.startsWith('/')) {
-        return `${toLinwizeProxyPath(`https://en.wikipedia.org${normalized}`)}${descriptor}`;
+        const abs = `https://en.wikipedia.org${normalized}`;
+        return `${useProxy ? toLinwizeProxyPath(abs) : abs}${descriptor}`;
       }
       return trimmed;
     })
@@ -396,7 +397,10 @@ function rewriteSrcsetThroughProxy(rawSrcset: string): string {
     .join(', ');
 }
 
-export function sanitizeWikipediaHtml(rawHtml: string): string {
+export function sanitizeWikipediaHtml(
+  rawHtml: string,
+  useProxy: boolean = !isStaticHostingWithoutBackend()
+): string {
   return rawHtml
     .replace(/href="\/wiki\//g, 'data-wikilink="')
     .replace(/\b(src|poster)\s*=\s*"([^"]*)"/gi, (_m, attr: string, rawVal: string) => {
@@ -405,18 +409,20 @@ export function sanitizeWikipediaHtml(rawHtml: string): string {
         return `${attr}="${val}"`;
       }
       if (val.startsWith('//')) {
-        return `${attr}="${toLinwizeProxyPath(`https:${val}`)}"`;
+        const abs = `https:${val}`;
+        return `${attr}="${useProxy ? toLinwizeProxyPath(abs) : abs}"`;
       }
       if (/^https?:\/\//i.test(val)) {
-        return `${attr}="${toLinwizeProxyPath(val)}"`;
+        return `${attr}="${useProxy ? toLinwizeProxyPath(val) : val}"`;
       }
       if (val.startsWith('/')) {
-        return `${attr}="${toLinwizeProxyPath(`https://en.wikipedia.org${val}`)}"`;
+        const abs = `https://en.wikipedia.org${val}`;
+        return `${attr}="${useProxy ? toLinwizeProxyPath(abs) : abs}"`;
       }
       return `${attr}="${val}"`;
     })
     .replace(/\bsrcset\s*=\s*"([^"]*)"/gi, (_m, rawVal: string) => {
-      return `srcset="${rewriteSrcsetThroughProxy(rawVal)}"`;
+      return `srcset="${rewriteSrcsetThroughProxy(rawVal, useProxy)}"`;
     });
 }
 
@@ -446,13 +452,43 @@ export function resolveBrowserDestination(
     lower === 'google.com' ||
     lower === 'www.google.com'
   ) {
-    targetType = 'web';
-    targetTitle = customTitle || 'Google';
-    clean = 'https://www.google.com/';
+    if (isStaticHostingWithoutBackend()) {
+      targetType = 'home';
+      targetTitle = customTitle || 'Google';
+      clean = 'chrome://newtab';
+    } else {
+      targetType = 'web';
+      targetTitle = customTitle || 'Google';
+      clean = 'https://www.google.com/';
+    }
+  } else if (
+    isStaticHostingWithoutBackend() &&
+    (lower === 'wikipedia.org' ||
+      lower === 'www.wikipedia.org' ||
+      lower === 'en.wikipedia.org' ||
+      lower === 'https://wikipedia.org' ||
+      lower === 'https://wikipedia.org/' ||
+      lower === 'https://www.wikipedia.org' ||
+      lower === 'https://www.wikipedia.org/' ||
+      lower === 'https://en.wikipedia.org' ||
+      lower === 'https://en.wikipedia.org/')
+  ) {
+    targetType = 'wiki';
+    targetTitle = customTitle || 'Wikipedia';
+    clean = 'https://en.wikipedia.org/wiki/Wikipedia';
   } else if (lower.startsWith('chrome://settings')) {
     targetType = 'internal';
     targetTitle = 'Settings';
-    clean = lower.includes('/help') || lower.includes('/about') ? 'chrome://settings/help' : 'chrome://settings';
+    clean =
+      lower.includes('/help') || lower.includes('/about')
+        ? 'chrome://settings/help'
+        : lower.includes('/proxy') || lower.includes('/tunnel')
+        ? 'chrome://settings/proxy'
+        : lower.includes('/search')
+        ? 'chrome://settings/search'
+        : lower.includes('/appearance')
+        ? 'chrome://settings/appearance'
+        : 'chrome://settings';
   } else if (lower.startsWith('chrome://history')) {
     targetType = 'internal';
     targetTitle = 'History';

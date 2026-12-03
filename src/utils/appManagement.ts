@@ -43,6 +43,7 @@ export const BUILT_IN_PROTECTED_SHORTCUT_IDS = new Set<string>([
   'sc-photos',
   'sc-clock',
   'sc-stickynotes',
+  'sc-chat',
 ]);
 
 export const BUILT_IN_PROTECTED_APP_IDS = new Set<string>([
@@ -58,6 +59,7 @@ export const BUILT_IN_PROTECTED_APP_IDS = new Set<string>([
   'photos',
   'clock',
   'stickynotes',
+  'chat',
 ]);
 
 export const MANAGED_APP_CATALOG: ManagedAppCatalogEntry[] = [
@@ -244,6 +246,22 @@ export const MANAGED_APP_CATALOG: ManagedAppCatalogEntry[] = [
     category: 'Productivity',
     rating: 4.7,
     description: 'Quick persistent notes with checklists, color themes, and instant search.',
+  },
+  {
+    id: 'chat',
+    name: 'Local Chat',
+    publisher: 'Local Multi-User Messaging',
+    version: '1.0.0',
+    size: '16 MB',
+    sizeBytes: 16 * 1024 * 1024,
+    iconName: 'chat',
+    shortcutId: 'sc-chat',
+    appId: 'chat',
+    isBuiltIn: true,
+    defaultInstalled: true,
+    category: 'Productivity',
+    rating: 4.9,
+    description: 'Real-time local messaging with username and password sign-in, channels, and direct messages.',
   },
 
   // Uninstallable optional apps (pre-installed on Desktop & Start, re-downloadable via Microsoft Store)

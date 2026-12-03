@@ -18,6 +18,7 @@ export type AppId =
   | 'photos'
   | 'clock'
   | 'stickynotes'
+  | 'chat'
   | 'webapp';
 
 export type SnapMode =

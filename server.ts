@@ -14,6 +14,7 @@ import os from 'os';
 import { fileURLToPath } from 'url';
 import { Readable } from 'stream';
 import zlib from 'zlib';
+import { createLocalChatService } from './src/utils/localChatServer';
 import {
   extractBalancedJsonVar,
   parseYouTubeVideosFromInitialData,
@@ -3980,31 +3981,129 @@ function getCompactedProxyBridgeTail(): string {
 
       var PLAY_PATH = 'M8 5.14v14l11-7-11-7z';
       var PAUSE_PATH = 'M6 5h4v14H6V5zm8 0h4v14h-4V5z';
+      var NEXT_PATH = 'M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z';
       var VOL_HIGH_PATH = 'M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z';
+      var VOL_LOW_PATH = 'M18.5 12c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM5 9v6h4l5 5V4L9 9H5z';
       var VOL_MUTE_PATH = 'M16.5 12c0-1.77-1.02-3.29-2.5-4.03v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51C20.63 14.91 21 13.5 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3L3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06c1.38-.31 2.63-.95 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4L9.91 6.09 12 8.18V4z';
+      var CC_PATH = 'M19 4H5c-1.11 0-2 .9-2 2v12c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm-8 7H9.5v-.5h-2v3h2V13H11v1c0 .55-.45 1-1 1H7c-.55 0-1-.45-1-1v-4c0-.55.45-1 1-1h3c.55 0 1 .45 1 1v1zm7 0h-1.5v-.5h-2v3h2V13H18v1c0 .55-.45 1-1 1h-3c-.55 0-1-.45-1-1v-4c0-.55.45-1 1-1h3c.55 0 1 .45 1 1v1z';
       var GEAR_PATH = 'M19.43 12.98c.04-.32.07-.64.07-.98s-.03-.66-.07-.98l2.11-1.65c.19-.15.24-.42.12-.64l-2-3.46c-.12-.22-.39-.3-.61-.22l-2.49 1c-.52-.4-1.08-.73-1.69-.98l-.38-2.65C14.46 2.18 14.25 2 14 2h-4c-.25 0-.46.18-.49.42l-.38 2.65c-.61.25-1.17.59-1.69.98l-2.49-1c-.23-.09-.49 0-.61.22l-2 3.46c-.13.22-.07.49.12.64l2.11 1.65c-.04.32-.07.65-.07.98s.03.66.07.98l-2.11 1.65c-.19.15-.24.42-.12.64l2 3.46c.12.22.39.3.61.22l2.49-1c.52.4 1.08.73 1.69.98l.38 2.65c.03.24.24.42.49.42h4c.25 0 .46-.18.49-.42l.38-2.65c.61-.25 1.17-.59 1.69-.98l2.49 1c.23.09.49 0 .61-.22l2-3.46c.12-.22.07-.49-.12-.64l-2.11-1.65zM12 15.5c-1.93 0-3.5-1.57-3.5-3.5s1.57-3.5 3.5-3.5 3.5 1.57 3.5 3.5-1.57 3.5-3.5 3.5z';
+      var MINIPLAYER_PATH = 'M19 11h-8v6h8v-6zm4 8V4.98C23 3.88 22.1 3 21 3H3c-1.1 0-2 .88-2 1.98V19c0 1.1.9 2 2 2h18c1.1 0 2-.9 2-2zm-2 .02H3V4.97h18v14.05z';
       var THEATER_PATH = 'M19 6H5c-1.1 0-2 .9-2 2v8c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2zm0 10H5V8h14v8z';
       var FS_ENTER_PATH = 'M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z';
       var FS_EXIT_PATH = 'M5 16h3v3h2v-5H5v2zm3-8H5v2h5V5H8v3zm6 11h2v-3h3v-2h-5v5zm2-11V5h-2v5h5V8h-3z';
 
-      // Gradient bottom bar
+      // Ambient mode subtle glow around standard watch player
+      var ambientEnabled = !isShortsMode;
+      function syncAmbientGlow() {
+        var inTheater = Boolean(document.querySelector('ytd-watch-flexy[theater]'));
+        if (ambientEnabled && !isShortsMode && !inTheater && !isMiniplayer) {
+          wrap.style.boxShadow = '0 0 88px -10px rgba(120, 140, 220, 0.34), 0 10px 32px rgba(0, 0, 0, 0.24)';
+        } else {
+          wrap.style.boxShadow = 'none';
+        }
+      }
+
+      // Double-click ±10s skip ripple overlay (left / right halves)
+      var skipRipple = document.createElement('div');
+      skipRipple.style.cssText = 'position:absolute;top:50%;transform:translateY(-50%);padding:18px 24px;border-radius:999px;background:rgba(0,0,0,0.58);color:#fff;font-size:13px;font-weight:500;display:flex;flex-direction:column;align-items:center;gap:4px;opacity:0;pointer-events:none;transition:opacity 0.22s ease;z-index:12;';
+      uiLayer.appendChild(skipRipple);
+      var skipRippleTimer = null;
+      function flashSkipRipple(dir, secs) {
+        skipRipple.style.left = dir < 0 ? '14%' : 'auto';
+        skipRipple.style.right = dir > 0 ? '14%' : 'auto';
+        skipRipple.innerHTML = '<span style="font-size:18px;letter-spacing:2px;">' + (dir < 0 ? '««' : '»»') + '</span><span>' + secs + ' seconds</span>';
+        skipRipple.style.opacity = '1';
+        if (skipRippleTimer) clearTimeout(skipRippleTimer);
+        skipRippleTimer = setTimeout(function() { skipRipple.style.opacity = '0'; }, 620);
+      }
+
+      // Captions toast banner (when CC toggled)
+      var ccEnabled = false;
+      var ccBanner = document.createElement('div');
+      ccBanner.style.cssText = 'position:absolute;left:50%;bottom:66px;transform:translateX(-50%);background:rgba(8,8,8,0.82);color:#fff;font-size:15px;line-height:1.35;padding:4px 12px;border-radius:4px;opacity:0;pointer-events:none;transition:opacity 0.16s ease;max-width:78%;text-align:center;z-index:11;';
+      uiLayer.appendChild(ccBanner);
+
+      // Stats for nerds overlay (right-click menu)
+      var statsBox = document.createElement('div');
+      statsBox.style.cssText = 'display:none;position:absolute;top:12px;left:12px;width:300px;background:rgba(15,15,15,0.86);backdrop-filter:blur(6px);color:#eee;font-family:Roboto,Arial,sans-serif;font-size:11px;line-height:1.5;padding:10px 12px;border-radius:6px;pointer-events:auto;z-index:24;box-shadow:0 4px 18px rgba(0,0,0,0.45);';
+      uiLayer.appendChild(statsBox);
+      function refreshStatsBox() {
+        if (statsBox.style.display === 'none') return;
+        var vw = video.videoWidth || 1280;
+        var vh = video.videoHeight || 720;
+        statsBox.innerHTML =
+          '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;font-weight:600;color:#fff;"><span>Stats for nerds</span><button type="button" data-close-stats="1" style="background:none;border:0;color:#ccc;cursor:pointer;font-size:14px;line-height:1;">×</button></div>' +
+          '<div><span style="color:#aaa;">Video ID / sCPN:</span> ' + videoId + '</div>' +
+          '<div><span style="color:#aaa;">Viewport / Frames:</span> ' + Math.round(wrap.clientWidth) + 'x' + Math.round(wrap.clientHeight) + '</div>' +
+          '<div><span style="color:#aaa;">Current / Optimal Res:</span> ' + vw + 'x' + vh + '@30 / ' + vw + 'x' + vh + '@30</div>' +
+          '<div><span style="color:#aaa;">Volume / Normalized:</span> ' + Math.round((video.muted ? 0 : video.volume) * 100) + '%</div>' +
+          '<div><span style="color:#aaa;">Codecs:</span> avc1.64001f / mp4a.40.2</div>';
+        var closeBtn = statsBox.querySelector('[data-close-stats]');
+        if (closeBtn) closeBtn.onclick = function(ev) { ev.stopPropagation(); statsBox.style.display = 'none'; };
+      }
+
+      // Authentic YouTube Right-Click Context Menu
+      var ctxMenu = document.createElement('div');
+      ctxMenu.style.cssText = 'display:none;position:absolute;min-width:228px;background:rgba(28,28,28,0.95);backdrop-filter:blur(10px);color:#fff;font-size:13px;border-radius:8px;padding:6px 0;box-shadow:0 8px 28px rgba(0,0,0,0.58);pointer-events:auto;z-index:30;';
+      uiLayer.appendChild(ctxMenu);
+      function makeCtxItem(label, rightText, onClick) {
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.style.cssText = 'width:100%;display:flex;align-items:center;justify-content:space-between;background:transparent;border:0;color:#f1f1f1;padding:8px 16px;font-size:13px;cursor:pointer;text-align:left;';
+        btn.innerHTML = '<span>' + label + '</span>' + (rightText ? '<span style="color:#aaa;font-size:12px;">' + rightText + '</span>' : '');
+        btn.addEventListener('mouseenter', function() { btn.style.background = 'rgba(255,255,255,0.1)'; });
+        btn.addEventListener('mouseleave', function() { btn.style.background = 'transparent'; });
+        btn.addEventListener('click', function(ev) {
+          ev.stopPropagation();
+          ctxMenu.style.display = 'none';
+          onClick();
+        });
+        return btn;
+      }
+
+      // Helper to navigate to the next Up Next video on the watch page
+      function findNextWatchVideoUrl() {
+        try {
+          var links = document.querySelectorAll('ytd-compact-video-renderer a[href*="watch?v="], yt-lockup-view-model a[href*="watch?v="], #related a[href*="watch?v="], a[href*="watch?v="]');
+          for (var i = 0; i < links.length; i++) {
+            var raw = links[i].getAttribute('data-orig-href') || links[i].getAttribute('href') || '';
+            var decoded = raw.indexOf('/c/') !== -1 ? (decodeStealthClient(raw) || raw) : raw;
+            var m = decoded.match(/[?&]v=([a-zA-Z0-9_-]{11})/);
+            if (m && m[1] && m[1] !== videoId) {
+              return 'https://www.youtube.com/watch?v=' + m[1];
+            }
+          }
+        } catch (e) {}
+        return '';
+      }
+      function goToNextVideo() {
+        var nextUrl = findNextWatchVideoUrl();
+        if (!nextUrl) return;
+        if (window.parent && window.parent !== window) {
+          window.parent.postMessage({ type: 'LINWIZE_PROXY_NAVIGATE', url: nextUrl, title: 'YouTube' }, '*');
+        } else {
+          window.location.assign(encodeStealthClient(nextUrl));
+        }
+      }
+
+      // Gradient bottom bar (exact YouTube Desktop ytp-chrome-bottom geometry)
       var chromeBar = document.createElement('div');
-      chromeBar.style.cssText = 'pointer-events:auto;background:linear-gradient(to top, rgba(0,0,0,0.82) 0%, rgba(0,0,0,0.42) 55%, rgba(0,0,0,0) 100%);padding:' + (isShortsMode ? '22px 10px 8px' : '28px 12px 6px') + ';transition:opacity 0.22s ease;opacity:1;';
+      chromeBar.style.cssText = 'pointer-events:auto;background:linear-gradient(to top, rgba(0,0,0,0.84) 0%, rgba(0,0,0,0.44) 58%, rgba(0,0,0,0) 100%);padding:' + (isShortsMode ? '22px 10px 8px' : '32px 12px 4px') + ';transition:opacity 0.2s ease;opacity:1;';
       uiLayer.appendChild(chromeBar);
 
       // Seek bar container
       var progressWrap = document.createElement('div');
-      progressWrap.style.cssText = 'position:relative;height:14px;display:flex;align-items:center;cursor:pointer;margin-bottom:' + (isShortsMode ? '2px' : '4px') + ';';
+      progressWrap.style.cssText = 'position:relative;height:14px;display:flex;align-items:center;cursor:pointer;margin-bottom:' + (isShortsMode ? '2px' : '2px') + ';';
       var progressTrack = document.createElement('div');
-      progressTrack.style.cssText = 'position:relative;width:100%;height:3px;background:rgba(255,255,255,0.28);border-radius:2px;transition:height 0.12s ease;';
+      progressTrack.style.cssText = 'position:relative;width:100%;height:3px;background:rgba(255,255,255,0.24);border-radius:1.5px;transition:height 0.1s ease;';
       var progressBuf = document.createElement('div');
-      progressBuf.style.cssText = 'position:absolute;left:0;top:0;bottom:0;width:0%;background:rgba(255,255,255,0.48);border-radius:2px;';
+      progressBuf.style.cssText = 'position:absolute;left:0;top:0;bottom:0;width:0%;background:rgba(255,255,255,0.46);border-radius:1.5px;';
       var progressPlay = document.createElement('div');
-      progressPlay.style.cssText = 'position:absolute;left:0;top:0;bottom:0;width:0%;background:#FF0033;border-radius:2px;';
+      progressPlay.style.cssText = 'position:absolute;left:0;top:0;bottom:0;width:0%;background:#FF0033;border-radius:1.5px;';
       var progressKnob = document.createElement('div');
-      progressKnob.style.cssText = 'position:absolute;top:50%;left:0%;width:13px;height:13px;border-radius:50%;background:#FF0033;transform:translate(-50%,-50%) scale(0);transition:transform 0.12s ease;pointer-events:none;box-shadow:0 1px 4px rgba(0,0,0,0.45);';
+      progressKnob.style.cssText = 'position:absolute;top:50%;left:0%;width:13px;height:13px;border-radius:50%;background:#FF0033;transform:translate(-50%,-50%) scale(0);transition:transform 0.1s ease;pointer-events:none;box-shadow:0 1px 4px rgba(0,0,0,0.45);';
       var hoverTip = document.createElement('div');
-      hoverTip.style.cssText = 'position:absolute;bottom:16px;left:0;transform:translateX(-50%);background:rgba(15,15,15,0.88);color:#fff;font-size:12px;font-weight:500;padding:2px 6px;border-radius:4px;opacity:0;pointer-events:none;white-space:nowrap;';
+      hoverTip.style.cssText = 'position:absolute;bottom:18px;left:0;transform:translateX(-50%);background:rgba(15,15,15,0.9);color:#fff;font-size:12px;font-weight:500;padding:2px 7px;border-radius:4px;opacity:0;pointer-events:none;white-space:nowrap;';
       progressTrack.appendChild(progressBuf);
       progressTrack.appendChild(progressPlay);
       progressTrack.appendChild(progressKnob);
@@ -4012,95 +4111,200 @@ function getCompactedProxyBridgeTail(): string {
       progressWrap.appendChild(hoverTip);
       chromeBar.appendChild(progressWrap);
 
-      function makeCtrlBtn(label, svgEl) {
+      function makeCtrlBtn(label, svgEl, widthPx) {
         var b = document.createElement('button');
         b.type = 'button';
         b.setAttribute('aria-label', label);
         b.setAttribute('title', label);
-        b.style.cssText = 'background:transparent;border:0;color:#fff;width:36px;height:36px;padding:0;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;opacity:0.92;border-radius:50%;transition:opacity 0.12s ease, background 0.12s ease;';
-        b.addEventListener('mouseenter', function() { b.style.opacity = '1'; b.style.background = 'rgba(255,255,255,0.12)'; });
-        b.addEventListener('mouseleave', function() { b.style.opacity = '0.92'; b.style.background = 'transparent'; });
+        b.style.cssText = 'position:relative;background:transparent;border:0;color:#fff;width:' + (widthPx || 40) + 'px;height:40px;padding:0;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;opacity:0.92;border-radius:4px;transition:opacity 0.12s ease;';
+        b.addEventListener('mouseenter', function() { b.style.opacity = '1'; });
+        b.addEventListener('mouseleave', function() { b.style.opacity = '0.92'; });
         if (svgEl) b.appendChild(svgEl);
         return b;
       }
 
       var ctrlRow = document.createElement('div');
-      ctrlRow.style.cssText = 'display:flex;align-items:center;justify-content:space-between;height:38px;gap:6px;';
+      ctrlRow.style.cssText = 'display:flex;align-items:center;justify-content:space-between;height:42px;gap:4px;';
       var leftCtrls = document.createElement('div');
-      leftCtrls.style.cssText = 'display:flex;align-items:center;gap:4px;';
+      leftCtrls.style.cssText = 'display:flex;align-items:center;gap:0px;';
       var rightCtrls = document.createElement('div');
-      rightCtrls.style.cssText = 'display:flex;align-items:center;gap:2px;position:relative;';
+      rightCtrls.style.cssText = 'display:flex;align-items:center;gap:0px;position:relative;';
 
-      var playBtn = makeCtrlBtn('Play (k)', makeYtpSvg(PLAY_PATH, 24, 24));
-      var muteBtn = makeCtrlBtn('Mute (m)', makeYtpSvg(video.muted ? VOL_MUTE_PATH : VOL_HIGH_PATH, 22, 22));
+      var playBtn = makeCtrlBtn('Play (k)', makeYtpSvg(PLAY_PATH, 26, 26), 44);
+      var nextBtn = makeCtrlBtn('Next (SHIFT+N)', makeYtpSvg(NEXT_PATH, 22, 22), 40);
+      var muteBtn = makeCtrlBtn('Mute (m)', makeYtpSvg(video.muted ? VOL_MUTE_PATH : VOL_HIGH_PATH, 22, 22), 40);
+
+      // Authentic YouTube hover-expanding white volume slider (collapsed until hovered!)
       var volWrap = document.createElement('div');
-      volWrap.style.cssText = 'display:flex;align-items:center;gap:2px;';
-      var volRange = document.createElement('input');
-      volRange.type = 'range';
-      volRange.min = '0';
-      volRange.max = '1';
-      volRange.step = '0.02';
-      volRange.value = String(video.muted ? 0 : video.volume);
-      volRange.setAttribute('aria-label', 'Volume');
-      volRange.style.cssText = 'width:58px;height:3px;accent-color:#fff;cursor:pointer;margin:0 4px 0 2px;' + (isShortsMode ? 'display:none;' : '');
+      volWrap.style.cssText = 'display:flex;align-items:center;';
+      var volSliderShell = document.createElement('div');
+      volSliderShell.style.cssText = 'width:0px;opacity:0;overflow:hidden;display:flex;align-items:center;transition:width 0.18s cubic-bezier(0.4,0,0.2,1), opacity 0.16s ease, margin 0.18s ease;margin-right:0px;' + (isShortsMode ? 'display:none;' : '');
+      var volTrack = document.createElement('div');
+      volTrack.style.cssText = 'position:relative;width:52px;height:20px;display:flex;align-items:center;cursor:pointer;';
+      var volTrackBg = document.createElement('div');
+      volTrackBg.style.cssText = 'position:relative;width:52px;height:3px;background:rgba(255,255,255,0.28);border-radius:1.5px;';
+      var volTrackFill = document.createElement('div');
+      volTrackFill.style.cssText = 'position:absolute;left:0;top:0;bottom:0;width:100%;background:#fff;border-radius:1.5px;';
+      var volKnob = document.createElement('div');
+      volKnob.style.cssText = 'position:absolute;top:50%;left:100%;width:12px;height:12px;border-radius:50%;background:#fff;transform:translate(-50%,-50%);box-shadow:0 1px 3px rgba(0,0,0,0.5);';
+      volTrackBg.appendChild(volTrackFill);
+      volTrackBg.appendChild(volKnob);
+      volTrack.appendChild(volTrackBg);
+      volSliderShell.appendChild(volTrack);
       volWrap.appendChild(muteBtn);
-      volWrap.appendChild(volRange);
+      volWrap.appendChild(volSliderShell);
+
+      var isDraggingVol = false;
+      function expandVolSlider(open) {
+        if (isShortsMode) return;
+        if (open || isDraggingVol) {
+          volSliderShell.style.width = '60px';
+          volSliderShell.style.opacity = '1';
+          volSliderShell.style.marginRight = '6px';
+        } else {
+          volSliderShell.style.width = '0px';
+          volSliderShell.style.opacity = '0';
+          volSliderShell.style.marginRight = '0px';
+        }
+      }
+      volWrap.addEventListener('mouseenter', function() { expandVolSlider(true); });
+      volWrap.addEventListener('mouseleave', function() { expandVolSlider(false); });
+      function setVolumeFromPointer(clientX) {
+        var r = volTrackBg.getBoundingClientRect();
+        if (!r.width) return;
+        var ratio = Math.max(0, Math.min(1, (clientX - r.left) / r.width));
+        video.volume = ratio;
+        video.muted = ratio <= 0.01;
+        syncVolumeUi();
+      }
+      volTrack.addEventListener('mousedown', function(ev) {
+        ev.stopPropagation();
+        isDraggingVol = true;
+        setVolumeFromPointer(ev.clientX);
+        var onMove = function(mEv) { setVolumeFromPointer(mEv.clientX); };
+        var onUp = function() {
+          isDraggingVol = false;
+          window.removeEventListener('mousemove', onMove);
+          window.removeEventListener('mouseup', onUp);
+        };
+        window.addEventListener('mousemove', onMove);
+        window.addEventListener('mouseup', onUp);
+      });
 
       var timeEl = document.createElement('span');
-      timeEl.style.cssText = 'color:#eee;font-size:13px;font-weight:400;margin-left:6px;letter-spacing:0.1px;white-space:nowrap;' + (isShortsMode ? 'font-size:12px;' : '');
+      timeEl.style.cssText = 'color:#f1f1f1;font-size:13px;font-weight:400;margin-left:6px;letter-spacing:0.1px;white-space:nowrap;font-variant-numeric:tabular-nums;' + (isShortsMode ? 'font-size:12px;' : '');
       timeEl.textContent = '0:00 / 0:00';
 
       leftCtrls.appendChild(playBtn);
+      if (!isShortsMode) leftCtrls.appendChild(nextBtn);
       leftCtrls.appendChild(volWrap);
       leftCtrls.appendChild(timeEl);
 
-      // Settings popover menu (Playback speed, Loop, Switch to YouTube Embed)
-      var settingsMenu = document.createElement('div');
-      settingsMenu.style.cssText = 'display:none;position:absolute;right:0;bottom:44px;min-width:190px;background:rgba(28,28,28,0.95);backdrop-filter:blur(8px);border-radius:10px;padding:6px 0;color:#fff;font-size:13px;box-shadow:0 6px 24px rgba(0,0,0,0.55);z-index:20;';
-      var speeds = [0.5, 0.75, 1, 1.25, 1.5, 2];
-      var speedIdx = 2;
-      var speedRow = document.createElement('button');
-      speedRow.type = 'button';
-      speedRow.style.cssText = 'width:100%;display:flex;align-items:center;justify-content:space-between;background:transparent;border:0;color:#fff;padding:8px 14px;cursor:pointer;font-size:13px;text-align:left;';
-      speedRow.innerHTML = '<span>Playback speed</span><span data-speed-val="1" style="color:#aaa;">Normal</span>';
-      speedRow.addEventListener('click', function(ev) {
+      // Autoplay toggle pill (authentic YouTube ytp-autonav-toggle-button)
+      var autoplayEnabled = true;
+      var autoplayBtn = document.createElement('button');
+      autoplayBtn.type = 'button';
+      autoplayBtn.setAttribute('aria-label', 'Autoplay is on');
+      autoplayBtn.setAttribute('title', 'Autoplay is on');
+      autoplayBtn.style.cssText = 'background:transparent;border:0;width:44px;height:40px;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;opacity:0.92;padding:0;';
+      var apTrack = document.createElement('div');
+      apTrack.style.cssText = 'position:relative;width:30px;height:13px;border-radius:999px;background:rgba(255,255,255,0.45);transition:background 0.16s ease;';
+      var apKnob = document.createElement('div');
+      apKnob.style.cssText = 'position:absolute;top:50%;left:15px;transform:translateY(-50%);width:17px;height:17px;border-radius:50%;background:#fff;color:#111;display:flex;align-items:center;justify-content:center;transition:left 0.16s ease;box-shadow:0 1px 3px rgba(0,0,0,0.45);';
+      apKnob.innerHTML = '<svg viewBox="0 0 24 24" width="11" height="11" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>';
+      apTrack.appendChild(apKnob);
+      autoplayBtn.appendChild(apTrack);
+      function syncAutoplayUi() {
+        apKnob.style.left = autoplayEnabled ? '14px' : '-1px';
+        apTrack.style.background = autoplayEnabled ? 'rgba(255,255,255,0.52)' : 'rgba(255,255,255,0.25)';
+        apKnob.innerHTML = autoplayEnabled
+          ? '<svg viewBox="0 0 24 24" width="11" height="11" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>'
+          : '<svg viewBox="0 0 24 24" width="11" height="11" fill="currentColor"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>';
+        autoplayBtn.setAttribute('title', autoplayEnabled ? 'Autoplay is on' : 'Autoplay is off');
+        autoplayBtn.setAttribute('aria-label', autoplayEnabled ? 'Autoplay is on' : 'Autoplay is off');
+      }
+      autoplayBtn.addEventListener('click', function(ev) {
         ev.stopPropagation();
+        autoplayEnabled = !autoplayEnabled;
+        syncAutoplayUi();
+      });
+
+      // Subtitles / CC button with red active underline
+      var ccBtn = makeCtrlBtn('Subtitles/closed captions (c)', makeYtpSvg(CC_PATH, 22, 22), 40);
+      var ccUnderline = document.createElement('span');
+      ccUnderline.style.cssText = 'position:absolute;bottom:6px;left:50%;transform:translateX(-50%);width:18px;height:2.5px;border-radius:1px;background:#FF0033;opacity:0;transition:opacity 0.12s ease;';
+      ccBtn.appendChild(ccUnderline);
+      ccBtn.addEventListener('click', function(ev) {
+        ev.stopPropagation();
+        ccEnabled = !ccEnabled;
+        ccUnderline.style.opacity = ccEnabled ? '1' : '0';
+        ccBanner.textContent = ccEnabled ? 'Subtitles/CC enabled (English auto-generated)' : '';
+        ccBanner.style.opacity = ccEnabled ? '1' : '0';
+        if (ccEnabled) {
+          setTimeout(function() { if (ccEnabled) ccBanner.style.opacity = '0'; }, 2400);
+        }
+      });
+
+      // Settings popover menu (Ambient mode, Playback speed, Loop, Quality, Official YT Player)
+      var settingsMenu = document.createElement('div');
+      settingsMenu.style.cssText = 'display:none;position:absolute;right:0;bottom:48px;min-width:236px;background:rgba(28,28,28,0.95);backdrop-filter:blur(10px);border-radius:12px;padding:8px 0;color:#fff;font-size:13px;box-shadow:0 8px 28px rgba(0,0,0,0.58);z-index:20;';
+      var speeds = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
+      var speedIdx = 3;
+      function makeSettingRow(label, initialVal, onClick) {
+        var row = document.createElement('button');
+        row.type = 'button';
+        row.style.cssText = 'width:100%;display:flex;align-items:center;justify-content:space-between;background:transparent;border:0;color:#fff;padding:9px 16px;cursor:pointer;font-size:13px;text-align:left;';
+        row.innerHTML = '<span>' + label + '</span><span data-val="1" style="color:#aaa;font-size:12px;">' + initialVal + '</span>';
+        row.addEventListener('mouseenter', function() { row.style.background = 'rgba(255,255,255,0.1)'; });
+        row.addEventListener('mouseleave', function() { row.style.background = 'transparent'; });
+        row.addEventListener('click', function(ev) { ev.stopPropagation(); onClick(row.querySelector('[data-val]')); });
+        return row;
+      }
+      var ambientRow = makeSettingRow('Ambient mode', ambientEnabled ? 'On' : 'Off', function(valEl) {
+        ambientEnabled = !ambientEnabled;
+        if (valEl) valEl.textContent = ambientEnabled ? 'On' : 'Off';
+        syncAmbientGlow();
+      });
+      var speedRow = makeSettingRow('Playback speed', 'Normal', function(valEl) {
         speedIdx = (speedIdx + 1) % speeds.length;
         var sp = speeds[speedIdx];
         video.playbackRate = sp;
-        var valEl = speedRow.querySelector('[data-speed-val]');
         if (valEl) valEl.textContent = sp === 1 ? 'Normal' : sp + 'x';
       });
-      var loopRow = document.createElement('button');
-      loopRow.type = 'button';
-      loopRow.style.cssText = 'width:100%;display:flex;align-items:center;justify-content:space-between;background:transparent;border:0;color:#fff;padding:8px 14px;cursor:pointer;font-size:13px;text-align:left;';
-      loopRow.innerHTML = '<span>Loop video</span><span data-loop-val="1" style="color:#aaa;">Off</span>';
-      loopRow.addEventListener('click', function(ev) {
-        ev.stopPropagation();
+      var loopRow = makeSettingRow('Loop', 'Off', function(valEl) {
         video.loop = !video.loop;
-        var lv = loopRow.querySelector('[data-loop-val]');
-        if (lv) lv.textContent = video.loop ? 'On' : 'Off';
+        if (valEl) valEl.textContent = video.loop ? 'On' : 'Off';
       });
-      var embedRow = document.createElement('button');
-      embedRow.type = 'button';
-      embedRow.style.cssText = 'width:100%;display:flex;align-items:center;justify-content:space-between;background:transparent;border:0;color:#fff;padding:8px 14px;cursor:pointer;font-size:13px;text-align:left;border-top:1px solid rgba(255,255,255,0.1);margin-top:4px;padding-top:9px;';
-      embedRow.innerHTML = '<span>Official YT Embed</span><span style="color:#aaa;">Switch</span>';
-      embedRow.addEventListener('click', function(ev) {
-        ev.stopPropagation();
+      var qualityLabel = 'Auto (720p HD)';
+      var qualityRow = makeSettingRow('Quality', qualityLabel, function(valEl) {
+        var vw = video.videoWidth || 1280;
+        var vh = video.videoHeight || 720;
+        if (valEl) valEl.textContent = vh >= 1080 ? '1080p HD' : (vh >= 720 ? '720p HD' : vh + 'p');
+      });
+      var embedRow = makeSettingRow('Official YT Player', 'Switch', function() {
         settingsMenu.style.display = 'none';
         renderEmbedPlayer(false);
       });
+      embedRow.style.borderTop = '1px solid rgba(255,255,255,0.12)';
+      embedRow.style.marginTop = '4px';
+      embedRow.style.paddingTop = '10px';
+      settingsMenu.appendChild(ambientRow);
       settingsMenu.appendChild(speedRow);
       settingsMenu.appendChild(loopRow);
+      settingsMenu.appendChild(qualityRow);
       settingsMenu.appendChild(embedRow);
       rightCtrls.appendChild(settingsMenu);
 
-      var settingsBtn = makeCtrlBtn('Settings', makeYtpSvg(GEAR_PATH, 20, 20));
-      var theaterBtn = makeCtrlBtn('Theater mode (t)', makeYtpSvg(THEATER_PATH, 22, 22));
-      var fsBtn = makeCtrlBtn('Full screen (f)', makeYtpSvg(FS_ENTER_PATH, 22, 22));
+      var settingsBtn = makeCtrlBtn('Settings', makeYtpSvg(GEAR_PATH, 21, 21), 40);
+      var miniBtn = makeCtrlBtn('Miniplayer (i)', makeYtpSvg(MINIPLAYER_PATH, 21, 21), 40);
+      var theaterBtn = makeCtrlBtn('Theater mode (t)', makeYtpSvg(THEATER_PATH, 22, 22), 40);
+      var fsBtn = makeCtrlBtn('Full screen (f)', makeYtpSvg(FS_ENTER_PATH, 22, 22), 42);
 
       if (!isShortsMode) {
+        rightCtrls.appendChild(autoplayBtn);
+        rightCtrls.appendChild(ccBtn);
         rightCtrls.appendChild(settingsBtn);
+        rightCtrls.appendChild(miniBtn);
         rightCtrls.appendChild(theaterBtn);
       }
       rightCtrls.appendChild(fsBtn);
@@ -4108,6 +4312,30 @@ function getCompactedProxyBridgeTail(): string {
       ctrlRow.appendChild(leftCtrls);
       ctrlRow.appendChild(rightCtrls);
       chromeBar.appendChild(ctrlRow);
+
+      // Miniplayer toggle (docks player cleanly to bottom-right like Desktop YouTube)
+      var isMiniplayer = false;
+      var savedWrapCss = wrap.style.cssText;
+      function toggleMiniplayer() {
+        if (isShortsMode) return;
+        isMiniplayer = !isMiniplayer;
+        if (isMiniplayer) {
+          savedWrapCss = wrap.style.cssText;
+          wrap.style.position = 'fixed';
+          wrap.style.inset = 'auto';
+          wrap.style.right = '24px';
+          wrap.style.bottom = '20px';
+          wrap.style.width = '400px';
+          wrap.style.height = '225px';
+          wrap.style.zIndex = '99999';
+          wrap.style.borderRadius = '12px';
+          wrap.style.boxShadow = '0 14px 40px rgba(0,0,0,0.55)';
+        } else {
+          wrap.style.cssText = savedWrapCss;
+        }
+        syncAmbientGlow();
+      }
+      syncAmbientGlow();
 
       var hideChromeTimer = null;
       var isHoveringBar = false;
@@ -4119,14 +4347,15 @@ function getCompactedProxyBridgeTail(): string {
             if (!video.paused && !isHoveringBar && settingsMenu.style.display === 'none') {
               chromeBar.style.opacity = '0';
             }
-          }, 2400);
+          }, 2600);
         }
       }
 
       function syncPlayUi() {
         playBtn.innerHTML = '';
-        playBtn.appendChild(makeYtpSvg(video.paused ? PLAY_PATH : PAUSE_PATH, 24, 24));
+        playBtn.appendChild(makeYtpSvg(video.paused ? PLAY_PATH : PAUSE_PATH, 26, 26));
         playBtn.setAttribute('aria-label', video.paused ? 'Play (k)' : 'Pause (k)');
+        playBtn.setAttribute('title', video.paused ? 'Play (k)' : 'Pause (k)');
         if (video.paused) {
           chromeBar.style.opacity = '1';
           if (hideChromeTimer) clearTimeout(hideChromeTimer);
@@ -4136,10 +4365,15 @@ function getCompactedProxyBridgeTail(): string {
       }
 
       function syncVolumeUi() {
-        var effMuted = video.muted || video.volume <= 0.01;
+        var effVol = video.muted ? 0 : video.volume;
+        var effMuted = video.muted || effVol <= 0.01;
         muteBtn.innerHTML = '';
-        muteBtn.appendChild(makeYtpSvg(effMuted ? VOL_MUTE_PATH : VOL_HIGH_PATH, 22, 22));
-        volRange.value = String(effMuted ? 0 : video.volume);
+        muteBtn.appendChild(makeYtpSvg(effMuted ? VOL_MUTE_PATH : (effVol < 0.5 ? VOL_LOW_PATH : VOL_HIGH_PATH), 22, 22));
+        muteBtn.setAttribute('title', effMuted ? 'Unmute (m)' : 'Mute (m)');
+        var pct = Math.round(effVol * 100);
+        volTrackFill.style.width = pct + '%';
+        volKnob.style.left = pct + '%';
+        refreshStatsBox();
       }
 
       function syncProgressUi() {
@@ -4192,42 +4426,80 @@ function getCompactedProxyBridgeTail(): string {
           }
           setTimeout(function() {
             wrap.style.borderRadius = document.querySelector('ytd-watch-flexy[theater]') ? '0px' : '12px';
+            syncAmbientGlow();
             checkYouTubeWatchPlayer();
           }, 80);
         } catch (e) {}
       }
 
       playBtn.addEventListener('click', function(ev) { ev.stopPropagation(); togglePlayPause(false); });
+      nextBtn.addEventListener('click', function(ev) { ev.stopPropagation(); goToNextVideo(); });
       muteBtn.addEventListener('click', function(ev) {
         ev.stopPropagation();
         video.muted = !video.muted;
         if (!video.muted && video.volume <= 0.05) video.volume = 0.8;
         syncVolumeUi();
       });
-      volRange.addEventListener('input', function(ev) {
-        ev.stopPropagation();
-        var v = parseFloat(volRange.value);
-        video.volume = isNaN(v) ? 1 : v;
-        video.muted = video.volume <= 0.01;
-        syncVolumeUi();
-      });
       settingsBtn.addEventListener('click', function(ev) {
         ev.stopPropagation();
+        ctxMenu.style.display = 'none';
         settingsMenu.style.display = settingsMenu.style.display === 'none' ? 'block' : 'none';
         showChromeTemporarily();
       });
+      miniBtn.addEventListener('click', function(ev) { ev.stopPropagation(); toggleMiniplayer(); });
       theaterBtn.addEventListener('click', function(ev) { ev.stopPropagation(); toggleTheater(); });
       fsBtn.addEventListener('click', function(ev) { ev.stopPropagation(); toggleFullscreen(); });
+
+      // Right-click YouTube context menu
+      wrap.addEventListener('contextmenu', function(ev) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        settingsMenu.style.display = 'none';
+        ctxMenu.innerHTML = '';
+        ctxMenu.appendChild(makeCtxItem('Loop', video.loop ? '✓' : '', function() {
+          video.loop = !video.loop;
+        }));
+        ctxMenu.appendChild(makeCtxItem('Copy video URL', '', function() {
+          try { navigator.clipboard.writeText('https://youtu.be/' + videoId); } catch (e) {}
+        }));
+        ctxMenu.appendChild(makeCtxItem('Copy video URL at current time', '', function() {
+          var t = Math.floor(video.currentTime || 0);
+          try { navigator.clipboard.writeText('https://youtu.be/' + videoId + '?t=' + t); } catch (e) {}
+        }));
+        ctxMenu.appendChild(makeCtxItem('Stats for nerds', '', function() {
+          statsBox.style.display = statsBox.style.display === 'none' ? 'block' : 'none';
+          refreshStatsBox();
+        }));
+        var rect = wrap.getBoundingClientRect();
+        var mx = Math.max(8, Math.min(rect.width - 236, ev.clientX - rect.left));
+        var my = Math.max(8, Math.min(rect.height - 160, ev.clientY - rect.top));
+        ctxMenu.style.left = mx + 'px';
+        ctxMenu.style.top = my + 'px';
+        ctxMenu.style.display = 'block';
+      });
 
       video.addEventListener('click', function(ev) {
         ev.stopPropagation();
         settingsMenu.style.display = 'none';
+        ctxMenu.style.display = 'none';
         wrap.focus();
         togglePlayPause(true);
       });
       video.addEventListener('dblclick', function(ev) {
         ev.stopPropagation();
-        toggleFullscreen();
+        var r = wrap.getBoundingClientRect();
+        var relX = (ev.clientX - r.left) / Math.max(1, r.width);
+        if (relX < 0.30 && isFinite(video.duration)) {
+          video.currentTime = Math.max(0, video.currentTime - 10);
+          syncProgressUi();
+          flashSkipRipple(-1, 10);
+        } else if (relX > 0.70 && isFinite(video.duration)) {
+          video.currentTime = Math.min(video.duration || 0, video.currentTime + 10);
+          syncProgressUi();
+          flashSkipRipple(1, 10);
+        } else {
+          toggleFullscreen();
+        }
       });
 
       var isScrubbing = false;
@@ -4285,17 +4557,41 @@ function getCompactedProxyBridgeTail(): string {
         else if (k === 'm') { ev.preventDefault(); video.muted = !video.muted; syncVolumeUi(); }
         else if (k === 'f') { ev.preventDefault(); toggleFullscreen(); }
         else if (k === 't') { ev.preventDefault(); toggleTheater(); }
+        else if (k === 'i') { ev.preventDefault(); toggleMiniplayer(); }
+        else if (k === 'c') { ev.preventDefault(); ccBtn.click(); }
+        else if (k === 'n' && ev.shiftKey) { ev.preventDefault(); goToNextVideo(); }
         else if (k === 'arrowleft' || k === 'j') { ev.preventDefault(); video.currentTime = Math.max(0, video.currentTime - (k === 'j' ? 10 : 5)); syncProgressUi(); }
         else if (k === 'arrowright' || k === 'l') { ev.preventDefault(); video.currentTime = Math.min(video.duration || 0, video.currentTime + (k === 'l' ? 10 : 5)); syncProgressUi(); }
         else if (k >= '0' && k <= '9' && isFinite(video.duration) && video.duration > 0) { ev.preventDefault(); video.currentTime = (parseInt(k, 10) / 10) * video.duration; syncProgressUi(); }
       });
 
+      // Windows 11 Quick Settings SMTC media control bridge
+      var onWin11MediaCmd = function(ev) {
+        if (!wrap.isConnected || mountedVideoId !== videoId) {
+          window.removeEventListener('message', onWin11MediaCmd);
+          return;
+        }
+        var data = ev && ev.data;
+        if (!data || data.type !== 'WIN11_MEDIA_COMMAND') return;
+        if (data.action === 'play-pause') togglePlayPause(true);
+        else if (data.action === 'next') goToNextVideo();
+        else if (data.action === 'prev') {
+          if (video.currentTime > 3) { video.currentTime = 0; syncProgressUi(); }
+          else { try { window.history.back(); } catch (e) {} }
+        }
+      };
+      window.addEventListener('message', onWin11MediaCmd);
+
       video.addEventListener('play', syncPlayUi);
       video.addEventListener('pause', syncPlayUi);
+      video.addEventListener('ended', function() {
+        if (!video.loop && autoplayEnabled && !isShortsMode) goToNextVideo();
+      });
       video.addEventListener('timeupdate', syncProgressUi);
-      video.addEventListener('loadedmetadata', syncProgressUi);
+      video.addEventListener('loadedmetadata', function() { syncProgressUi(); refreshStatsBox(); });
       video.addEventListener('progress', syncProgressUi);
       video.addEventListener('volumechange', syncVolumeUi);
+      syncVolumeUi();
       document.addEventListener('fullscreenchange', function() {
         if (!wrap.isConnected) return;
         fsBtn.innerHTML = '';
@@ -4515,14 +4811,16 @@ function getCompactedProxyBridgeTail(): string {
           } else if (info && info.available && info.isHls && info.hlsEndpoint) {
             renderStreamVideo(info.hlsEndpoint, true);
           } else {
-            renderEmbedPlayer(true);
+            // Try official YouTube player from user's own browser IP (avoids datacenter LOGIN_REQUIRED),
+            // with automatic 3.5s fallback to cloaked /c/ embed if filtered by Linewize.
+            renderEmbedPlayer(false);
           }
         })
         .catch(function() {
           if (settled || !wrap.isConnected || mountedVideoId !== videoId) return;
           settled = true;
           clearTimeout(timer);
-          renderEmbedPlayer(true);
+          renderEmbedPlayer(false);
         });
     })();
 
@@ -5333,9 +5631,107 @@ function getCompactedProxyBridgeTail(): string {
           }
         }
       } catch (e) {}
+      var guideBtnEl = document.querySelector('#guide-button button, #guide-button, button[aria-label="Guide"]');
       var guideBtnIcon = document.querySelector('#guide-button yt-icon, button[aria-label="Guide"] yt-icon');
       if (guideBtnIcon) {
         stampFallbackIcon(guideBtnIcon, 'M21 6H3V5h18v1zm0 5H3v1h18v-1zm0 6H3v1h18v-1z', '0 0 24 24', 24, 24);
+      }
+      // Wire YouTube ≡ Guide button to open authentic 240px Full Guide Drawer when native guide has no links
+      if (guideBtnEl && !guideBtnEl.getAttribute('data-lw-guide-wired')) {
+        guideBtnEl.setAttribute('data-lw-guide-wired', 'true');
+        guideBtnEl.addEventListener('click', function() {
+          setTimeout(function() {
+            try {
+              var nativeLinks = document.querySelectorAll('ytd-guide-renderer ytd-guide-entry-renderer a');
+              if (nativeLinks.length >= 4) return;
+              var existingDrawer = document.getElementById('lw-yt-full-guide-overlay');
+              if (existingDrawer) {
+                existingDrawer.remove();
+                return;
+              }
+              var isDarkYt = Boolean(document.documentElement.hasAttribute('dark') || (document.body && window.getComputedStyle(document.body).backgroundColor.indexOf('15, 15, 15') !== -1));
+              var overlay = document.createElement('div');
+              overlay.id = 'lw-yt-full-guide-overlay';
+              overlay.style.cssText = 'position:fixed;inset:0;z-index:2200;background:rgba(0,0,0,0.42);display:flex;';
+              var panel = document.createElement('aside');
+              panel.setAttribute('aria-label', 'YouTube Guide');
+              panel.style.cssText = 'width:240px;height:100%;overflow-y:auto;padding:8px 12px 24px;box-sizing:border-box;font-family:Roboto,Arial,sans-serif;background:' + (isDarkYt ? '#0f0f0f' : '#ffffff') + ';color:' + (isDarkYt ? '#f1f1f1' : '#0f0f0f') + ';box-shadow:4px 0 24px rgba(0,0,0,0.28);';
+              var topHead = document.createElement('div');
+              topHead.style.cssText = 'display:flex;align-items:center;gap:14px;height:44px;padding:0 4px 8px;';
+              var closeGuideBtn = document.createElement('button');
+              closeGuideBtn.type = 'button';
+              closeGuideBtn.setAttribute('aria-label', 'Close guide');
+              closeGuideBtn.style.cssText = 'width:40px;height:40px;border-radius:50%;border:0;background:transparent;color:inherit;cursor:pointer;display:flex;align-items:center;justify-content:center;';
+              closeGuideBtn.innerHTML = '<svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor"><path d="M21 6H3V5h18v1zm0 5H3v1h18v-1zm0 6H3v1h18v-1z"/></svg>';
+              closeGuideBtn.onclick = function() { overlay.remove(); };
+              var logoBadge = document.createElement('span');
+              logoBadge.style.cssText = 'display:inline-flex;align-items:center;gap:5px;font-weight:700;font-size:18px;letter-spacing:-0.6px;';
+              logoBadge.innerHTML = '<svg viewBox="0 0 28 20" width="28" height="20" aria-hidden="true"><rect width="28" height="20" rx="5" fill="#FF0033"/><path d="M11 6l8 4-8 4V6z" fill="#fff"/></svg><span>YouTube</span>';
+              topHead.appendChild(closeGuideBtn);
+              topHead.appendChild(logoBadge);
+              panel.appendChild(topHead);
+
+              function addGuideSection(title, items) {
+                if (title) {
+                  var hr = document.createElement('div');
+                  hr.style.cssText = 'height:1px;margin:10px 0;background:' + (isDarkYt ? 'rgba(255,255,255,0.14)' : 'rgba(0,0,0,0.1)') + ';';
+                  panel.appendChild(hr);
+                  var h = document.createElement('div');
+                  h.style.cssText = 'padding:6px 12px;font-size:15px;font-weight:600;';
+                  h.textContent = title;
+                  panel.appendChild(h);
+                }
+                for (var idx = 0; idx < items.length; idx++) {
+                  var it = items[idx];
+                  var row = document.createElement('a');
+                  row.href = encodeStealthClient(it.url);
+                  row.style.cssText = 'display:flex;align-items:center;gap:20px;height:40px;padding:0 12px;border-radius:10px;text-decoration:none;color:inherit;font-size:14px;font-weight:400;transition:background 0.12s ease;';
+                  row.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" style="flex-shrink:0;"><path d="' + it.d + '"/></svg><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + it.label + '</span>';
+                  (function(rowEl, targetUrl, rowLabel) {
+                    rowEl.addEventListener('mouseenter', function() { rowEl.style.background = isDarkYt ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.05)'; });
+                    rowEl.addEventListener('mouseleave', function() { rowEl.style.background = 'transparent'; });
+                    rowEl.addEventListener('click', function(ev) {
+                      ev.preventDefault();
+                      overlay.remove();
+                      if (window.parent && window.parent !== window) {
+                        window.parent.postMessage({ type: 'LINWIZE_PROXY_NAVIGATE', url: targetUrl, title: rowLabel + ' - YouTube' }, '*');
+                      } else {
+                        window.location.assign(encodeStealthClient(targetUrl));
+                      }
+                    });
+                  })(row, it.url, it.label);
+                  panel.appendChild(row);
+                }
+              }
+
+              addGuideSection('', [
+                { label: 'Home', url: 'https://www.youtube.com/', d: 'M12 3.333 3.5 10.2V21h6v-6h5v6h6V10.2L12 3.333Z' },
+                { label: 'Shorts', url: 'https://www.youtube.com/shorts', d: 'm17.77 10.32-1.2-.5L18 9.06c1.84-.96 2.53-3.23 1.56-5.06s-3.24-2.53-5.07-1.56L6 6.94c-1.29.68-2.07 2.04-2 3.49.07 1.42.93 2.67 2.22 3.25.03.01 1.2.5 1.2.5L6 14.93c-1.83.97-2.53 3.24-1.56 5.07.97 1.83 3.24 2.53 5.07 1.56l8.5-4.5c1.29-.68 2.06-2.04 1.99-3.49-.07-1.42-.94-2.68-2.23-3.25zM10 14.65v-5.3L15 12l-5 2.65z' },
+                { label: 'Subscriptions', url: 'https://www.youtube.com/feed/subscriptions', d: 'M10 18v-6l5 3-5 3zm7-15H7v1h10V3zm3 3H4v1h16V6zm2 3H2v12h20V9zM3 10h18v10H3V10z' }
+              ]);
+              addGuideSection('You  ›', [
+                { label: 'History', url: 'https://www.youtube.com/feed/history', d: 'M14.97 16.95 10 13.87V7h2v5.76l4.03 2.49-1.06 1.7zM22 12c0 5.51-4.49 10-10 10S2 17.51 2 12h1c0 4.96 4.04 9 9 9s9-4.04 9-9-4.04-9-9-9C8.81 3 5.92 4.64 4.28 7.38c-.11.18-.22.37-.31.56L3.94 8H8v1H1.96V3h1v4.74c.04-.09.07-.17.11-.25.11-.22.23-.42.35-.63C5.22 3.86 8.51 2 12 2c5.51 0 10 4.49 10 10z' },
+                { label: 'Playlists', url: 'https://www.youtube.com/feed/playlists', d: 'M22 7H2v1h20V7zm-9 5H2v-1h11v1zm0 4H2v-1h11v1zm2 3v-8l7 4-7 4z' },
+                { label: 'Watch later', url: 'https://www.youtube.com/playlist?list=WL', d: 'M14.97 16.95 10 13.87V7h2v5.76l4.03 2.49-1.06 1.7zM12 3c-4.96 0-9 4.04-9 9s4.04 9 9 9 9-4.04 9-9-4.04-9-9-9m0-1c5.52 0 10 4.48 10 10s-4.48 10-10 10S2 17.52 2 12 6.48 2 12 2z' },
+                { label: 'Liked videos', url: 'https://www.youtube.com/playlist?list=LL', d: 'M18.77 11h-4.23l1.52-4.94C16.38 5.03 15.54 4 14.38 4c-.58 0-1.14.24-1.52.65L7 11H3v10h4h1h9.43c1.06 0 1.98-.67 2.19-1.61l1.34-6C21.23 12.15 20.18 11 18.77 11zM7 20H4v-8h3v8zm12.98-6.83-1.34 6c-.1.48-.61.83-1.21.83H8v-8.61l5.6-6.06c.19-.21.48-.33.78-.33.58 0 1.01.52.84 1.08l-1.52 4.94-.4 1.3h1.36 4.11c.7 0 1.24.6 1.11 1.27z' }
+              ]);
+              addGuideSection('Explore', [
+                { label: 'Trending', url: 'https://www.youtube.com/feed/trending', d: 'M13.5.67s.74 2.65.74 4.8c0 2.06-1.35 3.73-3.41 3.73-2.07 0-3.63-1.67-3.63-3.73l.03-.36C5.21 7.51 4 10.62 4 14c0 4.42 3.58 8 8 8s8-3.58 8-8C20 8.61 17.41 3.8 13.5.67z' },
+                { label: 'Music', url: 'https://www.youtube.com/channel/UC-9-kyTW8ZkZNDHQJ6FgpwQ', d: 'M12 4v9.38c-.73-.84-1.8-1.38-3-1.38-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V8h6V4h-7z' },
+                { label: 'Gaming', url: 'https://www.youtube.com/gaming', d: 'M10 12H8v2H6v-2H4v-2h2V8h2v2h2v2zm7 .5c0-.83-.67-1.5-1.5-1.5s-1.5.67-1.5 1.5.67 1.5 1.5 1.5 1.5-.67 1.5-1.5zm3-3c0-.83-.67-1.5-1.5-1.5S17 8.67 17 9.5s.67 1.5 1.5 1.5 1.5-.67 1.5-1.5zm-3.03-4.35-4.5 2.53-.49.27-.49-.27-4.5-2.53L3 7.39v6.43l8.98 5.04 8.98-5.04V7.39l-3.99-2.24z' },
+                { label: 'News', url: 'https://www.youtube.com/news', d: 'M11 11v6H7v-6h4m1-1H6v8h6v-8zM3 3.03V21h14l4-4V3.03M20 4v11.99L19.99 16H16v3.99L15.99 20H4V4h16zm-2 4H6V6h12v2zm0 7h-5v-2h5v2zm0-3h-5v-2h5v2z' },
+                { label: 'Sports', url: 'https://www.youtube.com/channel/UCEgdi0XIXXZ-qJOFPf4JSKw', d: 'M18 5V2H6v3H2v6l4.23 2.01c.7 2.13 2.52 3.74 4.77 3.95V19H7v3h10v-3h-4v-2.04c2.25-.21 4.07-1.82 4.77-3.95L22 11V5h-4zM6 11.78 3 10.35V6h3v5.78zm15-1.43-3 1.43V6h3v4.35z' },
+                { label: 'Podcasts', url: 'https://www.youtube.com/podcasts', d: 'M12 1c-4.97 0-9 4.03-9 9 0 3.09 1.56 5.81 3.94 7.43l.56-.83C5.38 15.16 4 12.74 4 10c0-4.42 3.58-8 8-8s8 3.58 8 8c0 2.74-1.38 5.16-3.5 6.6l.56.83C19.44 15.81 21 13.09 21 10c0-4.97-4.03-9-9-9zm0 4c-2.76 0-5 2.24-5 5 0 1.64.79 3.09 2.01 4l.6-.8C8.64 12.48 8 11.31 8 10c0-2.21 1.79-4 4-4s4 1.79 4 4c0 1.31-.64 2.48-1.61 3.2l.6.8c1.22-.91 2.01-2.36 2.01-4 0-2.76-2.24-5-5-5zm0 3c-1.1 0-2 .9-2 2 0 .74.4 1.38 1 1.72V22h2V11.72c.6-.34 1-.98 1-1.72 0-1.1-.9-2-2-2z' }
+              ]);
+
+              overlay.appendChild(panel);
+              overlay.addEventListener('click', function(ev) {
+                if (ev.target === overlay) overlay.remove();
+              });
+              document.body.appendChild(overlay);
+            } catch (e) {}
+          }, 90);
+        });
       }
       var searchBtnOuter = document.querySelector('.ytSearchboxComponentSearchButton, yt-searchbox button[aria-label*="Search"]');
       var searchBtnHost = document.querySelector('.ytSearchboxComponentSearchButton .yt-icon-shape, .ytSearchboxComponentSearchButton .ytIconWrapperHost, #search-icon-legacy yt-icon') || searchBtnOuter;
@@ -10656,6 +11052,10 @@ async function startServer() {
     res.json({ status: 'ok', time: new Date().toISOString() });
   });
 
+  // Local multi-user chat service (username + password auth, real-time WebSocket rooms & DMs)
+  const localChatService = createLocalChatService();
+  localChatService.mountExpressRoutes(app);
+
   // Referer-aware & session-origin fallback middleware for leaked root-relative requests from proxied SPAs
   const fallbackRawBodyParser = express.raw({ type: () => true, limit: '10mb' });
   app.use((req, res, next) => {
@@ -10758,6 +11158,11 @@ async function startServer() {
   // Bidirectional WebSocket Upgrade Router (Linwize WebSocket proxy relay /ws-proxy/...)
   server.on('upgrade', (req, socket, head) => {
     const reqUrl = req.url || '';
+
+    if (reqUrl === '/ws/local-chat' || reqUrl.startsWith('/ws/local-chat?')) {
+      localChatService.handleWebSocketUpgrade(req, socket, head);
+      return;
+    }
 
     const wsMatch = reqUrl.match(/^\/ws-proxy\/(wss?)\/([^/?#]+)(.*)$/i);
     if (!wsMatch) {

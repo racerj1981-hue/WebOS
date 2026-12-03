@@ -25,10 +25,17 @@ import {
   Captions,
   SunMoon,
   Check,
+  SkipBack,
+  SkipForward,
+  Play,
+  Pause,
+  Gamepad2,
+  Music2,
 } from 'lucide-react';
 import { SystemSettings } from '../types';
 import { SmoothFluentSlider } from './SmoothFluentSlider';
 import { ProjectDisplayMode } from '../utils/win11Shell';
+import { MediaSessionDescriptor } from '../utils/win11PowerFeatures';
 import {
   Win11WifiIcon,
   Win11SpeakerIcon,
@@ -63,6 +70,11 @@ interface QuickSettingsProps {
   onToggleLiveCaptions?: () => void;
   projectMode?: ProjectDisplayMode;
   onOpenProjectFlyout?: () => void;
+  activeMediaSession?: MediaSessionDescriptor | null;
+  onMediaCommand?: (action: 'play-pause' | 'prev' | 'next') => void;
+  magnifierOpen?: boolean;
+  onToggleMagnifier?: () => void;
+  onOpenGameBar?: () => void;
   isDark?: boolean;
 }
 
@@ -185,9 +197,15 @@ export const QuickSettings: React.FC<QuickSettingsProps> = ({
   onToggleLiveCaptions,
   projectMode: externalProjectMode,
   onOpenProjectFlyout,
+  activeMediaSession = null,
+  onMediaCommand,
+  magnifierOpen = false,
+  onToggleMagnifier,
+  onOpenGameBar,
 }) => {
   const [subPanel, setSubPanel] = useState<SubPanel>('main');
   const [tilePage, setTilePage] = useState<0 | 1>(0);
+  const [mediaPaused, setMediaPaused] = useState(false);
   const [networks, setNetworks] = useState<WifiNetwork[]>(INITIAL_WIFI_NETWORKS);
   const [selectedWifiId, setSelectedWifiId] = useState<string>('wifi-1');
   const [autoConnectMap, setAutoConnectMap] = useState<Record<string, boolean>>({
@@ -328,12 +346,70 @@ export const QuickSettings: React.FC<QuickSettingsProps> = ({
       onClick={(e) => e.stopPropagation()}
       onDragStart={(e) => e.preventDefault()}
       style={{ bottom: 'var(--win-flyout-bottom, 56px)' }}
-      className="fixed right-3 w-[360px] z-50 flex flex-col select-none win11-flyout-up text-neutral-900 dark:text-neutral-100"
+      className="fixed right-3 w-[360px] z-50 flex flex-col gap-2.5 select-none win11-flyout-up text-neutral-900 dark:text-neutral-100"
     >
-      {/* Main Solid Windows 11 Quick Settings Panel */}
+      {/* Windows 11 24H2 System Media Transport Controls (SMTC) Acrylic Card */}
+      {activeMediaSession && (
+        <div
+          data-testid="qs-media-card"
+          className="rounded-[8px] border border-[#dcdcdc] dark:border-[#383838] bg-[#f3f3f3]/92 dark:bg-[#242424]/92 win11-acrylic px-4 py-3 shadow-[0_18px_42px_rgba(0,0,0,0.18),inset_0_1px_0_rgba(255,255,255,0.65)] dark:shadow-[0_20px_48px_rgba(0,0,0,0.62),inset_0_1px_0_rgba(255,255,255,0.08)]"
+        >
+          <div className="flex items-center justify-between gap-2 mb-2">
+            <div className="flex items-center gap-1.5 text-[11px] font-medium text-neutral-600 dark:text-neutral-400 truncate">
+              <Music2 size={12} style={{ color: 'var(--win-accent)' }} className="shrink-0" />
+              <span className="truncate">{activeMediaSession.sourceApp}</span>
+            </div>
+            <span className="text-[10.5px] text-neutral-500 dark:text-neutral-400 shrink-0">Now Playing</span>
+          </div>
+          <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0 flex-1">
+              <div className="text-[13px] font-semibold leading-tight truncate text-neutral-900 dark:text-white">
+                {activeMediaSession.title}
+              </div>
+              <div className="text-[11px] text-neutral-500 dark:text-neutral-400 truncate mt-0.5">
+                Speakers (Realtek Audio)
+              </div>
+            </div>
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                onClick={() => onMediaCommand?.('prev')}
+                className="w-8 h-8 rounded-[5px] win11-tile-hover flex items-center justify-center text-neutral-800 dark:text-neutral-100 cursor-pointer"
+                title="Previous track"
+                aria-label="Previous track"
+              >
+                <SkipBack size={14} />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMediaPaused((p) => !p);
+                  onMediaCommand?.('play-pause');
+                }}
+                className="w-8 h-8 rounded-[5px] bg-black/[0.06] dark:bg-white/[0.1] hover:bg-black/[0.1] dark:hover:bg-white/[0.16] flex items-center justify-center text-neutral-900 dark:text-white cursor-pointer"
+                title={mediaPaused ? 'Play' : 'Pause'}
+                aria-label={mediaPaused ? 'Play' : 'Pause'}
+              >
+                {mediaPaused ? <Play size={14} className="fill-current" /> : <Pause size={14} className="fill-current" />}
+              </button>
+              <button
+                type="button"
+                onClick={() => onMediaCommand?.('next')}
+                className="w-8 h-8 rounded-[5px] win11-tile-hover flex items-center justify-center text-neutral-800 dark:text-neutral-100 cursor-pointer"
+                title="Next track"
+                aria-label="Next track"
+              >
+                <SkipForward size={14} />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Main Windows 11 Quick Settings Acrylic Panel */}
       <div
         data-testid="qs-main-panel"
-        className="rounded-[8px] border border-[#dcdcdc] dark:border-[#383838] bg-[#f3f3f3] dark:bg-[#242424] shadow-[0_24px_56px_rgba(0,0,0,0.20),0_4px_14px_rgba(0,0,0,0.08)] dark:shadow-[0_26px_60px_rgba(0,0,0,0.68)] overflow-hidden"
+        className="rounded-[8px] border border-[#dcdcdc] dark:border-[#383838] bg-[#f3f3f3]/94 dark:bg-[#242424]/94 win11-acrylic shadow-[0_24px_56px_rgba(0,0,0,0.20),0_4px_14px_rgba(0,0,0,0.08),inset_0_1px_0_rgba(255,255,255,0.68)] dark:shadow-[0_26px_60px_rgba(0,0,0,0.68),inset_0_1px_0_rgba(255,255,255,0.08)] overflow-hidden"
       >
       {subPanel === 'main' ? (
         <>
@@ -725,6 +801,21 @@ export const QuickSettings: React.FC<QuickSettingsProps> = ({
               <span className="tabular-nums">96%</span>
             </button>
             <div className="flex items-center gap-1">
+              {onOpenGameBar && (
+                <button
+                  type="button"
+                  onMouseMove={handleFluentRevealMove}
+                  onClick={() => {
+                    onClose();
+                    onOpenGameBar();
+                  }}
+                  className="w-8 h-8 rounded-[5px] win11-tile-hover win11-reveal flex items-center justify-center text-neutral-700 dark:text-neutral-200 cursor-default"
+                  title="Xbox Game Bar (Win+G)"
+                  aria-label="Open Game Bar"
+                >
+                  <Gamepad2 size={15} strokeWidth={1.75} />
+                </button>
+              )}
               <button
                 type="button"
                 onMouseMove={handleFluentRevealMove}
@@ -1130,6 +1221,20 @@ export const QuickSettings: React.FC<QuickSettingsProps> = ({
                   onUpdateSettings({ theme: settings.theme === 'dark' ? 'light' : 'dark' })
                 }
                 ariaLabel="Dark theme"
+              />
+            </div>
+
+            <div className="flex items-center justify-between py-1">
+              <div>
+                <div className="text-[13px] font-medium">Magnifier</div>
+                <div className="text-[11px] text-neutral-500 dark:text-neutral-400">
+                  Zoom screen cleanly (Win + / Win -)
+                </div>
+              </div>
+              <Win11ToggleSwitch
+                checked={magnifierOpen}
+                onChange={() => onToggleMagnifier?.()}
+                ariaLabel="Magnifier"
               />
             </div>
 

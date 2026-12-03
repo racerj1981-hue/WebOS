@@ -20,6 +20,7 @@ const QUICK_RUN_COMMANDS = [
   'photos',
   'clock',
   'stickynotes',
+  'chat',
   'notepad',
   'calc',
   'cmd',

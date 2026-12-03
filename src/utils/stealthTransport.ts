@@ -153,6 +153,117 @@ export function mapApiPathToStealthPath(apiPath: string): string {
   return mapped ? `${mapped}${query}` : clean;
 }
 
+export const STEALTH_WS_PREFIX = '/w/';
+
+/**
+ * Encodes a WebSocket URL (ws:// or wss://) into a neutral `/w/<token>` path so
+ * Linewize never sees `/ws-proxy/` or blocked game/chat hostnames in WebSocket upgrades.
+ */
+export function encodeStealthWsUrl(rawWsUrl: string): string | null {
+  const trimmed = String(rawWsUrl || '').trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'ws:' && parsed.protocol !== 'wss:') return null;
+    const utf8 = new TextEncoder().encode(parsed.toString());
+    return `${STEALTH_WS_PREFIX}${bytesToBase64Url(xorBytes(utf8))}`;
+  } catch {
+    return null;
+  }
+}
+
+export function decodeStealthWsUrl(rawInput: string): string | null {
+  const trimmed = String(rawInput || '').trim();
+  if (!trimmed) return null;
+  let token = trimmed;
+  const pathMatch = trimmed.match(/^(?:wss?:\/\/[^/?#]+)?\/w\/([A-Za-z0-9_-]+)(?:[/?#].*)?$/);
+  if (pathMatch) {
+    token = pathMatch[1];
+  } else if (trimmed.includes('/') || trimmed.includes(':')) {
+    return null;
+  }
+  const rawBytes = base64UrlToBytes(token);
+  if (!rawBytes || rawBytes.length === 0 || rawBytes.length > 8192) return null;
+  try {
+    const decoded = new TextDecoder('utf-8', { fatal: true }).decode(xorBytes(rawBytes));
+    const parsed = new URL(decoded);
+    if (parsed.protocol !== 'ws:' && parsed.protocol !== 'wss:') return null;
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Encodes arbitrary API query key/value pairs (such as `domain`, `url`, `q`, `v`)
+ * into a single opaque XOR+base64url token so URL filters never see blocked domains
+ * or search keywords in query strings.
+ */
+export function encodeStealthQueryParams(
+  params: Record<string, string | number | boolean | null | undefined>
+): string {
+  const clean: Record<string, string> = {};
+  for (const [k, v] of Object.entries(params)) {
+    if (v === undefined || v === null) continue;
+    const str = String(v);
+    if (str.length > 0) clean[k] = str;
+  }
+  const utf8 = new TextEncoder().encode(JSON.stringify(clean));
+  return bytesToBase64Url(xorBytes(utf8));
+}
+
+export function decodeStealthQueryToken(token: string): Record<string, string> | null {
+  const rawBytes = base64UrlToBytes(token);
+  if (!rawBytes || rawBytes.length === 0 || rawBytes.length > 16384) return null;
+  try {
+    const decoded = new TextDecoder('utf-8', { fatal: true }).decode(xorBytes(rawBytes));
+    const parsed = JSON.parse(decoded);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+    const out: Record<string, string> = {};
+    for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+      if (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') {
+        out[k] = String(v);
+      }
+    }
+    return out;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Builds a Linewize-safe `/s/*` API URL where all query parameters are packed into
+ * a single opaque `?t=<token>` so zero domains, URLs, or search keywords leak on the wire.
+ */
+export function buildStealthApiUrl(
+  apiPath: string,
+  params?: Record<string, string | number | boolean | null | undefined>
+): string {
+  const clean = apiPath.startsWith('/') ? apiPath : `/${apiPath}`;
+  const qIdx = clean.indexOf('?');
+  const pathname = qIdx === -1 ? clean : clean.slice(0, qIdx);
+  const stealthPath = REVERSE_STEALTH_API_MAP[pathname] || pathname;
+
+  const merged: Record<string, string> = {};
+  if (qIdx !== -1) {
+    try {
+      const sp = new URLSearchParams(clean.slice(qIdx + 1));
+      sp.forEach((v, k) => {
+        if (v) merged[k] = v;
+      });
+    } catch {}
+  }
+  if (params) {
+    for (const [k, v] of Object.entries(params)) {
+      if (v === undefined || v === null) continue;
+      const str = String(v);
+      if (str.length > 0) merged[k] = str;
+    }
+  }
+  if (Object.keys(merged).length === 0) return stealthPath;
+  return `${stealthPath}?t=${encodeStealthQueryParams(merged)}`;
+}
+
 const YT_MEDIA_CDN_HOSTS =
   '(?:i\\d*\\.ytimg\\.com|img\\.youtube\\.com|s\\.ytimg\\.com|yt\\d*\\.(?:ggpht|googleusercontent)\\.com|lh\\d*\\.googleusercontent\\.com)';
 

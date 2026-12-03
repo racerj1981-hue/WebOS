@@ -8,7 +8,7 @@ import {
   Search,
   X, ShieldCheck, Bluetooth, Clipboard, Scissors,
   Pin, PinOff, Terminal, Activity, Folder, Settings, Play, Power,
-  AppWindow as AppWindowIcon, Cpu, HardDrive, Network, FileWarning, Monitor, Timer
+  AppWindow as AppWindowIcon, Cpu, HardDrive, Network, FileWarning, Monitor, Timer, Gamepad2
 } from 'lucide-react';
 import { AppId, AppWindow, SystemSettings } from '../types';
 import {
@@ -114,6 +114,7 @@ interface TaskbarProps {
   onToggleClipboard?: () => void;
   isClipboardOpen?: boolean;
   onOpenSnipping?: () => void;
+  onOpenGameBar?: () => void;
   onOpenRun?: () => void;
   onPowerAction?: (action: 'sleep' | 'shutdown' | 'restart' | 'lock') => void;
   onVolumeChange?: (volume: number) => void;
@@ -154,6 +155,7 @@ export const Taskbar: React.FC<TaskbarProps> = ({
   onToggleClipboard,
   isClipboardOpen = false,
   onOpenSnipping,
+  onOpenGameBar,
   onOpenRun,
   onPowerAction,
   onVolumeChange,
@@ -1691,6 +1693,18 @@ export const Taskbar: React.FC<TaskbarProps> = ({
                   aria-label="Snipping Tool"
                 >
                   {renderAppIcon('snipping', 18)}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowHiddenIcons(false);
+                    onOpenGameBar?.();
+                  }}
+                  className="w-10 h-10 flex items-center justify-center rounded-[4px] win11-tile-hover cursor-pointer"
+                  title="Game Bar (Win+G)"
+                  aria-label="Game Bar"
+                >
+                  <Gamepad2 size={17} className="text-[#107c10] dark:text-[#52d152]" />
                 </button>
                 <button
                   type="button"

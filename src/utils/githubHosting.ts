@@ -244,6 +244,25 @@ export function resolveStaticBrowserTarget(rawUrl: string): {
   return { kind: 'direct', url: rawUrl };
 }
 
+export type StaticHostFrameStrategy = 'youtube-embed' | 'frame-blocked' | 'direct-iframe';
+
+/**
+ * Determines how a website URL should be presented when running on static hosting
+ * (such as GitHub Pages) without a connected server backend.
+ */
+export function resolveStaticHostFrameStrategy(
+  rawUrl: string,
+  hostBlocksFraming: boolean
+): StaticHostFrameStrategy {
+  if (extractYouTubeVideoId(rawUrl)) {
+    return 'youtube-embed';
+  }
+  if (hostBlocksFraming) {
+    return 'frame-blocked';
+  }
+  return 'direct-iframe';
+}
+
 /**
  * Resolves a site favicon URL. On static GitHub Pages without a backend, uses
  * Google's public S2 favicon service instead of a missing same-origin `/api/favicon`.

@@ -80,6 +80,7 @@ import { PaintApp } from './apps/PaintApp';
 import { PhotosApp } from './apps/PhotosApp';
 import { ClockApp } from './apps/ClockApp';
 import { StickyNotesApp } from './apps/StickyNotesApp';
+import { LocalChatApp } from './apps/LocalChatApp';
 import { WebAppRunner } from './apps/WebAppRunner';
 import {
   CustomInstalledApp,
@@ -1224,6 +1225,8 @@ export const Desktop: React.FC<DesktopProps> = ({
         );
       case 'stickynotes':
         return <StickyNotesApp isDark={isDark} />;
+      case 'chat':
+        return <LocalChatApp isDark={isDark} onNotify={onNotify} />;
       case 'webapp': {
         const customPinId =
           win.params?.customAppId && isCustomAppPinId(win.params.customAppId)
@@ -1776,7 +1779,8 @@ export const Desktop: React.FC<DesktopProps> = ({
             win.appId === 'paint' ||
             win.appId === 'photos' ||
             win.appId === 'clock' ||
-            win.appId === 'stickynotes'
+            win.appId === 'stickynotes' ||
+            win.appId === 'chat'
           }
           animationsEnabled={!resolvePerformanceFlags(settings).reduceAnimations}
           accentColor={settings.accentColor}

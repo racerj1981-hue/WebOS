@@ -420,6 +420,9 @@ export function resolveRunCommand(raw: string): ResolvedRunCommand {
   if (clean === 'stikynot' || clean === 'stickynotes') {
     return { kind: 'app', appId: 'stickynotes' };
   }
+  if (clean === 'chat' || clean === 'localchat' || clean === 'local-chat') {
+    return { kind: 'app', appId: 'chat' };
+  }
   if (clean === 'chrome' || clean === 'chrome.exe' || clean === 'msedge' || clean === 'browser') {
     return { kind: 'app', appId: 'browser' };
   }
