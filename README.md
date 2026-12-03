@@ -18,7 +18,7 @@ All desktop apps, settings, wallpaper switching, Wikipedia Reader, live search f
 If you also want the full server-side Chrome web proxy while hosting the frontend on GitHub Pages:
 
 1. Deploy `server.ts` (`npm install && npm run build && npm start`) to any Node.js host (Render, Railway, Fly.io, or Cloud Run).
-2. In your GitHub repo **Settings → Secrets and variables → Actions → Variables**, add `VITE_BACKEND_URL` set to your backend URL (for example `https://your-backend.onrender.com`), then re-run the **Deploy to GitHub Pages** workflow.
+2. Open your GitHub Pages site with `?backend=https://your-backend.onrender.com` once — the setting is saved locally in your browser.
 
 ## Run Locally (Full Stack)
 

@@ -270,39 +270,17 @@ export const StoreIcon: React.FC<IconProps> = ({ className = '', size = 32 }) =>
   />
 );
 
-export const TaskMgrIcon: React.FC<IconProps> = ({ className = '', size = 32 }) => {
-  const uid = React.useId().replace(/:/g, '');
-  return (
-    <svg width={size} height={size} viewBox="0 0 48 48" fill="none" className={`select-none ${className}`} aria-hidden="true">
-      <defs>
-        <linearGradient id={`tm-card-${uid}`} x1="5" y1="8" x2="43" y2="41" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#EFF9FF" />
-          <stop offset="55%" stopColor="#C8ECFF" />
-          <stop offset="100%" stopColor="#8FD4FF" />
-        </linearGradient>
-        <linearGradient id={`tm-bar-${uid}`} x1="5" y1="8" x2="43" y2="16" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#26A9F5" />
-          <stop offset="100%" stopColor="#0067C0" />
-        </linearGradient>
-        <linearGradient id={`tm-area-${uid}`} x1="24" y1="19" x2="24" y2="40" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#0078D4" stopOpacity="0.34" />
-          <stop offset="100%" stopColor="#0078D4" stopOpacity="0.02" />
-        </linearGradient>
-      </defs>
-      <rect x="4.5" y="9.2" width="39" height="31.8" rx="5.5" fill="#003D73" fillOpacity="0.16" />
-      <rect x="4.5" y="8" width="39" height="32" rx="5.2" fill={`url(#tm-card-${uid})`} stroke="#0078D4" strokeOpacity="0.3" strokeWidth="1" />
-      <path d="M4.5 13.2C4.5 10.33 6.83 8 9.7 8H38.3C41.17 8 43.5 10.33 43.5 13.2V16H4.5V13.2Z" fill={`url(#tm-bar-${uid})`} />
-      <path d="M9.5 8.8H38.5" stroke="#FFFFFF" strokeOpacity="0.35" strokeWidth="0.9" strokeLinecap="round" />
-      {/* Subtle performance grid */}
-      <line x1="7.5" y1="22" x2="40.5" y2="22" stroke="#0078D4" strokeOpacity="0.14" strokeWidth="1" />
-      <line x1="7.5" y1="28.5" x2="40.5" y2="28.5" stroke="#0078D4" strokeOpacity="0.14" strokeWidth="1" />
-      <line x1="7.5" y1="34.5" x2="40.5" y2="34.5" stroke="#0078D4" strokeOpacity="0.14" strokeWidth="1" />
-      {/* Translucent telemetry area fill + crisp pulse stroke */}
-      <path d="M7.5 30H14.5L18.5 20.5L23.2 34.5L28.8 23L32.2 30H40.5V39.5H7.5V30Z" fill={`url(#tm-area-${uid})`} />
-      <path d="M7.5 30H14.5L18.5 20.5L23.2 34.5L28.8 23L32.2 30H40.5" stroke="#0067C0" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-};
+export const TaskMgrIcon: React.FC<IconProps> = ({ className = '', size = 32 }) => (
+  <img
+    src={resolvePublicAssetUrl('/assets/aistudio/images__39_-Photoroom__1__76a1560d.png')}
+    alt="Task Manager"
+    width={size}
+    height={size}
+    className={`select-none object-contain ${className}`}
+    style={{ width: `${size}px`, height: `${size}px` }}
+    draggable={false}
+  />
+);
 
 export const OneDriveIcon: React.FC<IconProps> = ({ className = '', size = 32 }) => {
   const uid = React.useId().replace(/:/g, '');
@@ -402,33 +380,39 @@ export const TaskViewIcon: React.FC<IconProps & { isDark?: boolean }> = ({
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={`select-none shrink-0 ${className}`} aria-hidden="true">
       <defs>
-        <linearGradient id={`tv-back-${uid}`} x1="3" y1="8" x2="15" y2="20" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor={isDark ? '#8B949E' : '#2C2C2C'} />
-          <stop offset="100%" stopColor={isDark ? '#66707C' : '#141414'} />
+        <linearGradient id={`tv-back-${uid}`} x1="2.5" y1="7.5" x2="15" y2="20.5" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor={isDark ? '#7B8594' : '#3C4047'} />
+          <stop offset="100%" stopColor={isDark ? '#545D6A' : '#1E2126'} />
         </linearGradient>
-        <linearGradient id={`tv-front-${uid}`} x1="8.5" y1="3.5" x2="21" y2="16" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor={isDark ? '#F5F7FA' : '#FFFFFF'} stopOpacity={isDark ? '0.9' : '0.88'} />
-          <stop offset="100%" stopColor={isDark ? '#CBD4E0' : '#E3E7EC'} stopOpacity={isDark ? '0.72' : '0.72'} />
+        <linearGradient id={`tv-front-${uid}`} x1="8.5" y1="3" x2="21.5" y2="16" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor={isDark ? '#F3F6FA' : '#E2E8F0'} stopOpacity={isDark ? '0.94' : '0.95'} />
+          <stop offset="100%" stopColor={isDark ? '#C3CDD9' : '#B9C4D2'} stopOpacity={isDark ? '0.86' : '0.9'} />
         </linearGradient>
       </defs>
-      {/* Official Windows 11 Task View: solid dark bottom-left square + frosted translucent top-right square */}
+      {/* Official Windows 11 Task View: solid dark bottom-left square + high-contrast frosted top-right square */}
       <rect
-        x="2"
-        y="7.5"
-        width="13"
-        height="13"
-        rx="1.75"
+        x="2.25"
+        y="7.75"
+        width="12.75"
+        height="12.75"
+        rx="2"
         fill={`url(#tv-back-${uid})`}
       />
       <rect
-        x="8.5"
-        y="3"
-        width="13"
-        height="13"
-        rx="1.75"
+        x="8.75"
+        y="3.25"
+        width="12.75"
+        height="12.75"
+        rx="2"
         fill={`url(#tv-front-${uid})`}
-        stroke={isDark ? 'rgba(255,255,255,0.28)' : 'rgba(0,0,0,0.08)'}
-        strokeWidth="0.65"
+        stroke={isDark ? 'rgba(255,255,255,0.45)' : 'rgba(66,76,92,0.42)'}
+        strokeWidth="0.9"
+      />
+      <path
+        d="M10.5 4.25h9.25"
+        stroke={isDark ? 'rgba(255,255,255,0.65)' : 'rgba(255,255,255,0.8)'}
+        strokeWidth="0.7"
+        strokeLinecap="round"
       />
     </svg>
   );

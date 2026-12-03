@@ -8,8 +8,9 @@ import {
   Globe, BookOpen, ExternalLink, ArrowLeft,
   Search, ShieldCheck, Share2, Bookmark, Sparkles, Loader2
 } from 'lucide-react';
-import { sanitizeWikipediaHtml, toLinwizeProxyPath } from '../../../utils/browserNavigation';
+import { sanitizeWikipediaHtml } from '../../../utils/browserNavigation';
 import { isStaticHostingWithoutBackend, resolveBackendUrl } from '../../../utils/githubHosting';
+import { encodeStealthProxyUrl } from '../../../utils/stealthTransport';
 
 interface WikipediaViewerProps {
   url: string;
@@ -49,10 +50,10 @@ export const WikipediaViewer: React.FC<WikipediaViewerProps> = ({
       const staticMode = isStaticHostingWithoutBackend();
       const summaryPrimary = staticMode
         ? `https://en.wikipedia.org/api/rest_v1/page/summary/${slug}`
-        : resolveBackendUrl(`/proxy/https/en.wikipedia.org/api/rest_v1/page/summary/${slug}`);
+        : resolveBackendUrl(encodeStealthProxyUrl(`https://en.wikipedia.org/api/rest_v1/page/summary/${slug}`));
       const parsePrimary = staticMode
         ? `https://en.wikipedia.org/w/api.php?action=parse&page=${slug}&prop=sections|text&format=json&origin=*`
-        : resolveBackendUrl(`/proxy/https/en.wikipedia.org/w/api.php?action=parse&page=${slug}&prop=sections|text&format=json&origin=*`);
+        : resolveBackendUrl(encodeStealthProxyUrl(`https://en.wikipedia.org/w/api.php?action=parse&page=${slug}&prop=sections|text&format=json&origin=*`));
 
       // 1. Fetch REST summary (proxy when available, direct CORS on GitHub Pages)
       let sumRes = await fetch(summaryPrimary);
@@ -189,7 +190,7 @@ export const WikipediaViewer: React.FC<WikipediaViewerProps> = ({
                     src={
                       isStaticHostingWithoutBackend()
                         ? summary.thumbnail.source
-                        : resolveBackendUrl(toLinwizeProxyPath(summary.thumbnail.source))
+                        : resolveBackendUrl(encodeStealthProxyUrl(summary.thumbnail.source))
                     }
                     alt={summary.title}
                     className="w-full h-auto rounded-lg object-cover shadow-sm mb-2"

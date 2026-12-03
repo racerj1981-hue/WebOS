@@ -4,6 +4,7 @@
  */
 
 import { isStaticHostingWithoutBackend, resolveBackendUrl } from './githubHosting';
+import { decodeStealthProxyUrl } from './stealthTransport';
 
 export type BrowserTabType = 'home' | 'search' | 'wiki' | 'game' | 'code' | 'web' | 'internal';
 
@@ -209,29 +210,35 @@ export function unwrapLinwizeProxyUrl(rawUrl: string): string {
   for (let pass = 0; pass < 3; pass++) {
     let next = current;
 
-    // 1. Relative or full-origin /proxy/<proto>/<host>...
-    const proxyPathMatch = next.match(
-      /^(?:https?:\/\/[^/?#]+)?\/proxy\/(https?)\/(.+)$/i
-    );
-    if (proxyPathMatch) {
-      const proto = proxyPathMatch[1].toLowerCase();
-      const remainder = proxyPathMatch[2].replace(/^\/+/, '');
-      if (remainder) {
-        next = `${proto}://${remainder}`;
-      }
+    // 0. Relative or full-origin stealth cloaked /c/<token>
+    const decodedStealth = decodeStealthProxyUrl(next);
+    if (decodedStealth) {
+      next = decodedStealth;
     } else {
-      // 2. Relative or full-origin /api/proxy?url=...
-      const apiProxyMatch = next.match(
-        /^(?:https?:\/\/[^/?#]+)?\/api\/proxy\?(.+)$/i
+      // 1. Relative or full-origin /proxy/<proto>/<host>...
+      const proxyPathMatch = next.match(
+        /^(?:https?:\/\/[^/?#]+)?\/proxy\/(https?)\/(.+)$/i
       );
-      if (apiProxyMatch) {
-        try {
-          const params = new URLSearchParams(apiProxyMatch[1]);
-          const inner = params.get('url');
-          if (inner && /^https?:\/\//i.test(inner.trim())) {
-            next = inner.trim();
-          }
-        } catch {}
+      if (proxyPathMatch) {
+        const proto = proxyPathMatch[1].toLowerCase();
+        const remainder = proxyPathMatch[2].replace(/^\/+/, '');
+        if (remainder) {
+          next = `${proto}://${remainder}`;
+        }
+      } else {
+        // 2. Relative or full-origin /api/proxy?url=...
+        const apiProxyMatch = next.match(
+          /^(?:https?:\/\/[^/?#]+)?\/api\/proxy\?(.+)$/i
+        );
+        if (apiProxyMatch) {
+          try {
+            const params = new URLSearchParams(apiProxyMatch[1]);
+            const inner = params.get('url');
+            if (inner && /^https?:\/\//i.test(inner.trim())) {
+              next = inner.trim();
+            }
+          } catch {}
+        }
       }
     }
 

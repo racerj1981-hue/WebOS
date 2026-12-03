@@ -10,6 +10,7 @@ import {
   normalizeBackendBaseUrl,
   isStaticHostingHostname,
   isStaticHostingWithoutBackend,
+  isTrustedProxyMessageOrigin,
   resolveBackendUrl,
   extractYouTubeVideoId,
   resolveStaticBrowserTarget,
@@ -22,8 +23,8 @@ import { resolveBrowserDestination } from './browserNavigation';
 test('resolvePublicAssetUrl resolves root-relative assets cleanly under ./ and GitHub Pages subpaths', () => {
   assert.equal(resolvePublicAssetUrl('/assets/bloom_light.jpg', './'), './assets/bloom_light.jpg');
   assert.equal(
-    resolvePublicAssetUrl('/assets/win11_store_256.png', '/win11-web/'),
-    '/win11-web/assets/win11_store_256.png'
+    resolvePublicAssetUrl('/assets/aistudio/images__39_-Photoroom__1__76a1560d.png', '/win11-web/'),
+    '/win11-web/assets/aistudio/images__39_-Photoroom__1__76a1560d.png'
   );
   assert.equal(
     resolvePublicAssetUrl('assets/bloom_dark.jpg', '/'),
@@ -46,6 +47,11 @@ test('normalizeBackendBaseUrl accepts only valid http/https origins and strips t
   assert.equal(normalizeBackendBaseUrl('data:text/html,hi'), '');
   assert.equal(normalizeBackendBaseUrl('not-a-url'), '');
   assert.equal(normalizeBackendBaseUrl(''), '');
+});
+
+test('isTrustedProxyMessageOrigin rejects empty and untrusted third-party origins', () => {
+  assert.equal(isTrustedProxyMessageOrigin(''), false);
+  assert.equal(isTrustedProxyMessageOrigin('https://evil.example'), false);
 });
 
 test('isStaticHostingHostname and isStaticHostingWithoutBackend detect GitHub Pages vs local/backend setups', () => {

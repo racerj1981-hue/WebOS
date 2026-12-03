@@ -29,9 +29,12 @@ import {
 } from '../../../utils/siteCompatibility';
 import {
   isStaticHostingWithoutBackend,
+  isTrustedProxyMessageOrigin,
   resolveBackendUrl,
+  resolveStealthBackendUrl,
   resolveStaticBrowserTarget,
 } from '../../../utils/githubHosting';
+import { encodeStealthProxyUrl } from '../../../utils/stealthTransport';
 
 interface ReaderBlock {
   type: 'h1' | 'h2' | 'p' | 'li';
@@ -158,7 +161,7 @@ export const UnblockedWebReader: React.FC<UnblockedWebReaderProps> = ({
     }
     let cancelled = false;
     setDirectFrameCheck({ url: cleanUrl, status: 'checking' });
-    fetch(resolveBackendUrl(`/api/frame-check?url=${encodeURIComponent(cleanUrl)}`))
+    fetch(resolveStealthBackendUrl(`/api/frame-check?url=${encodeURIComponent(cleanUrl)}`))
       .then((r) => (r.ok ? r.json() : { frameable: false }))
       .then((data: { frameable?: boolean }) => {
         if (cancelled) return;
@@ -197,9 +200,15 @@ export const UnblockedWebReader: React.FC<UnblockedWebReaderProps> = ({
     resolvedEngine === 'archive';
   const proxyEndpoint = staticNoBackend
     ? staticTarget?.url || cleanUrl
-    : resolveBackendUrl(buildRenderEngineUrl(cleanUrl, 'proxy'));
+    : resolveBackendUrl(encodeStealthProxyUrl(cleanUrl));
   const rawFrameUrl = staticNoBackend
     ? staticTarget?.url || cleanUrl
+    : resolvedEngine === 'proxy'
+    ? encodeStealthProxyUrl(cleanUrl)
+    : resolvedEngine === 'mobile'
+    ? encodeStealthProxyUrl(cleanUrl, { mobile: true })
+    : resolvedEngine === 'archive'
+    ? resolveStealthBackendUrl(buildRenderEngineUrl(cleanUrl, 'archive'))
     : buildRenderEngineUrl(cleanUrl, resolvedEngine);
   const resolvedFrameUrl =
     !staticNoBackend && rawFrameUrl.startsWith('/') ? resolveBackendUrl(rawFrameUrl) : rawFrameUrl;
@@ -225,7 +234,7 @@ export const UnblockedWebReader: React.FC<UnblockedWebReaderProps> = ({
   useEffect(() => {
     if (!isIframeViewMode) return;
     const onMsg = (ev: MessageEvent) => {
-      if (ev.origin !== window.location.origin) return;
+      if (!isTrustedProxyMessageOrigin(ev.origin)) return;
       if (iframeRef.current?.contentWindow && ev.source !== iframeRef.current.contentWindow) return;
       const d = ev.data;
       if (!d || typeof d !== 'object') return;
@@ -338,7 +347,24 @@ export const UnblockedWebReader: React.FC<UnblockedWebReaderProps> = ({
     setReaderLoading(true);
     setReaderError(null);
 
-    fetch(`/api/reader?url=${encodeURIComponent(cleanUrl)}`)
+    if (isStaticHostingWithoutBackend()) {
+      setReaderData({
+        title: title || domain,
+        description: 'Static hosting mode (GitHub Pages) — Reader Mode extraction requires a live proxy backend.',
+        url: cleanUrl,
+        blocks: [
+          {
+            type: 'p',
+            text: `You are viewing ${domain} on static hosting without a connected server proxy. Switch back to Page View or open Wikipedia/YouTube embeds directly in Chrome.`,
+          },
+        ],
+        links: [{ label: `Open ${domain}`, url: cleanUrl }],
+      });
+      setReaderLoading(false);
+      return;
+    }
+
+    fetch(resolveStealthBackendUrl(`/api/reader?url=${encodeURIComponent(cleanUrl)}`))
       .then(async (res) => {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         return (await res.json()) as ReaderResponse;

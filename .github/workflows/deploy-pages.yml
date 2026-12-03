@@ -30,8 +30,6 @@ jobs:
         run: npm install --legacy-peer-deps --no-audit --no-fund
 
       - name: Build static site for GitHub Pages
-        env:
-          VITE_BACKEND_URL: ${{ vars.VITE_BACKEND_URL }}
         run: npm run build:pages
 
       - name: Setup Pages

@@ -129,6 +129,7 @@ import {
   isStaticHostingWithoutBackend,
   markRuntimeBackendUnavailable,
   resolveBackendUrl,
+  resolveStealthBackendUrl,
   resolveFaviconUrl,
 } from '../../utils/githubHosting';
 import {
@@ -554,7 +555,7 @@ export const BrowserApp: React.FC<{
     }
     let active = true;
     const timer = window.setTimeout(() => {
-      fetch(resolveBackendUrl(`/api/suggest?q=${encodeURIComponent(q)}`))
+      fetch(resolveStealthBackendUrl(`/api/suggest?q=${encodeURIComponent(q)}`))
         .then((r) => (r.ok ? r.json() : { suggestions: [] }))
         .then((data) => {
           if (active && Array.isArray(data?.suggestions)) {
@@ -731,7 +732,7 @@ export const BrowserApp: React.FC<{
   const fetchLinwizeEngineConfig = async () => {
     if (isStaticHostingWithoutBackend()) return;
     try {
-      const res = await fetch(resolveBackendUrl('/api/linwize-config'));
+      const res = await fetch(resolveStealthBackendUrl('/api/linwize-config'));
       const contentType = res.headers.get('content-type') || '';
       if (!res.ok || !contentType.includes('application/json')) {
         if (res.status === 404 || contentType.includes('text/html')) {
@@ -763,7 +764,7 @@ export const BrowserApp: React.FC<{
     }
     if (isStaticHostingWithoutBackend()) return;
     try {
-      const res = await fetch(resolveBackendUrl('/api/linwize-config'), {
+      const res = await fetch(resolveStealthBackendUrl('/api/linwize-config'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(patch),
@@ -838,7 +839,7 @@ export const BrowserApp: React.FC<{
     if (isStaticHostingWithoutBackend()) return;
     try {
       const q = targetUrl ? `?url=${encodeURIComponent(targetUrl)}` : '';
-      const res = await fetch(resolveBackendUrl(`/api/proxy-cookies${q}`));
+      const res = await fetch(resolveStealthBackendUrl(`/api/proxy-cookies${q}`));
       const contentType = res.headers.get('content-type') || '';
       if (!res.ok || !contentType.includes('application/json')) return;
       const data = await res.json();
@@ -869,7 +870,7 @@ export const BrowserApp: React.FC<{
     setCookiePolicy(nextPolicy);
     if (isStaticHostingWithoutBackend()) return;
     try {
-      const res = await fetch(resolveBackendUrl('/api/proxy-cookies'), {
+      const res = await fetch(resolveStealthBackendUrl('/api/proxy-cookies'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ policy: nextPolicy }),
@@ -884,7 +885,7 @@ export const BrowserApp: React.FC<{
     if (isStaticHostingWithoutBackend()) return;
     try {
       const res = await fetch(
-        resolveBackendUrl(`/api/proxy-cookies?domain=${encodeURIComponent(domain)}`),
+        resolveStealthBackendUrl(`/api/proxy-cookies?domain=${encodeURIComponent(domain)}`),
         {
           method: 'DELETE',
         }
@@ -903,7 +904,7 @@ export const BrowserApp: React.FC<{
     setHistoryLog([]);
     if (isStaticHostingWithoutBackend()) return;
     try {
-      await fetch(resolveBackendUrl('/api/proxy-cookies'), { method: 'DELETE' });
+      await fetch(resolveStealthBackendUrl('/api/proxy-cookies'), { method: 'DELETE' });
       await fetchCookieJarStatus(activeTab?.type === 'web' ? activeTab.url : undefined);
       for (const frame of tabIframesRef.current.values()) {
         try {
@@ -2101,20 +2102,24 @@ export const BrowserApp: React.FC<{
           );
         }, 180);
 
-        const apiUrl = `/api/linwize-download?url=${encodeURIComponent(req.url)}&name=${encodeURIComponent(
-          req.fileName || ''
-        )}&sourceUrl=${encodeURIComponent(req.sourceUrl || '')}`;
-        const resp = await fetch(apiUrl);
-        if (resp.ok) {
-          const payload = await resp.json();
-          if (payload.fileName) finalFileName = String(payload.fileName);
-          if (typeof payload.sizeBytes === 'number' && payload.sizeBytes > 0) {
-            finalSizeBytes = payload.sizeBytes;
+        if (!isStaticHostingWithoutBackend()) {
+          const apiUrl = resolveStealthBackendUrl(
+            `/api/linwize-download?url=${encodeURIComponent(req.url)}&name=${encodeURIComponent(
+              req.fileName || ''
+            )}&sourceUrl=${encodeURIComponent(req.sourceUrl || '')}`
+          );
+          const resp = await fetch(apiUrl);
+          if (resp.ok && (resp.headers.get('content-type') || '').includes('application/json')) {
+            const payload = await resp.json();
+            if (payload.fileName) finalFileName = String(payload.fileName);
+            if (typeof payload.sizeBytes === 'number' && payload.sizeBytes > 0) {
+              finalSizeBytes = payload.sizeBytes;
+            }
+            if (payload.contentType) finalContentType = String(payload.contentType);
+            if (typeof payload.textContent === 'string') textContent = payload.textContent;
+            if (typeof payload.dataUrl === 'string') dataUrl = payload.dataUrl;
+            if (typeof payload.downloadUrl === 'string') resolvedDownloadUrl = payload.downloadUrl;
           }
-          if (payload.contentType) finalContentType = String(payload.contentType);
-          if (typeof payload.textContent === 'string') textContent = payload.textContent;
-          if (typeof payload.dataUrl === 'string') dataUrl = payload.dataUrl;
-          if (typeof payload.downloadUrl === 'string') resolvedDownloadUrl = payload.downloadUrl;
         }
       }
     } catch {}

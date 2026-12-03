@@ -3,6 +3,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { mapApiPathToStealthPath } from './stealthTransport';
+
 const BACKEND_STORAGE_KEY = 'win11_backend_url_v1';
 let runtimeBackendUnavailable = false;
 
@@ -79,28 +81,51 @@ export function normalizeBackendBaseUrl(raw?: string | null): string {
 }
 
 /**
- * Reads an optional companion Node.js backend base URL from Vite env (`VITE_BACKEND_URL`)
- * or user-configured localStorage override (for GitHub Pages + external Express backend).
+ * Reads an optional companion Node.js backend base URL from the `?backend=` query
+ * parameter (strictly validated to http/https and saved to localStorage) or an
+ * existing localStorage override. Does not require any Vite environment variables.
  */
 export function getConfiguredBackendBaseUrl(): string {
   try {
-    if (typeof window !== 'undefined' && window.localStorage) {
-      const stored = normalizeBackendBaseUrl(window.localStorage.getItem(BACKEND_STORAGE_KEY));
-      if (stored) return stored;
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search || '');
+      const queryBackend = normalizeBackendBaseUrl(params.get('backend'));
+      if (queryBackend) {
+        try {
+          window.localStorage?.setItem(BACKEND_STORAGE_KEY, queryBackend);
+        } catch {
+          // ignore storage errors
+        }
+        return queryBackend;
+      }
+      if (window.localStorage) {
+        const stored = normalizeBackendBaseUrl(window.localStorage.getItem(BACKEND_STORAGE_KEY));
+        if (stored) return stored;
+      }
     }
   } catch {
-    // ignore storage errors
-  }
-
-  try {
-    const envUrl = (import.meta as any)?.env?.VITE_BACKEND_URL;
-    const normalized = normalizeBackendBaseUrl(typeof envUrl === 'string' ? envUrl : '');
-    if (normalized) return normalized;
-  } catch {
-    // ignore env errors
+    // ignore storage/URL errors
   }
 
   return '';
+}
+
+/**
+ * Returns the set of trusted origins for iframe postMessage handshakes (same-origin
+ * plus any user-configured companion backend origin).
+ */
+export function isTrustedProxyMessageOrigin(origin: string): boolean {
+  if (!origin) return false;
+  if (typeof window !== 'undefined' && origin === window.location.origin) {
+    return true;
+  }
+  const backend = getConfiguredBackendBaseUrl();
+  if (!backend) return false;
+  try {
+    return new URL(backend).origin === origin;
+  } catch {
+    return false;
+  }
 }
 
 export function saveConfiguredBackendBaseUrl(raw: string): string {
@@ -165,6 +190,14 @@ export function resolveBackendUrl(path: string, backendBaseOverride?: string): s
       ? normalizeBackendBaseUrl(backendBaseOverride)
       : getConfiguredBackendBaseUrl();
   return base ? `${base}${cleanPath}` : cleanPath;
+}
+
+/**
+ * Resolves a backend API path using its neutral `/s/*` Linewize-safe alias so school
+ * URL filters never see keywords like `proxy`, `linwize`, or `yt-` on network calls.
+ */
+export function resolveStealthBackendUrl(path: string, backendBaseOverride?: string): string {
+  return resolveBackendUrl(mapApiPathToStealthPath(path), backendBaseOverride);
 }
 
 /**

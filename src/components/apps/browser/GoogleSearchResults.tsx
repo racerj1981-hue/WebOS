@@ -18,8 +18,10 @@ import { prioritizeOfficialSearchResults } from '../../../utils/siteCompatibilit
 import {
   isStaticHostingWithoutBackend,
   resolveBackendUrl,
+  resolveStealthBackendUrl,
   resolveFaviconUrl,
 } from '../../../utils/githubHosting';
+import { encodeStealthProxyUrl } from '../../../utils/stealthTransport';
 import {
   GoogleCategoryId,
   GoogleToolsState,
@@ -114,7 +116,7 @@ export const GoogleSearchResults: React.FC<GoogleSearchResultsProps> = ({
     }
     let active = true;
     const timer = window.setTimeout(() => {
-      fetch(resolveBackendUrl(`/api/suggest?q=${encodeURIComponent(q)}`))
+      fetch(resolveStealthBackendUrl(`/api/suggest?q=${encodeURIComponent(q)}`))
         .then((r) => (r.ok ? r.json() : { suggestions: [] }))
         .then((data) => {
           if (active && Array.isArray(data?.suggestions)) {
@@ -205,17 +207,42 @@ export const GoogleSearchResults: React.FC<GoogleSearchResultsProps> = ({
     let active = true;
     setImagesLoading(true);
     const imgQuery = buildCategorySearchQuery(query, 'images', tools, imageChip);
-    fetch(`/api/images?q=${encodeURIComponent(imgQuery)}`)
-      .then((r) => (r.ok ? r.json() : { images: [] }))
-      .then((data) => {
-        if (!active) return;
-        setImageResults(Array.isArray(data?.images) ? data.images : []);
-        setImagesLoading(false);
-      })
-      .catch(() => {
-        if (!active) return;
-        setImagesLoading(false);
-      });
+    const staticMode = isStaticHostingWithoutBackend();
+    const requestPromise = staticMode
+      ? fetch(
+          `https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(
+            imgQuery
+          )}&gsrnamespace=6&gsrlimit=18&prop=imageinfo&iiprop=url|extmetadata&iiurlwidth=480&format=json&origin=*`
+        )
+          .then((r) => (r.ok ? r.json() : null))
+          .then((data) => {
+            const pages = data?.query?.pages ? Object.values(data.query.pages) : [];
+            return {
+              images: (pages as any[])
+                .map((p) => {
+                  const info = Array.isArray(p?.imageinfo) ? p.imageinfo[0] : null;
+                  const thumb = info?.thumburl || info?.url;
+                  if (!thumb || !/^https?:\/\//i.test(thumb)) return null;
+                  return {
+                    title: String(p.title || imgQuery).replace(/^File:/i, ''),
+                    src: thumb,
+                    sourceUrl: info?.descriptionurl || 'https://commons.wikimedia.org',
+                    sourceHost: 'commons.wikimedia.org',
+                  };
+                })
+                .filter(Boolean),
+            };
+          })
+          .catch(() => ({ images: [] }))
+      : fetch(resolveStealthBackendUrl(`/api/images?q=${encodeURIComponent(imgQuery)}`))
+          .then((r) => (r.ok ? r.json() : { images: [] }))
+          .catch(() => ({ images: [] }));
+
+    requestPromise.then((data) => {
+      if (!active) return;
+      setImageResults(Array.isArray(data?.images) ? data.images : []);
+      setImagesLoading(false);
+    });
     return () => {
       active = false;
     };
@@ -223,15 +250,19 @@ export const GoogleSearchResults: React.FC<GoogleSearchResultsProps> = ({
 
   useEffect(() => {
     if (!selectedVideo?.videoId) return;
+    const staticMode = isStaticHostingWithoutBackend();
     setQuickPlayMode('embed');
     setQuickStreamAvailable(false);
+    if (staticMode) return;
     let active = true;
-    fetch(`/api/yt-stream?v=${encodeURIComponent(selectedVideo.videoId)}`)
+    fetch(resolveStealthBackendUrl(`/api/yt-stream?v=${encodeURIComponent(selectedVideo.videoId)}`))
       .then((r) => (r.ok ? r.json() : null))
       .then((info) => {
         if (!active) return;
         if (info?.available) {
           setQuickStreamAvailable(true);
+          // Auto-prefer same-origin server video stream so Linwize school filters cannot block YouTube playback
+          setQuickPlayMode('stream');
         }
       })
       .catch(() => {});
@@ -243,9 +274,14 @@ export const GoogleSearchResults: React.FC<GoogleSearchResultsProps> = ({
   useEffect(() => {
     if (activeTab !== 'videos' || !query.trim()) return;
     let active = true;
+    if (isStaticHostingWithoutBackend()) {
+      setVideoResults([]);
+      setVideosLoading(false);
+      return;
+    }
     setVideosLoading(true);
     const vidQuery = buildCategorySearchQuery(query, 'videos', tools);
-    fetch(`/api/yt-search?q=${encodeURIComponent(vidQuery)}`)
+    fetch(resolveStealthBackendUrl(`/api/yt-search?q=${encodeURIComponent(vidQuery)}`))
       .then((r) => (r.ok ? r.json() : { videos: [] }))
       .then((data) => {
         if (!active) return;
@@ -264,9 +300,14 @@ export const GoogleSearchResults: React.FC<GoogleSearchResultsProps> = ({
   useEffect(() => {
     if (activeTab !== 'short_videos' || !query.trim()) return;
     let active = true;
+    if (isStaticHostingWithoutBackend()) {
+      setShortVideoResults([]);
+      setShortVideosLoading(false);
+      return;
+    }
     setShortVideosLoading(true);
     const shortQuery = buildCategorySearchQuery(query, 'short_videos', tools);
-    fetch(`/api/yt-search?q=${encodeURIComponent(shortQuery)}`)
+    fetch(resolveStealthBackendUrl(`/api/yt-search?q=${encodeURIComponent(shortQuery)}`))
       .then((r) => (r.ok ? r.json() : { videos: [] }))
       .then((data) => {
         if (!active) return;
@@ -287,17 +328,32 @@ export const GoogleSearchResults: React.FC<GoogleSearchResultsProps> = ({
     let active = true;
     setNewsLoading(true);
     const newsQuery = activeTab === 'finance' ? `${query} stock market finance` : buildCategorySearchQuery(query, 'news', tools);
-    fetch(`/api/news?q=${encodeURIComponent(newsQuery)}`)
-      .then((r) => (r.ok ? r.json() : { articles: [] }))
-      .then((data) => {
-        if (!active) return;
-        setNewsResults(Array.isArray(data?.articles) ? data.articles : []);
-        setNewsLoading(false);
-      })
-      .catch(() => {
-        if (!active) return;
-        setNewsLoading(false);
-      });
+    const req = isStaticHostingWithoutBackend()
+      ? fetch(
+          `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(
+            newsQuery
+          )}&srlimit=8&format=json&origin=*`
+        )
+          .then((r) => (r.ok ? r.json() : null))
+          .then((d) => ({
+            articles: (Array.isArray(d?.query?.search) ? d.query.search : []).map((it: any) => ({
+              title: String(it.title || newsQuery),
+              url: `https://en.wikipedia.org/wiki/${encodeURIComponent(String(it.title || '').replace(/ /g, '_'))}`,
+              source: 'Wikipedia Reference',
+              publishedAt: it.timestamp ? new Date(it.timestamp).toLocaleDateString() : 'Recent',
+              snippet: String(it.snippet || '').replace(/<[^>]+>/g, ''),
+            })),
+          }))
+          .catch(() => ({ articles: [] }))
+      : fetch(resolveStealthBackendUrl(`/api/news?q=${encodeURIComponent(newsQuery)}`))
+          .then((r) => (r.ok ? r.json() : { articles: [] }))
+          .catch(() => ({ articles: [] }));
+
+    req.then((data) => {
+      if (!active) return;
+      setNewsResults(Array.isArray(data?.articles) ? data.articles : []);
+      setNewsLoading(false);
+    });
     return () => {
       active = false;
     };
@@ -315,27 +371,44 @@ export const GoogleSearchResults: React.FC<GoogleSearchResultsProps> = ({
       tools,
       activeTab === 'shopping' ? shoppingChip : ''
     );
-    fetch(`/api/search?q=${encodeURIComponent(scopedQ)}&page=1`)
-      .then((r) => (r.ok ? r.json() : { results: [] }))
-      .then((data) => {
-        if (!active) return;
-        const list: WebResult[] = Array.isArray(data?.results)
-          ? data.results
-              .filter((item: any) => item?.title && item?.url && !isAdOrTrackerSearchUrl(String(item.url)))
-              .map((item: any) => ({
-                title: String(item.title),
-                url: String(item.url),
-                displayUrl: String(item.displayUrl || item.url),
-                snippet: String(item.snippet || ''),
-              }))
-          : [];
-        setCategoryWebResults((prev) => ({ ...prev, [activeTab]: list }));
-        setCategoryLoading(false);
-      })
-      .catch(() => {
-        if (!active) return;
-        setCategoryLoading(false);
-      });
+    const req = isStaticHostingWithoutBackend()
+      ? fetch(
+          `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(
+            scopedQ
+          )}&srlimit=8&format=json&origin=*`
+        )
+          .then((r) => (r.ok ? r.json() : null))
+          .then((d) => ({
+            results: (Array.isArray(d?.query?.search) ? d.query.search : []).map((it: any) => {
+              const slug = encodeURIComponent(String(it.title || '').replace(/ /g, '_'));
+              return {
+                title: `${it.title} - Wikipedia`,
+                url: `https://en.wikipedia.org/wiki/${slug}`,
+                displayUrl: `en.wikipedia.org › wiki › ${String(it.title || '').replace(/ /g, '_')}`,
+                snippet: String(it.snippet || '').replace(/<[^>]+>/g, ''),
+              };
+            }),
+          }))
+          .catch(() => ({ results: [] }))
+      : fetch(resolveStealthBackendUrl(`/api/search?q=${encodeURIComponent(scopedQ)}&page=1`))
+          .then((r) => (r.ok ? r.json() : { results: [] }))
+          .catch(() => ({ results: [] }));
+
+    req.then((data) => {
+      if (!active) return;
+      const list: WebResult[] = Array.isArray(data?.results)
+        ? data.results
+            .filter((item: any) => item?.title && item?.url && !isAdOrTrackerSearchUrl(String(item.url)))
+            .map((item: any) => ({
+              title: String(item.title),
+              url: String(item.url),
+              displayUrl: String(item.displayUrl || item.url),
+              snippet: String(item.snippet || ''),
+            }))
+        : [];
+      setCategoryWebResults((prev) => ({ ...prev, [activeTab]: list }));
+      setCategoryLoading(false);
+    });
     return () => {
       active = false;
     };
@@ -345,7 +418,11 @@ export const GoogleSearchResults: React.FC<GoogleSearchResultsProps> = ({
   useEffect(() => {
     if (activeTab !== 'maps' || !query.trim()) return;
     let active = true;
-    fetch(`/proxy/https/nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(query)}`)
+    const nominatimTarget = `https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(query)}`;
+    const nominatimUrl = isStaticHostingWithoutBackend()
+      ? nominatimTarget
+      : resolveBackendUrl(encodeStealthProxyUrl(nominatimTarget));
+    fetch(nominatimUrl)
       .then((r) => (r.ok ? r.json() : []))
       .then((arr) => {
         if (!active || !Array.isArray(arr) || !arr[0]) return;
@@ -379,13 +456,20 @@ export const GoogleSearchResults: React.FC<GoogleSearchResultsProps> = ({
     if (activeTab !== 'books' || !query.trim()) return;
     let active = true;
     setBooksLoading(true);
-    const olPromise = fetch(`/proxy/https/openlibrary.org/search.json?q=${encodeURIComponent(query)}&limit=10`)
+    const staticMode = isStaticHostingWithoutBackend();
+    const olTarget = `https://openlibrary.org/search.json?q=${encodeURIComponent(query)}&limit=10`;
+    const olUrl = staticMode
+      ? olTarget
+      : resolveBackendUrl(encodeStealthProxyUrl(olTarget));
+    const olPromise = fetch(olUrl)
       .then((r) => (r.ok ? r.json() : { docs: [] }))
       .catch(() => ({ docs: [] }));
     const webBooksQuery = buildCategorySearchQuery(query, 'books', tools);
-    const webBooksPromise = fetch(`/api/search?q=${encodeURIComponent(webBooksQuery)}&page=1`)
-      .then((r) => (r.ok ? r.json() : { results: [] }))
-      .catch(() => ({ results: [] }));
+    const webBooksPromise = staticMode
+      ? Promise.resolve({ results: [] })
+      : fetch(resolveStealthBackendUrl(`/api/search?q=${encodeURIComponent(webBooksQuery)}&page=1`))
+          .then((r) => (r.ok ? r.json() : { results: [] }))
+          .catch(() => ({ results: [] }));
 
     Promise.all([olPromise, webBooksPromise])
       .then(([olData, webData]) => {
@@ -396,7 +480,7 @@ export const GoogleSearchResults: React.FC<GoogleSearchResultsProps> = ({
           author: Array.isArray(doc.author_name) ? doc.author_name.slice(0, 2).join(', ') : 'Open Library',
           year: doc.first_publish_year ? String(doc.first_publish_year) : '',
           coverUrl: doc.cover_i
-            ? (isStaticHostingWithoutBackend()
+            ? (staticMode
                 ? `https://covers.openlibrary.org/b/id/${doc.cover_i}-M.jpg`
                 : resolveBackendUrl(toLinwizeProxyPath(`https://covers.openlibrary.org/b/id/${doc.cover_i}-M.jpg`)))
             : undefined,
@@ -875,7 +959,7 @@ export const GoogleSearchResults: React.FC<GoogleSearchResultsProps> = ({
     const searchPromise = staticMode
       ? fetchDirectWikiSearch()
       : fetch(
-          resolveBackendUrl(
+          resolveStealthBackendUrl(
             `/api/search?q=${encodeURIComponent(searchTerm)}&page=${encodeURIComponent(String(pageNum))}`
           )
         )
@@ -892,7 +976,7 @@ export const GoogleSearchResults: React.FC<GoogleSearchResultsProps> = ({
       pageNum === 1 && cleanWikiQuery && !/[<>"]/g.test(cleanWikiQuery)
         ? staticMode
           ? fetchDirectWikiSummary(cleanWikiQuery)
-          : fetch(resolveBackendUrl(`/api/wiki-summary?q=${encodeURIComponent(cleanWikiQuery)}`))
+          : fetch(resolveStealthBackendUrl(`/api/wiki-summary?q=${encodeURIComponent(cleanWikiQuery)}`))
               .then(async (r) => {
                 if (!r.ok) return fetchDirectWikiSummary(cleanWikiQuery);
                 const ct = (r.headers.get('content-type') || '').toLowerCase();
@@ -1987,7 +2071,7 @@ export const GoogleSearchResults: React.FC<GoogleSearchResultsProps> = ({
                     {quickPlayMode === 'stream' && quickStreamAvailable ? (
                       <video
                         key={`${selectedVideo.videoId}-stream`}
-                        src={`/api/yt-video?v=${encodeURIComponent(selectedVideo.videoId)}`}
+                        src={resolveStealthBackendUrl(`/api/yt-video?v=${encodeURIComponent(selectedVideo.videoId)}`)}
                         controls
                         autoPlay
                         playsInline
@@ -1997,7 +2081,15 @@ export const GoogleSearchResults: React.FC<GoogleSearchResultsProps> = ({
                     ) : (
                       <iframe
                         key={`${selectedVideo.videoId}-embed`}
-                        src={buildYouTubeEmbedUrl(selectedVideo.videoId, { nocookie: false, autoplay: true })}
+                        src={
+                          isStaticHostingWithoutBackend()
+                            ? buildYouTubeEmbedUrl(selectedVideo.videoId, { nocookie: false, autoplay: true })
+                            : resolveBackendUrl(
+                                encodeStealthProxyUrl(
+                                  buildYouTubeEmbedUrl(selectedVideo.videoId, { nocookie: true, autoplay: true })
+                                )
+                              )
+                        }
                         title={selectedVideo.title}
                         referrerPolicy="strict-origin-when-cross-origin"
                         allow="autoplay; fullscreen; encrypted-media; picture-in-picture; accelerometer; gyroscope"

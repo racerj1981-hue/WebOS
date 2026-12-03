@@ -378,10 +378,47 @@ export const StartMenu: React.FC<StartMenuProps> = ({
     getDisplayAppName(a).localeCompare(getDisplayAppName(b))
   );
 
-  // Recommended recent files from desktop & documents (2x2 grid fitting cleanly without clipping)
+  // Recommended items: authentic Windows 11 24H2 2×3 balanced list combining recent files + quick-launch apps
   const desktopChildren = fs.getChildren('desktop');
   const docChildren = fs.getChildren('documents');
-  const recommendedItems = [...desktopChildren, ...docChildren].filter(c => c.type === 'file').slice(0, 4);
+  const downloadChildren = fs.getChildren('downloads');
+  const pictureChildren = fs.getChildren('pictures');
+  const recentFiles = [...desktopChildren, ...docChildren, ...downloadChildren, ...pictureChildren]
+    .filter((c) => c.type === 'file')
+    .sort((a, b) => new Date(b.updatedAt || 0).getTime() - new Date(a.updatedAt || 0).getTime())
+    .slice(0, 6);
+
+  type StartRecommendedEntry =
+    | { kind: 'file'; id: string; file: FSItem }
+    | { kind: 'app'; id: string; app: StartAppTile; subtitle: string };
+
+  const fallbackRecommendedApps: { name: string; subtitle: string }[] = [
+    { name: 'Task Manager', subtitle: 'Recently added' },
+    { name: 'Google Chrome', subtitle: 'Frequently used' },
+    { name: 'Notepad', subtitle: 'Recently opened' },
+    { name: 'Settings', subtitle: 'Frequently used' },
+    { name: 'Microsoft Store', subtitle: 'Recommended' },
+    { name: 'File Explorer', subtitle: 'Frequently used' },
+  ];
+
+  const recommendedEntries: StartRecommendedEntry[] = recentFiles.map((file) => ({
+    kind: 'file',
+    id: `rec-file-${file.id}`,
+    file,
+  }));
+
+  for (const candidate of fallbackRecommendedApps) {
+    if (recommendedEntries.length >= 6) break;
+    const matched = allKnownStartApps.find((a) => a.name === candidate.name);
+    if (matched) {
+      recommendedEntries.push({
+        kind: 'app',
+        id: `rec-app-${matched.name}`,
+        app: matched,
+        subtitle: candidate.subtitle,
+      });
+    }
+  }
 
   const trimmedSearch = searchQuery.trim();
   const normalizedSearch = trimmedSearch.toLowerCase();
@@ -441,10 +478,10 @@ export const StartMenu: React.FC<StartMenuProps> = ({
   };
 
   const micaBg = isDark
-    ? 'bg-[#242424] border-[#383838] text-neutral-100 shadow-[0_28px_68px_-12px_rgba(0,0,0,0.74),0_4px_16px_rgba(0,0,0,0.36)]'
-    : 'bg-[#f3f3f3] border-[#dcdcdc] text-neutral-900 shadow-[0_28px_64px_-12px_rgba(0,0,0,0.22),0_4px_14px_rgba(0,0,0,0.08)]';
+    ? 'bg-[#202020] border-[#383838] text-neutral-100 shadow-[0_28px_68px_-12px_rgba(0,0,0,0.78),0_4px_16px_rgba(0,0,0,0.42)]'
+    : 'bg-[#f3f3f3] border-[#d6d6d6] text-neutral-900 shadow-[0_28px_64px_-12px_rgba(0,0,0,0.22),0_4px_14px_rgba(0,0,0,0.08)]';
 
-  const bottomBg = isDark ? 'bg-[#1c1c1c] border-[#333333]' : 'bg-[#e8e8e8] border-[#dcdcdc]';
+  const bottomBg = isDark ? 'bg-[#1a1a1a] border-[#303030]' : 'bg-[#eaeaea] border-[#dcdcdc]';
   const popoverBg = isDark
     ? 'bg-[#2c2c2c] border-[#3d3d3d] text-neutral-100'
     : 'bg-[#f9f9f9] border-[#dcdcdc] text-neutral-900';
@@ -461,12 +498,12 @@ export const StartMenu: React.FC<StartMenuProps> = ({
           e.stopPropagation();
           if (appContextMenu) setAppContextMenu(null);
         }}
-        className={`w-[640px] max-w-[95vw] h-[670px] max-h-[84vh] rounded-[8px] border flex flex-col overflow-hidden win11-flyout-bottom relative ${micaBg}`}
+        className={`w-[640px] max-w-[95vw] h-[662px] max-h-[86vh] rounded-[8px] border flex flex-col overflow-hidden win11-flyout-bottom relative ${micaBg}`}
       >
-      {/* Top Search Input (Authentic Windows 11 23H2/24H2 Pill Search Bar) */}
-      <div className="px-8 pt-7 pb-4">
-        <div className="relative flex items-center bg-white dark:bg-[#1c1c1c] rounded-full border border-[#d6d6d6] border-b-[#bdbdbd] dark:border-[#3c3c3c] win11-start-search px-4 h-[34px]">
-          <Search size={14} strokeWidth={1.9} className="-scale-x-100 text-neutral-600 dark:text-neutral-300 mr-2.5 shrink-0" />
+      {/* Top Search Input (Authentic Windows 11 24H2 Pill Search Bar) */}
+      <div className="px-8 pt-6 pb-4">
+        <div className="relative flex items-center bg-white dark:bg-[#1f1f1f] rounded-full border border-black/[0.09] border-b-black/[0.18] dark:border-white/[0.09] dark:border-b-white/[0.18] focus-within:border-b-[#0067c0] dark:focus-within:border-b-[#60cdff] shadow-[0_1px_2px_rgba(0,0,0,0.04)] win11-start-search px-4 h-[34px] transition-colors">
+          <Search size={14} strokeWidth={2} className="-scale-x-100 text-neutral-600 dark:text-neutral-300 mr-2.5 shrink-0" />
           <input
             type="text"
             data-testid="start-search-input"
@@ -484,7 +521,7 @@ export const StartMenu: React.FC<StartMenuProps> = ({
               }
             }}
             placeholder="Search for apps, settings, and documents"
-            className="w-full bg-transparent text-[12.5px] text-neutral-900 dark:text-neutral-100 placeholder:text-neutral-500 dark:placeholder:text-neutral-400 outline-none"
+            className="w-full bg-transparent text-[13px] text-neutral-900 dark:text-neutral-100 placeholder:text-neutral-500 dark:placeholder:text-neutral-400 outline-none"
           />
           {searchQuery && (
             <button
@@ -503,26 +540,26 @@ export const StartMenu: React.FC<StartMenuProps> = ({
       {/* Main Content: Pinned / All Apps */}
       <div ref={scrollContainerRef} className="flex-1 px-9 overflow-y-auto">
         {viewMode === 'pinned' && !searchQuery.trim() ? (
-          <div className="flex flex-col h-full win11-slide-in-left">
-            {/* Header: Pinned & All Apps button */}
-            <div className="flex items-center justify-between mb-3">
-              <span className="font-semibold text-[13px] text-neutral-800 dark:text-neutral-200">
+          <div className="flex flex-col win11-slide-in-left">
+            {/* Header: Pinned & All button */}
+            <div className="flex items-center justify-between mb-2.5">
+              <span className="font-semibold text-[13.5px] tracking-[-0.01em] text-neutral-900 dark:text-neutral-100">
                 Pinned
               </span>
               <button
                 type="button"
                 data-testid="start-all-apps-btn"
                 onClick={() => setViewMode('all')}
-                className="flex items-center gap-1 px-2.5 py-1 win11-control text-xs cursor-pointer"
+                className="flex items-center gap-1 px-2.5 py-[3px] rounded-[4px] bg-white/95 dark:bg-[#2d2d2d] border border-black/[0.08] border-b-black/[0.16] dark:border-white/[0.08] hover:bg-white dark:hover:bg-[#353535] active:scale-[0.98] shadow-[0_1px_1px_rgba(0,0,0,0.04)] text-[11.5px] font-medium text-neutral-800 dark:text-neutral-100 transition cursor-pointer"
               >
-                <span>All apps</span>
-                <ChevronRight size={12} />
+                <span>All</span>
+                <ChevronRight size={12} strokeWidth={2} />
               </button>
             </div>
 
             {/* Pinned grid (authentic 6×3 Windows 11 grid with right-edge pagination dots when >18 pinned) */}
             <div
-              className="relative mb-4"
+              className="relative mb-3"
               onWheel={(e) => {
                 if (pinnedPageCount <= 1) return;
                 if (Math.abs(e.deltaY) < 12) return;
@@ -846,7 +883,7 @@ export const StartMenu: React.FC<StartMenuProps> = ({
                       onLaunchApp(app.appId, app.launchParams || (app.url ? { url: app.url } : undefined));
                       onClose();
                     }}
-                    className={`flex flex-col items-center justify-start gap-1 px-1 pt-1.5 pb-1 h-[84px] rounded-[6px] border border-transparent text-center group touch-none select-none outline-none focus:outline-none focus-visible:outline-none cursor-default transition-[background-color,border-color,box-shadow,transform] duration-150 ease-[cubic-bezier(0.1,0.9,0.2,1)] ${
+                    className={`flex flex-col items-center justify-start gap-1 px-1 pt-1.5 pb-1 h-[78px] rounded-[6px] border border-transparent text-center group touch-none select-none outline-none focus:outline-none focus-visible:outline-none cursor-default transition-[background-color,border-color,box-shadow,transform] duration-150 ease-[cubic-bezier(0.1,0.9,0.2,1)] ${
                       isPlaceholderSlot
                         ? 'bg-black/[0.045] dark:bg-white/[0.06] pointer-events-auto'
                         : isAnyDragging
@@ -901,50 +938,78 @@ export const StartMenu: React.FC<StartMenuProps> = ({
             )}
             </div>
 
-            {/* Recommended section (Authentic Windows 11 2-column list) */}
-            <div className="mt-auto pb-5">
-              <div className="flex items-center justify-between mb-3">
-                <span className="font-semibold text-xs text-neutral-700 dark:text-neutral-300">
+            {/* Recommended section (Authentic Windows 11 24H2 2×3 compact list) */}
+            <div className="mt-3 pb-4">
+              <div className="flex items-center justify-between mb-2">
+                <span className="font-semibold text-[13.5px] tracking-[-0.01em] text-neutral-900 dark:text-neutral-100">
                   Recommended
                 </span>
                 <button
+                  type="button"
                   onClick={() => {
                     onLaunchApp('explorer');
                     onClose();
                   }}
-                  className="flex items-center gap-1 px-2.5 py-1 win11-control text-xs"
+                  className="flex items-center gap-1 px-2.5 py-[3px] rounded-[4px] bg-white/95 dark:bg-[#2d2d2d] border border-black/[0.08] border-b-black/[0.16] dark:border-white/[0.08] hover:bg-white dark:hover:bg-[#353535] active:scale-[0.98] shadow-[0_1px_1px_rgba(0,0,0,0.04)] text-[11.5px] font-medium text-neutral-800 dark:text-neutral-100 transition cursor-pointer"
                 >
                   <span>More</span>
-                  <ChevronRight size={12} />
+                  <ChevronRight size={12} strokeWidth={2} />
                 </button>
               </div>
 
-              <div className="grid grid-cols-2 gap-x-4 gap-y-2">
-                {recommendedItems.map((item) => {
-                  const isFolder = item.type === 'folder';
+              <div className="grid grid-cols-2 gap-x-4 gap-y-1">
+                {recommendedEntries.map((entry) => {
+                  if (entry.kind === 'file') {
+                    const item = entry.file;
+                    const isFolder = item.type === 'folder';
+                    return (
+                      <button
+                        key={entry.id}
+                        type="button"
+                        onMouseMove={handleFluentRevealMove}
+                        onClick={() => {
+                          onOpenFile(item);
+                          onClose();
+                        }}
+                        className="group flex items-center gap-3 px-2.5 py-1.5 rounded-[5px] win11-tile-hover win11-reveal text-left cursor-pointer"
+                      >
+                        <div className="w-8 h-8 flex items-center justify-center shrink-0">
+                          {isFolder ? (
+                            <FluentFolderIcon size={28} />
+                          ) : (
+                            <FluentFileIcon size={30} fileName={item.name} />
+                          )}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-[12px] font-medium truncate text-neutral-900 dark:text-neutral-100">
+                            {item.name}
+                          </div>
+                          <div className="text-[11px] text-neutral-500 dark:text-neutral-400 truncate">
+                            {formatWin11RelativeTime(item.updatedAt)}
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  }
+
+                  const app = entry.app;
                   return (
                     <button
-                      key={item.id}
+                      key={entry.id}
+                      type="button"
                       onMouseMove={handleFluentRevealMove}
-                      onClick={() => {
-                        onOpenFile(item);
-                        onClose();
-                      }}
-                      className="group flex items-center gap-3 p-2 rounded-[5px] win11-tile-hover win11-reveal text-left cursor-pointer"
+                      onClick={() => launchStartTile(app)}
+                      className="group flex items-center gap-3 px-2.5 py-1.5 rounded-[5px] win11-tile-hover win11-reveal text-left cursor-pointer"
                     >
                       <div className="w-8 h-8 flex items-center justify-center shrink-0">
-                        {isFolder ? (
-                          <FluentFolderIcon size={28} />
-                        ) : (
-                          <FluentFileIcon size={30} fileName={item.name} />
-                        )}
+                        {renderAppIcon(app.icon, 28)}
                       </div>
                       <div className="min-w-0">
                         <div className="text-[12px] font-medium truncate text-neutral-900 dark:text-neutral-100">
-                          {item.name}
+                          {getDisplayAppName(app)}
                         </div>
                         <div className="text-[11px] text-neutral-500 dark:text-neutral-400 truncate">
-                          {formatWin11RelativeTime(item.updatedAt)}
+                          {entry.subtitle}
                         </div>
                       </div>
                     </button>

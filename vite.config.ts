@@ -16,7 +16,7 @@ function githubPagesSupportPlugin(): Plugin {
       outDir = config.build.outDir || 'dist';
     },
     closeBundle() {
-      const resolvedOutDir = path.resolve(__dirname, outDir);
+      const resolvedOutDir = path.resolve(import.meta.dirname, outDir);
       const indexHtml = path.join(resolvedOutDir, 'index.html');
       const notFoundHtml = path.join(resolvedOutDir, '404.html');
       const noJekyll = path.join(resolvedOutDir, '.nojekyll');
@@ -39,7 +39,7 @@ export default defineConfig(() => {
     plugins: [react(), tailwindcss(), githubPagesSupportPlugin()],
     resolve: {
       alias: {
-        '@': path.resolve(__dirname, '.'),
+        '@': path.resolve(import.meta.dirname, '.'),
       },
     },
     server: {

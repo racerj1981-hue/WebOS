@@ -172,9 +172,9 @@ export const WebAppRunner: React.FC<WebAppRunnerProps> = ({
           let bodyText = '';
           let downloadedDataUrl = typeof data.dataUrl === 'string' ? data.dataUrl : undefined;
 
-          if (!downloadedDataUrl && /^https?:\/\//i.test(data.url)) {
-            const resp = await fetch(`/api/download-fetch?url=${encodeURIComponent(data.url)}`);
-            if (resp.ok) {
+          if (!downloadedDataUrl && /^https?:\/\//i.test(data.url) && !isStaticHostingWithoutBackend()) {
+            const resp = await fetch(resolveBackendUrl(`/api/download-fetch?url=${encodeURIComponent(data.url)}`));
+            if (resp.ok && (resp.headers.get('content-type') || '').includes('application/json')) {
               const json = await resp.json();
               if (json.fileName) finalName = json.fileName;
               if (typeof json.sizeBytes === 'number') sizeBytes = json.sizeBytes;

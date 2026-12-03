@@ -3,6 +3,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { resolveFaviconUrl } from './githubHosting';
+
 export const CUSTOM_APPS_STORAGE_KEY = 'win11_custom_installed_apps_v1';
 export const CUSTOM_APPS_CHANGED_EVENT = 'win11-custom-apps-changed';
 export const DOWNLOAD_META_MARKER = '<!--LINWIZE_DOWNLOAD_META:';
@@ -359,7 +361,7 @@ export function parseDownloadedPackage(
     iconKey: embedded.meta?.iconKey || known?.iconKey,
     faviconUrl:
       embedded.meta?.faviconUrl ||
-      (faviconHost ? `/api/favicon?domain=${encodeURIComponent(faviconHost)}` : undefined),
+      (faviconHost ? resolveFaviconUrl(faviconHost) : undefined),
     dataUrl: embedded.meta?.dataUrl,
     installedAppId: embedded.meta?.installedAppId,
   };

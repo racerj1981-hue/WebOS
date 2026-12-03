@@ -23,7 +23,7 @@ import {
   Mic,
   Camera,
 } from 'lucide-react';
-import { isStaticHostingWithoutBackend, resolveBackendUrl } from '../../../utils/githubHosting';
+import { isStaticHostingWithoutBackend, resolveStealthBackendUrl } from '../../../utils/githubHosting';
 import { buildYouTubeSearchUrl, buildFaviconProxyUrl } from '../../../utils/browserNavigation';
 
 interface ShortcutItem {
@@ -306,7 +306,7 @@ export const GoogleHome: React.FC<GoogleHomeProps> = ({
     }
     let active = true;
     const timer = window.setTimeout(() => {
-      fetch(resolveBackendUrl(`/api/suggest?q=${encodeURIComponent(q)}`))
+      fetch(resolveStealthBackendUrl(`/api/suggest?q=${encodeURIComponent(q)}`))
         .then((r) => (r.ok ? r.json() : { suggestions: [] }))
         .then((data) => {
           if (active && Array.isArray(data?.suggestions)) {
