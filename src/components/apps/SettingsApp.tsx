@@ -8,8 +8,11 @@ import {
   Home, Laptop, Palette, Wifi, Grid, User, Clock, 
   RotateCw, Sun, Moon, Volume2, Shield, Eye, 
   Check, Sliders, Monitor, Layers, Play, Zap, Trash2, Search, ChevronRight,
-  ArrowLeft, Cloud, Bluetooth, Gamepad2, Accessibility, Lock, Pencil, Bell, BatteryCharging
+  ArrowLeft, Cloud, Bluetooth, Gamepad2, Accessibility, Lock, Pencil, Bell, BatteryCharging, Crown, Sparkles
 } from 'lucide-react';
+import { useProBilling } from '../../utils/billingClient';
+import { ProUpgradeModal } from '../ProUpgradeModal';
+import type { ProFeatureId } from '../../utils/monetization';
 import { SystemSettings, ThemeMode, TaskbarAlignment } from '../../types';
 import {
   Win11ToggleRow,
@@ -106,6 +109,9 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({
   const [customInstalledApps, setCustomInstalledApps] = useState<CustomInstalledApp[]>(() =>
     loadCustomInstalledApps()
   );
+  const proBilling = useProBilling();
+  const [showProModal, setShowProModal] = useState<boolean>(false);
+  const [proHighlightFeature, setProHighlightFeature] = useState<ProFeatureId | null>(null);
   const updateTimerRef = useRef<number | null>(null);
 
   const handleSavePcName = (e: React.FormEvent) => {
@@ -372,11 +378,36 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({
                       Rename
                     </button>
                   </div>
-                  <div className="text-[11px] text-neutral-500 dark:text-neutral-400">Windows 11 Pro · 24H2</div>
+                  <div className="text-[11px] text-neutral-500 dark:text-neutral-400">
+                    Windows 11 Pro · 24H2 · {proBilling.isPro ? 'WebOS Pro Active' : 'WebOS Free Plan'}
+                  </div>
                 </div>
               </div>
 
               <div className="flex items-center gap-2.5 flex-wrap">
+                <button
+                  type="button"
+                  data-testid="settings-pro-upgrade-btn"
+                  onClick={() => {
+                    setProHighlightFeature(null);
+                    setShowProModal(true);
+                  }}
+                  className={`flex items-center gap-2 px-3 py-1.5 rounded-[6px] cursor-pointer text-left transition ${
+                    proBilling.isPro
+                      ? 'bg-emerald-500/12 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
+                      : 'bg-gradient-to-r from-amber-400 to-orange-500 text-white shadow-xs hover:brightness-105'
+                  }`}
+                >
+                  <Crown size={15} />
+                  <div>
+                    <div className="font-semibold text-[11px]">
+                      {proBilling.isPro ? 'WebOS Pro Active' : 'Upgrade to WebOS Pro'}
+                    </div>
+                    <div className="text-[10px] opacity-85">
+                      {proBilling.isPro ? 'Manage plan & perks' : '$4.99/mo or $19.99 lifetime'}
+                    </div>
+                  </div>
+                </button>
                 <button
                   type="button"
                   onClick={() => navigateSection('accounts')}
@@ -689,17 +720,23 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({
                 </div>
               </div>
               <div className="grid grid-cols-2 gap-3">
-                {STUDIO_THEMES.map((preset) => {
+                {STUDIO_THEMES.map((preset, themeIdx) => {
                   const activeThemeId = detectActiveStudioThemeId(settings);
                   const isActive = activeThemeId === preset.id;
                   const isPresetDark = preset.theme === 'dark';
                   const isPresetFloating = preset.taskbarStyle === 'floating';
+                  const isProLockedTheme = themeIdx >= 2 && !proBilling.canUse('studio_themes');
                   return (
                     <button
                       key={preset.id}
                       type="button"
                       data-studio-theme={preset.id}
                       onClick={() => {
+                        if (isProLockedTheme) {
+                          setProHighlightFeature('studio_themes');
+                          setShowProModal(true);
+                          return;
+                        }
                         const patch = buildStudioThemePatch(preset.id);
                         if (patch) onUpdateSettings(patch);
                       }}
@@ -709,6 +746,12 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({
                           : 'border-slate-900/[0.09] dark:border-white/[0.1] hover:border-slate-900/25 dark:hover:border-white/25'
                       }`}
                     >
+                      {isProLockedTheme && (
+                        <span className="absolute top-2 left-2 z-10 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-amber-500 text-white text-[9px] font-bold shadow-xs">
+                          <Crown size={9} />
+                          PRO
+                        </span>
+                      )}
                       <div className="h-24 w-full relative overflow-hidden bg-slate-900">
                         <img
                           src={resolvePublicAssetUrl(preset.wallpaper)}
@@ -2144,6 +2187,15 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({
         )}
       </div>
       </div>
+
+      <ProUpgradeModal
+        isOpen={showProModal}
+        isDark={isDark}
+        entitlement={proBilling.entitlement}
+        billingConfig={proBilling.config}
+        highlightedFeature={proHighlightFeature}
+        onClose={() => setShowProModal(false)}
+      />
     </div>
   );
 };

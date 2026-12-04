@@ -45,7 +45,6 @@ import {
   saveConfiguredBackendBaseUrl,
 } from '../../../utils/githubHosting';
 import { encodeStealthProxyUrl } from '../../../utils/stealthTransport';
-import { StaticYouTubeView } from './StaticYouTubeView';
 import { StaticGitHubView } from './StaticGitHubView';
 
 interface ReaderBlock {
@@ -642,11 +641,7 @@ export const UnblockedWebReader: React.FC<UnblockedWebReaderProps> = ({
         </div>
       )}
 
-      {/* VIEW MODE 1A: BUILT-IN STATIC INTERACTIVE VIEWS (YouTube & GitHub on GitHub Pages) */}
-      {isIframeViewMode && staticSiteAppMode === 'youtube-app' && (
-        <StaticYouTubeView url={cleanUrl} isDark={isDark} onNavigate={onNavigate} />
-      )}
-
+      {/* VIEW MODE 1A: BUILT-IN STATIC INTERACTIVE VIEW (GitHub on GitHub Pages) */}
       {isIframeViewMode && staticSiteAppMode === 'github-app' && (
         <StaticGitHubView url={cleanUrl} isDark={isDark} onNavigate={onNavigate} />
       )}

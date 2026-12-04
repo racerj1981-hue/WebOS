@@ -212,9 +212,9 @@ test('resolveStaticSiteAppMode and GitHub repo parser route YouTube and GitHub t
   assert.equal(parseGitHubRepoPath('https://github.com/search?q=windows'), null);
   assert.equal(parseGitHubRepoPath('https://github.com/'), null);
 
-  assert.equal(resolveStaticSiteAppMode('https://www.youtube.com/'), 'youtube-app');
-  assert.equal(resolveStaticSiteAppMode('https://www.youtube.com/results?search_query=lofi'), 'youtube-app');
-  assert.equal(resolveStaticSiteAppMode('https://www.youtube.com/watch?v=jfKfPfyJRdk'), 'youtube-app');
+  assert.equal(resolveStaticSiteAppMode('https://www.youtube.com/'), null);
+  assert.equal(resolveStaticSiteAppMode('https://www.youtube.com/results?search_query=lofi'), null);
+  assert.equal(resolveStaticSiteAppMode('https://www.youtube.com/watch?v=jfKfPfyJRdk'), null);
   assert.equal(resolveStaticSiteAppMode('https://github.com/facebook/react'), 'github-app');
   assert.equal(resolveStaticSiteAppMode('https://poki.com/'), null);
 });

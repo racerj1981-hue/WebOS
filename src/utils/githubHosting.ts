@@ -282,7 +282,7 @@ export function resolveStaticHostFrameStrategy(
   return 'direct-iframe';
 }
 
-export type StaticSiteAppMode = 'youtube-app' | 'github-app' | null;
+export type StaticSiteAppMode = 'github-app' | null;
 
 const GITHUB_RESERVED_ROOTS = new Set([
   'search',
@@ -349,9 +349,10 @@ export function parseGitHubRepoPath(rawUrl: string): { owner: string; repo: stri
 /**
  * Returns a built-in static-mode interactive web app renderer when running on
  * static hosting (such as GitHub Pages) without a connected proxy backend.
+ * YouTube is intentionally NOT replaced with a custom clone so the real website
+ * (or official embed for watch/shorts URLs) is always used.
  */
 export function resolveStaticSiteAppMode(rawUrl: string): StaticSiteAppMode {
-  if (isYouTubeHost(rawUrl)) return 'youtube-app';
   if (isGitHubHost(rawUrl)) return 'github-app';
   return null;
 }
