@@ -11,21 +11,20 @@ import type { IncomingMessage } from 'http';
 import type { Duplex } from 'stream';
 import { WebSocketServer, WebSocket } from 'ws';
 import {
+  BUILTIN_AUTO_MOD_BURST_LIMIT,
+  BUILTIN_AUTO_MOD_BURST_WINDOW_MS,
   buildDmRoomId,
   canAccessRoom,
   canDeleteMessage,
   canEditMessage,
   canModerateTarget,
+  checkBuiltInAutoMod,
   DEFAULT_CHAT_ROOMS,
   DEFAULT_MODERATION_SETTINGS,
-  findBlockedWordMatch,
   isModeratorRole,
   isUserMuted,
   MAX_CHAT_ROOMS,
   MAX_MESSAGES_PER_ROOM,
-  MAX_MOD_LOG_ENTRIES,
-  MAX_REPORTS,
-  normalizeBlockedWords,
   normalizeUsernameKey,
   removeMessageById,
   sanitizeAvatarColor,
@@ -38,10 +37,7 @@ import {
   validateChatUsername,
   type ChatAuthSession,
   type ChatMessage,
-  type ChatModerationAction,
-  type ChatModerationLogEntry,
   type ChatModerationSettings,
-  type ChatReport,
   type ChatRoom,
   type ChatStatePayload,
   type ChatUserPublic,
@@ -67,8 +63,6 @@ interface PersistedChatStore {
   rooms: ChatRoom[];
   messagesByRoom: Record<string, ChatMessage[]>;
   moderation?: ChatModerationSettings;
-  reports?: ChatReport[];
-  modLog?: ChatModerationLogEntry[];
 }
 
 interface ActiveSession {
@@ -161,16 +155,6 @@ export interface LocalChatService {
     actorKey: string,
     roomId: string
   ): { ok: true; roomId: string } | { ok: false; status: number; error: string };
-  reportMessage(
-    actorKey: string,
-    input: { messageId: string; reason?: string }
-  ): { ok: true; report: ChatReport } | { ok: false; status: number; error: string };
-  resolveReport(
-    actorKey: string,
-    reportId: string,
-    status: 'resolved' | 'dismissed',
-    deleteMessageToo?: boolean
-  ): { ok: true; report: ChatReport } | { ok: false; status: number; error: string };
   mountExpressRoutes(app: Express): void;
   handleWebSocketUpgrade(req: IncomingMessage, socket: Duplex, head: Buffer): void;
 }
@@ -185,16 +169,15 @@ export function createLocalChatService(options?: { persistPath?: string | null }
   let rooms: ChatRoom[] = DEFAULT_CHAT_ROOMS.map((r) => ({ ...r, members: [...r.members] }));
   const messagesByRoom = new Map<string, ChatMessage[]>();
   let moderation: ChatModerationSettings = {
-    blockedWords: [...DEFAULT_MODERATION_SETTINGS.blockedWords],
-    slowModeSeconds: DEFAULT_MODERATION_SETTINGS.slowModeSeconds,
+    blockedWords: [],
+    slowModeSeconds: 0,
     lockedRoomIds: [...DEFAULT_MODERATION_SETTINGS.lockedRoomIds],
+    autoModLocked: true,
   };
-  let reports: ChatReport[] = [];
-  let modLog: ChatModerationLogEntry[] = [];
 
   const sessions = new Map<string, ActiveSession>();
   const loginFailures = new Map<string, { count: number; resetAt: number }>();
-  const lastMessageAtByUserRoom = new Map<string, number>();
+  const recentMessageTimestampsByUser = new Map<string, number[]>();
   const authedSockets = new Set<AuthedSocketMeta>();
 
   for (const room of rooms) {
@@ -276,27 +259,13 @@ export function createLocalChatService(options?: { persistPath?: string | null }
         }
         if (parsed.moderation && typeof parsed.moderation === 'object') {
           moderation = {
-            blockedWords: Array.isArray(parsed.moderation.blockedWords)
-              ? normalizeBlockedWords(parsed.moderation.blockedWords)
-              : [],
-            slowModeSeconds:
-              typeof parsed.moderation.slowModeSeconds === 'number'
-                ? Math.max(0, Math.min(120, Math.floor(parsed.moderation.slowModeSeconds)))
-                : 0,
+            blockedWords: [],
+            slowModeSeconds: 0,
             lockedRoomIds: Array.isArray(parsed.moderation.lockedRoomIds)
               ? parsed.moderation.lockedRoomIds.filter((id): id is string => typeof id === 'string')
               : [],
+            autoModLocked: true,
           };
-        }
-        if (Array.isArray(parsed.reports)) {
-          reports = parsed.reports
-            .filter((r) => r && typeof r.id === 'string' && typeof r.messageId === 'string')
-            .slice(-MAX_REPORTS);
-        }
-        if (Array.isArray(parsed.modLog)) {
-          modLog = parsed.modLog
-            .filter((entry) => entry && typeof entry.id === 'string' && typeof entry.action === 'string')
-            .slice(-MAX_MOD_LOG_ENTRIES);
         }
       }
     } catch {
@@ -313,9 +282,12 @@ export function createLocalChatService(options?: { persistPath?: string | null }
         accounts: Array.from(accounts.values()),
         rooms,
         messagesByRoom: Object.fromEntries(messagesByRoom.entries()),
-        moderation,
-        reports,
-        modLog,
+        moderation: {
+          blockedWords: [],
+          slowModeSeconds: 0,
+          lockedRoomIds: [...moderation.lockedRoomIds],
+          autoModLocked: true,
+        },
       };
       const tmpPath = `${persistPath}.tmp`;
       fs.writeFileSync(tmpPath, JSON.stringify(payload, null, 2), { encoding: 'utf-8', mode: 0o600 });
@@ -323,23 +295,6 @@ export function createLocalChatService(options?: { persistPath?: string | null }
     } catch {
       // Ignore write failures on read-only filesystems
     }
-  };
-
-  const appendModLog = (
-    actorUsername: string,
-    action: ChatModerationAction,
-    target: string,
-    detail: string
-  ) => {
-    const entry: ChatModerationLogEntry = {
-      id: `mod_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
-      actorUsername,
-      action,
-      target,
-      detail,
-      createdAt: Date.now(),
-    };
-    modLog = [entry, ...modLog].slice(0, MAX_MOD_LOG_ENTRIES);
   };
 
   const getOnlineKeys = (): Set<string> => {
@@ -397,32 +352,19 @@ export function createLocalChatService(options?: { persistPath?: string | null }
   };
 
   const broadcastModerationUpdate = () => {
+    const payload: ChatWsServerEvent = {
+      type: 'moderation:update',
+      moderation: {
+        blockedWords: [],
+        slowModeSeconds: 0,
+        lockedRoomIds: [...moderation.lockedRoomIds],
+        autoModLocked: true,
+      },
+      reports: [],
+      modLog: [],
+    };
     for (const meta of authedSockets) {
-      const acct = accounts.get(meta.usernameKey);
-      if (!acct) continue;
-      if (isModeratorRole(acct.role)) {
-        sendEvent(meta.ws, {
-          type: 'moderation:update',
-          moderation: {
-            blockedWords: [...moderation.blockedWords],
-            slowModeSeconds: moderation.slowModeSeconds,
-            lockedRoomIds: [...moderation.lockedRoomIds],
-          },
-          reports: [...reports],
-          modLog: [...modLog],
-        });
-      } else {
-        sendEvent(meta.ws, {
-          type: 'moderation:update',
-          moderation: {
-            blockedWords: [],
-            slowModeSeconds: moderation.slowModeSeconds,
-            lockedRoomIds: [...moderation.lockedRoomIds],
-          },
-          reports: [],
-          modLog: [],
-        });
-      }
+      sendEvent(meta.ws, payload);
     }
   };
 
@@ -500,19 +442,19 @@ export function createLocalChatService(options?: { persistPath?: string | null }
     for (const room of visibleRooms) {
       visibleMessages[room.id] = [...(messagesByRoom.get(room.id) || [])];
     }
-    const isMod = isModeratorRole(acct.role);
     return {
       user: toPublicUser(acct, onlineSet),
       users: listPublicUsers(),
       rooms: visibleRooms,
       messagesByRoom: visibleMessages,
       moderation: {
-        blockedWords: isMod ? [...moderation.blockedWords] : [],
-        slowModeSeconds: moderation.slowModeSeconds,
+        blockedWords: [],
+        slowModeSeconds: 0,
         lockedRoomIds: [...moderation.lockedRoomIds],
+        autoModLocked: true,
       },
-      reports: isMod ? [...reports] : [],
-      modLog: isMod ? [...modLog] : [],
+      reports: [],
+      modLog: [],
     };
   };
 
@@ -713,22 +655,16 @@ export function createLocalChatService(options?: { persistPath?: string | null }
       };
     }
 
-    if (
-      room.type === 'channel' &&
-      moderation.slowModeSeconds > 0 &&
-      !isModeratorRole(acct.role)
-    ) {
-      const rateKey = `${acct.usernameKey}:${room.id}`;
-      const lastSent = lastMessageAtByUserRoom.get(rateKey) || 0;
-      const waitMs = moderation.slowModeSeconds * 1000 - (now - lastSent);
-      if (waitMs > 0) {
-        const secs = Math.ceil(waitMs / 1000);
-        return {
-          ok: false,
-          status: 429,
-          error: `Slow mode is active. Wait ${secs}s before sending another message.`,
-        };
-      }
+    // Built-in anti-spam burst limiter (applies to every account, cannot be edited)
+    const recentTimestamps = (recentMessageTimestampsByUser.get(acct.usernameKey) || []).filter(
+      (ts) => now - ts < BUILTIN_AUTO_MOD_BURST_WINDOW_MS
+    );
+    if (recentTimestamps.length >= BUILTIN_AUTO_MOD_BURST_LIMIT) {
+      return {
+        ok: false,
+        status: 429,
+        error: 'Built-in Auto-Mod: you are sending messages too fast. Please wait a moment.',
+      };
     }
 
     const textCheck = validateChatMessageText(input?.text);
@@ -736,15 +672,14 @@ export function createLocalChatService(options?: { persistPath?: string | null }
       return { ok: false, status: 400, error: textCheck.error };
     }
 
-    if (!isModeratorRole(acct.role)) {
-      const matched = findBlockedWordMatch(textCheck.text, moderation.blockedWords);
-      if (matched) {
-        return {
-          ok: false,
-          status: 400,
-          error: 'Your message was blocked by the chat moderation word filter.',
-        };
-      }
+    // Built-in immutable Auto-Mod safety filter applies to ALL accounts (including owner/mods)
+    const autoModCheck = checkBuiltInAutoMod(textCheck.text);
+    if (!autoModCheck.ok) {
+      return {
+        ok: false,
+        status: 400,
+        error: autoModCheck.error,
+      };
     }
 
     const message: ChatMessage = {
@@ -762,7 +697,8 @@ export function createLocalChatService(options?: { persistPath?: string | null }
       MAX_MESSAGES_PER_ROOM
     );
     messagesByRoom.set(room.id, nextList);
-    lastMessageAtByUserRoom.set(`${acct.usernameKey}:${room.id}`, now);
+    recentTimestamps.push(now);
+    recentMessageTimestampsByUser.set(acct.usernameKey, recentTimestamps);
     persistStore();
     broadcastToRoom(room, { type: 'message:created', message });
     return { ok: true, message, room };
@@ -789,15 +725,14 @@ export function createLocalChatService(options?: { persistPath?: string | null }
       return { ok: false, status: 400, error: textCheck.error };
     }
 
-    if (!isModeratorRole(acct.role)) {
-      const matched = findBlockedWordMatch(textCheck.text, moderation.blockedWords);
-      if (matched) {
-        return {
-          ok: false,
-          status: 400,
-          error: 'Your edit was blocked by the chat moderation word filter.',
-        };
-      }
+    // Built-in immutable Auto-Mod applies to ALL message edits as well
+    const autoModCheck = checkBuiltInAutoMod(textCheck.text);
+    if (!autoModCheck.ok) {
+      return {
+        ok: false,
+        status: 400,
+        error: autoModCheck.error,
+      };
     }
 
     for (const room of rooms) {
@@ -843,20 +778,8 @@ export function createLocalChatService(options?: { persistPath?: string | null }
         return { ok: false, status: 403, error: 'You can only delete your own messages.' };
       }
       messagesByRoom.set(room.id, removeMessageById(list, cleanId));
-      const isModAction = found.authorKey !== acct.usernameKey;
-      if (isModAction) {
-        appendModLog(
-          acct.username,
-          'delete_message',
-          found.authorUsername,
-          `Removed message in #${room.name}`
-        );
-      }
       persistStore();
       broadcastToRoom(room, { type: 'message:deleted', roomId: room.id, messageId: cleanId });
-      if (isModAction) {
-        broadcastModerationUpdate();
-      }
       return { ok: true, roomId: room.id, messageId: cleanId, room };
     }
     return { ok: false, status: 404, error: 'Message not found.' };
@@ -878,12 +801,6 @@ export function createLocalChatService(options?: { persistPath?: string | null }
     }
 
     target.role = role;
-    appendModLog(
-      actor.username,
-      'role_change',
-      target.username,
-      role === 'moderator' ? 'Promoted to Moderator' : 'Changed to Member'
-    );
     persistStore();
     broadcastPresence();
     broadcastModerationUpdate();
@@ -908,14 +825,11 @@ export function createLocalChatService(options?: { persistPath?: string | null }
 
     if (durationMinutes === null) {
       target.mutedUntil = null;
-      appendModLog(actor.username, 'unmute', target.username, 'Unmuted user');
     } else if (durationMinutes === 0) {
       target.mutedUntil = 0; // Indefinite mute
-      appendModLog(actor.username, 'mute', target.username, 'Muted indefinitely');
     } else {
       const clamped = Math.max(1, Math.min(1440, Math.floor(durationMinutes)));
       target.mutedUntil = Date.now() + clamped * 60 * 1000;
-      appendModLog(actor.username, 'mute', target.username, `Muted for ${clamped}m`);
     }
 
     persistStore();
@@ -938,10 +852,7 @@ export function createLocalChatService(options?: { persistPath?: string | null }
 
     target.banned = Boolean(banned);
     if (target.banned) {
-      appendModLog(actor.username, 'ban', target.username, 'Banned account from Local Chat');
       kickUserSessions(target.usernameKey, 'Your account has been banned by a moderator.');
-    } else {
-      appendModLog(actor.username, 'unban', target.username, 'Unbanned account');
     }
 
     persistStore();
@@ -960,25 +871,20 @@ export function createLocalChatService(options?: { persistPath?: string | null }
       return { ok: false, status: 403, error: 'Moderator permission required.' };
     }
 
-    const details: string[] = [];
-    if (Array.isArray(patch.blockedWords)) {
-      moderation.blockedWords = normalizeBlockedWords(patch.blockedWords);
-      details.push(`Word filter (${moderation.blockedWords.length} terms)`);
+    // Built-in Auto-Mod cannot be edited or disabled by anyone (including owner/moderators)
+    if (patch.blockedWords !== undefined || patch.slowModeSeconds !== undefined) {
+      return {
+        ok: false,
+        status: 403,
+        error: 'Built-in Auto-Mod is integrated into the app and cannot be edited.',
+      };
     }
-    if (typeof patch.slowModeSeconds === 'number' && Number.isFinite(patch.slowModeSeconds)) {
-      moderation.slowModeSeconds = Math.max(0, Math.min(120, Math.floor(patch.slowModeSeconds)));
-      details.push(`Slow mode ${moderation.slowModeSeconds}s`);
-    }
+
     if (Array.isArray(patch.lockedRoomIds)) {
       const validChannelIds = new Set(rooms.filter((r) => r.type === 'channel').map((r) => r.id));
       moderation.lockedRoomIds = Array.from(
         new Set(patch.lockedRoomIds.filter((id) => validChannelIds.has(id)))
       );
-      details.push(`Locked channels: ${moderation.lockedRoomIds.length}`);
-    }
-
-    if (details.length > 0) {
-      appendModLog(actor.username, 'filter_update', 'Workspace', details.join(' · '));
     }
 
     persistStore();
@@ -986,9 +892,10 @@ export function createLocalChatService(options?: { persistPath?: string | null }
     return {
       ok: true,
       moderation: {
-        blockedWords: [...moderation.blockedWords],
-        slowModeSeconds: moderation.slowModeSeconds,
+        blockedWords: [],
+        slowModeSeconds: 0,
         lockedRoomIds: [...moderation.lockedRoomIds],
+        autoModLocked: true,
       },
     };
   };
@@ -1003,88 +910,10 @@ export function createLocalChatService(options?: { persistPath?: string | null }
     if (!room) return { ok: false, status: 404, error: 'Channel not found.' };
 
     messagesByRoom.set(room.id, []);
-    appendModLog(actor.username, 'room_clear', `#${room.name}`, 'Cleared channel messages');
     persistStore();
     broadcastToRoom(room, { type: 'room:cleared', roomId: room.id });
     broadcastModerationUpdate();
     return { ok: true, roomId: room.id };
-  };
-
-  const reportMessage: LocalChatService['reportMessage'] = (actorKey, input) => {
-    const actor = accounts.get(normalizeUsernameKey(actorKey));
-    if (!actor || actor.banned) return { ok: false, status: 401, error: 'Sign in required.' };
-    const cleanId = String(input?.messageId || '').trim();
-    if (!cleanId) return { ok: false, status: 400, error: 'Message ID required.' };
-    const reason = String(input?.reason || '').trim().slice(0, 200) || 'Flagged for moderation review';
-
-    for (const room of rooms) {
-      const list = messagesByRoom.get(room.id) || [];
-      const found = list.find((m) => m.id === cleanId);
-      if (!found) continue;
-      if (!canAccessRoom(room, actor.usernameKey)) {
-        return { ok: false, status: 404, error: 'Message not found.' };
-      }
-      if (
-        reports.some(
-          (r) =>
-            r.messageId === found.id &&
-            r.reporterKey === actor.usernameKey &&
-            r.status === 'open'
-        )
-      ) {
-        return { ok: false, status: 409, error: 'You already reported this message.' };
-      }
-
-      const report: ChatReport = {
-        id: `rep_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
-        roomId: room.id,
-        messageId: found.id,
-        messageText: found.text.slice(0, 240),
-        messageAuthor: found.authorUsername,
-        reporterUsername: actor.username,
-        reporterKey: actor.usernameKey,
-        reason,
-        createdAt: Date.now(),
-        status: 'open',
-      };
-      reports = [report, ...reports].slice(0, MAX_REPORTS);
-      persistStore();
-      broadcastModerationUpdate();
-      return { ok: true, report };
-    }
-    return { ok: false, status: 404, error: 'Message not found.' };
-  };
-
-  const resolveReport: LocalChatService['resolveReport'] = (
-    actorKey,
-    reportId,
-    status,
-    deleteMessageToo
-  ) => {
-    const actor = accounts.get(normalizeUsernameKey(actorKey));
-    if (!actor || actor.banned) return { ok: false, status: 401, error: 'Sign in required.' };
-    if (!isModeratorRole(actor.role)) {
-      return { ok: false, status: 403, error: 'Moderator permission required.' };
-    }
-    const targetReport = reports.find((r) => r.id === String(reportId || '').trim());
-    if (!targetReport) return { ok: false, status: 404, error: 'Report not found.' };
-
-    if (deleteMessageToo) {
-      deleteMessage(actor.usernameKey, targetReport.messageId);
-    }
-
-    targetReport.status = status === 'dismissed' ? 'dismissed' : 'resolved';
-    targetReport.resolvedBy = actor.username;
-    targetReport.resolvedAt = Date.now();
-    appendModLog(
-      actor.username,
-      'report_resolve',
-      targetReport.messageAuthor,
-      `${targetReport.status === 'dismissed' ? 'Dismissed' : 'Resolved'} report${deleteMessageToo ? ' and removed message' : ''}`
-    );
-    persistStore();
-    broadcastModerationUpdate();
-    return { ok: true, report: targetReport };
   };
 
   const requireAuth = (req: Request, res: Response): StoredChatAccount | null => {
@@ -1204,20 +1033,6 @@ export function createLocalChatService(options?: { persistPath?: string | null }
       res.json({ ok: true, roomId: result.roomId, messageId: result.messageId });
     });
 
-    app.post('/api/local-chat/reports', (req, res) => {
-      const acct = requireAuth(req, res);
-      if (!acct) return;
-      const result = reportMessage(acct.usernameKey, {
-        messageId: String(req.body?.messageId || ''),
-        reason: typeof req.body?.reason === 'string' ? req.body.reason : '',
-      });
-      if (!result.ok) {
-        res.status(result.status).json({ error: result.error });
-        return;
-      }
-      res.status(201).json({ report: result.report });
-    });
-
     app.post('/api/local-chat/moderation/role', (req, res) => {
       const acct = requireAuth(req, res);
       if (!acct) return;
@@ -1299,23 +1114,6 @@ export function createLocalChatService(options?: { persistPath?: string | null }
         return;
       }
       res.json({ ok: true, roomId: result.roomId });
-    });
-
-    app.post('/api/local-chat/moderation/reports/:id/resolve', (req, res) => {
-      const acct = requireAuth(req, res);
-      if (!acct) return;
-      const status = req.body?.status === 'dismissed' ? 'dismissed' : 'resolved';
-      const result = resolveReport(
-        acct.usernameKey,
-        String(req.params.id || ''),
-        status,
-        Boolean(req.body?.deleteMessageToo)
-      );
-      if (!result.ok) {
-        res.status(result.status).json({ error: result.error });
-        return;
-      }
-      res.json({ report: result.report });
     });
   };
 
@@ -1456,8 +1254,6 @@ export function createLocalChatService(options?: { persistPath?: string | null }
     setUserBan,
     updateModerationSettings,
     clearRoomMessages,
-    reportMessage,
-    resolveReport,
     mountExpressRoutes,
     handleWebSocketUpgrade,
   };

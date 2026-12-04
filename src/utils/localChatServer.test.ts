@@ -95,7 +95,7 @@ test('localChatServer enforces DM room isolation and author-only editing & delet
   assert.equal(alexDelete.ok, true);
 });
 
-test('localChatServer enforces full moderation controls and persists everything to disk across restarts', () => {
+test('localChatServer enforces built-in immutable Auto-Mod, hides logs/reports, and persists everything to disk across restarts', () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'win11-local-chat-test-'));
   const persistPath = path.join(tmpDir, 'chat-store.json');
 
@@ -106,26 +106,44 @@ test('localChatServer enforces full moderation controls and persists everything 
     const troll = svc1.register({ username: 'TrollUser', password: 'password123' });
     assert.equal(owner.ok && member.ok && troll.ok, true);
 
-    // Owner configures blocked word filter & slow mode
-    const modUpdate = svc1.updateModerationSettings('owneralex', {
-      blockedWords: ['spoiler', 'spamlink'],
-      slowModeSeconds: 0,
-      lockedRoomIds: [],
+    // Nobody (not even Owner) can edit or disable built-in Auto-Mod
+    const editBlockedWords = svc1.updateModerationSettings('owneralex', {
+      blockedWords: ['custom'],
     });
-    assert.equal(modUpdate.ok, true);
+    assert.equal(editBlockedWords.ok, false);
+    if (!editBlockedWords.ok) assert.equal(editBlockedWords.status, 403);
 
-    // Regular member cannot update moderation settings
-    const badModUpdate = svc1.updateModerationSettings('membersam', { blockedWords: [] });
+    const editSlowMode = svc1.updateModerationSettings('owneralex', {
+      slowModeSeconds: 10,
+    });
+    assert.equal(editSlowMode.ok, false);
+    if (!editSlowMode.ok) assert.equal(editSlowMode.status, 403);
+
+    // Owner CAN lock/unlock a channel
+    const lockChannel = svc1.updateModerationSettings('owneralex', {
+      lockedRoomIds: ['projects'],
+    });
+    assert.equal(lockChannel.ok, true);
+
+    // Regular member cannot update channel lock settings
+    const badModUpdate = svc1.updateModerationSettings('membersam', { lockedRoomIds: [] });
     assert.equal(badModUpdate.ok, false);
     if (!badModUpdate.ok) assert.equal(badModUpdate.status, 403);
 
-    // Blocked word stops member from sending or editing blocked content
-    const blockedSend = svc1.sendMessage('membersam', {
+    // Built-in Auto-Mod blocks unsafe words for BOTH regular members AND owners
+    const memberBlockedSend = svc1.sendMessage('membersam', {
       roomId: 'general',
-      text: 'Here is a big spoiler for everyone',
+      text: 'Claim free robux right here!',
     });
-    assert.equal(blockedSend.ok, false);
-    if (!blockedSend.ok) assert.equal(blockedSend.status, 400);
+    assert.equal(memberBlockedSend.ok, false);
+    if (!memberBlockedSend.ok) assert.equal(memberBlockedSend.status, 400);
+
+    const ownerBlockedSend = svc1.sendMessage('owneralex', {
+      roomId: 'general',
+      text: 'This is bullshit',
+    });
+    assert.equal(ownerBlockedSend.ok, false);
+    if (!ownerBlockedSend.ok) assert.equal(ownerBlockedSend.status, 400);
 
     // Clean message succeeds, then member edits it safely
     const goodMsg = svc1.sendMessage('membersam', {
@@ -134,6 +152,14 @@ test('localChatServer enforces full moderation controls and persists everything 
     });
     assert.equal(goodMsg.ok, true);
     if (!goodMsg.ok) return;
+
+    // Built-in Auto-Mod also blocks editing a clean message into unsafe text
+    const badEdit = svc1.editMessage('membersam', {
+      messageId: goodMsg.message.id,
+      text: 'Click javascript:alert(1)',
+    });
+    assert.equal(badEdit.ok, false);
+    if (!badEdit.ok) assert.equal(badEdit.status, 400);
 
     // Even owner cannot edit another user's words
     const ownerEditMember = svc1.editMessage('owneralex', {
@@ -150,36 +176,30 @@ test('localChatServer enforces full moderation controls and persists everything 
     });
     assert.equal(memberEdit.ok, true);
 
-    // Troll sends a bad message -> Member reports it -> Owner resolves & removes it
+    // Troll sends a message -> Owner deletes it as moderator in public channel
     const trollMsg = svc1.sendMessage('trolluser', {
       roomId: 'general',
-      text: 'Annoying spam message',
+      text: 'Annoying off-topic message',
     });
     assert.equal(trollMsg.ok, true);
     if (!trollMsg.ok) return;
 
-    const rep = svc1.reportMessage('membersam', {
-      messageId: trollMsg.message.id,
-      reason: 'Spamming general chat',
-    });
-    assert.equal(rep.ok, true);
-    if (!rep.ok) return;
+    const ownerDel = svc1.deleteMessage('owneralex', trollMsg.message.id);
+    assert.equal(ownerDel.ok, true);
 
-    // Regular member state does not leak reports or mod log
+    // Nobody (neither Member nor Owner) can see reports or moderation logs
     const memberState = svc1.getStateForUser('membersam');
     assert.ok(memberState);
     assert.equal(memberState.reports.length, 0);
     assert.equal(memberState.modLog.length, 0);
-    assert.equal(memberState.moderation.blockedWords.length, 0);
 
-    // Owner sees report and resolves while deleting the reported message
     const ownerState = svc1.getStateForUser('owneralex');
     assert.ok(ownerState);
-    assert.equal(ownerState.reports.length, 1);
-    const resolved = svc1.resolveReport('owneralex', rep.report.id, 'resolved', true);
-    assert.equal(resolved.ok, true);
+    assert.equal(ownerState.reports.length, 0);
+    assert.equal(ownerState.modLog.length, 0);
+    assert.equal(ownerState.moderation.autoModLocked, true);
 
-    // Owner mutes MemberSam -> sending & editing blocked -> unmutes -> allowed again
+    // Owner mutes MemberSam -> sending blocked -> unmutes -> allowed again
     const muteRes = svc1.setUserMute('owneralex', 'membersam', 15);
     assert.equal(muteRes.ok, true);
     const mutedSend = svc1.sendMessage('membersam', { roomId: 'general', text: 'Can I talk?' });
@@ -214,10 +234,11 @@ test('localChatServer enforces full moderation controls and persists everything 
     assert.equal(generalMsgs.length, 1);
     assert.equal(generalMsgs[0].text, 'Hello everyone, glad to be here!');
     assert.ok(typeof generalMsgs[0].editedAt === 'number');
-    assert.deepEqual(persistedState.moderation.blockedWords, ['spoiler', 'spamlink']);
+    assert.deepEqual(persistedState.moderation.lockedRoomIds, ['projects']);
     assert.equal(persistedState.users.find((u) => u.usernameKey === 'membersam')?.role, 'moderator');
     assert.equal(persistedState.users.find((u) => u.usernameKey === 'trolluser')?.banned, true);
-    assert.ok(persistedState.modLog.length >= 4);
+    assert.equal(persistedState.reports.length, 0);
+    assert.equal(persistedState.modLog.length, 0);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

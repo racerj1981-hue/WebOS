@@ -959,6 +959,16 @@ export const Desktop: React.FC<DesktopProps> = ({
   handleShortcutDoubleClickRef.current = handleShortcutDoubleClick;
 
   const handleContextMenu = (e: React.MouseEvent) => {
+    const target = e.target as HTMLElement | null;
+    if (
+      target?.closest(
+        '.window-frame, .desktop-shortcut, footer, [data-desktop-context-menu="true"], [data-shortcut-context-menu="true"], [data-snap-layouts-menu="true"]'
+      )
+    ) {
+      setContextMenu(null);
+      setShortcutContextMenu(null);
+      return;
+    }
     e.preventDefault();
     setShortcutContextMenu(null);
     setContextMenu({ x: e.clientX, y: e.clientY });

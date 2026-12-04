@@ -109,6 +109,53 @@ export interface SystemSettings {
   reduceBackgroundRefresh?: boolean;
   wifiEnabled?: boolean;
   airplaneMode?: boolean;
+  // Editable Windows 11 System, Account, Network, Devices, Apps, Time, Gaming, Accessibility, Privacy & Update settings
+  deviceName?: string;
+  accountName?: string;
+  accountEmail?: string;
+  lockPin?: string;
+  oneDriveSync?: boolean;
+  nightLightStrength?: number;
+  doNotDisturb?: boolean;
+  powerMode?: 'efficiency' | 'balanced' | 'performance';
+  screenTimeoutMinutes?: number;
+  soundOutputDevice?: string;
+  storageSenseEnabled?: boolean;
+  tempFilesCleanedMb?: number;
+  wifiNetworkName?: string;
+  networkProfile?: 'private' | 'public';
+  meteredConnection?: boolean;
+  proxyEnabled?: boolean;
+  proxyAddress?: string;
+  bluetoothEnabled?: boolean;
+  mousePrimaryButton?: 'left' | 'right';
+  mouseSpeed?: number;
+  touchpadTapToClick?: boolean;
+  accentOnTaskbar?: boolean;
+  defaultBrowser?: string;
+  defaultEditor?: string;
+  defaultPhotos?: string;
+  startupApps?: Record<string, boolean>;
+  use24HourFormat?: boolean;
+  showSecondsInClock?: boolean;
+  autoTimeZone?: boolean;
+  timeZone?: string;
+  displayLanguage?: string;
+  gameModeEnabled?: boolean;
+  gameBarEnabled?: boolean;
+  capturesBackground?: boolean;
+  textSizeScale?: number;
+  highContrast?: boolean;
+  defenderRealTime?: boolean;
+  firewallEnabled?: boolean;
+  locationServices?: boolean;
+  cameraAccess?: boolean;
+  micAccess?: boolean;
+  findMyDevice?: boolean;
+  autoUpdatesEnabled?: boolean;
+  updatesPausedUntil?: string | null;
+  activeHoursStart?: string;
+  activeHoursEnd?: string;
 }
 
 export interface DesktopShortcut {

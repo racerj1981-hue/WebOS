@@ -1281,6 +1281,8 @@ export default function App() {
         wallpaper={settings.wallpaper}
         soundsEnabled={settings.soundsEnabled}
         fpsBoost={Boolean(settings.fpsBoost)}
+        accountName={settings.accountName || 'User'}
+        use24Hour={Boolean(settings.use24HourFormat)}
       />
 
       {/* Snipping Tool Fullscreen Overlay (Win+Shift+S) */}
@@ -1458,6 +1460,7 @@ export default function App() {
         isDark={isDark}
         installedApps={installedApps}
         onUninstallApp={handleUninstallApp}
+        accountName={settings.accountName || 'User'}
         pinnedAppIds={pinnedAppIds}
         onTogglePinApp={handleTogglePinApp}
       />

@@ -321,14 +321,21 @@ export function getWifiVisualState(
   return wifiEnabled ? 'connected' : 'disconnected';
 }
 
-export function formatTaskbarClockParts(date: Date = new Date()): {
+export function formatTaskbarClockParts(
+  date: Date = new Date(),
+  options?: { use24Hour?: boolean; showSeconds?: boolean }
+): {
   time: string;
   date: string;
   fullTooltip: string;
 } {
+  const use24Hour = Boolean(options?.use24Hour);
+  const showSeconds = Boolean(options?.showSeconds);
   const time = date.toLocaleTimeString('en-US', {
-    hour: 'numeric',
+    hour: use24Hour ? '2-digit' : 'numeric',
     minute: '2-digit',
+    ...(showSeconds ? { second: '2-digit' } : {}),
+    hour12: !use24Hour,
   });
   const dateStr = date.toLocaleDateString('en-US', {
     month: 'numeric',

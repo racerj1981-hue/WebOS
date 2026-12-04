@@ -62,22 +62,23 @@ import {
   resolveTaskbarProgressVisual,
 } from '../utils/win11AppDownloads';
 
-const TaskbarClock: React.FC = React.memo(() => {
-  const [clock, setClock] = useState<{ time: string; date: string; fullTooltip: string }>(() =>
-    formatTaskbarClockParts(new Date())
-  );
+const TaskbarClock: React.FC<{ use24Hour?: boolean; showSeconds?: boolean }> = React.memo(
+  ({ use24Hour = false, showSeconds = false }) => {
+    const [clock, setClock] = useState<{ time: string; date: string; fullTooltip: string }>(() =>
+      formatTaskbarClockParts(new Date(), { use24Hour, showSeconds })
+    );
 
-  useEffect(() => {
-    const updateTime = () => {
-      const next = formatTaskbarClockParts(new Date());
-      setClock((prev) =>
-        prev.time === next.time && prev.date === next.date ? prev : next
-      );
-    };
-    updateTime();
-    const interval = setInterval(updateTime, 1000);
-    return () => clearInterval(interval);
-  }, []);
+    useEffect(() => {
+      const updateTime = () => {
+        const next = formatTaskbarClockParts(new Date(), { use24Hour, showSeconds });
+        setClock((prev) =>
+          prev.time === next.time && prev.date === next.date ? prev : next
+        );
+      };
+      updateTime();
+      const interval = setInterval(updateTime, 1000);
+      return () => clearInterval(interval);
+    }, [use24Hour, showSeconds]);
 
   return (
     <div
@@ -1796,7 +1797,10 @@ export const Taskbar: React.FC<TaskbarProps> = ({
                 {Math.floor(focusRemainingSeconds / 60)}:{String(focusRemainingSeconds % 60).padStart(2, '0')}
               </span>
             )}
-            <TaskbarClock />
+            <TaskbarClock
+              use24Hour={Boolean(settings.use24HourFormat)}
+              showSeconds={Boolean(settings.showSecondsInClock)}
+            />
             <div className="relative flex items-center justify-center w-5 h-5">
               {!dndEnabled && unreadNotificationsCount > 0 ? (
                 <span

@@ -77,6 +77,7 @@ interface StartMenuProps {
   onUninstallApp?: (appKey: string) => boolean;
   pinnedAppIds?: TaskbarPinId[];
   onTogglePinApp?: (appId: TaskbarPinId) => void;
+  accountName?: string;
 }
 
 export const StartMenu: React.FC<StartMenuProps> = ({
@@ -93,6 +94,7 @@ export const StartMenu: React.FC<StartMenuProps> = ({
   onUninstallApp,
   pinnedAppIds,
   onTogglePinApp,
+  accountName = 'User',
 }) => {
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [viewMode, setViewMode] = useState<'pinned' | 'all'>('pinned');
@@ -1394,7 +1396,9 @@ export const StartMenu: React.FC<StartMenuProps> = ({
                 <path d="M3.2 13.4C3.55 10.9 5.45 9.6 8 9.6C10.55 9.6 12.45 10.9 12.8 13.4" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
               </svg>
             </div>
-            <span className="text-[12px] font-normal text-neutral-900 dark:text-neutral-100">User</span>
+            <span className="text-[12px] font-normal text-neutral-900 dark:text-neutral-100">
+              {accountName || 'User'}
+            </span>
           </button>
 
           {/* User flyout */}

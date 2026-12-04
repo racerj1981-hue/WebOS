@@ -224,4 +224,55 @@ test('edit/delete permissions, role hierarchy, mute status, and blocked words fi
   const updatedList = logic.updateMessageInList([msg], { ...msg, text: 'Edited text', editedAt: 250 });
   assert.equal(updatedList[0].text, 'Edited text');
   assert.equal(updatedList[0].editedAt, 250);
+
+  // Built-in immutable Auto-Mod blocks unsafe language, leetspeak, unsafe links, and spam floods
+  assert.equal(logic.checkBuiltInAutoMod('Hello team, ready for lunch?').ok, true);
+  assert.equal(logic.checkBuiltInAutoMod('This is bullshit').ok, false);
+  assert.equal(logic.checkBuiltInAutoMod('Claim free robux now').ok, false);
+  assert.equal(logic.checkBuiltInAutoMod('f*ck this').ok, false);
+  assert.equal(logic.checkBuiltInAutoMod('Click javascript:alert(1)').ok, false);
+  assert.equal(logic.checkBuiltInAutoMod('aaaaaaaaaaaaaaaaaaaa').ok, false);
+
+  // partitionActiveInactiveUsers cleanly splits online vs not-signed-in users sorted by username
+  const sampleUsers: ChatUserPublic[] = [
+    {
+      username: 'Zoe',
+      usernameKey: 'zoe',
+      avatarColor: '#0078D4',
+      createdAt: 1,
+      online: true,
+      role: 'member',
+      mutedUntil: null,
+      banned: false,
+    },
+    {
+      username: 'Alex',
+      usernameKey: 'alex',
+      avatarColor: '#0E7A6D',
+      createdAt: 2,
+      online: true,
+      role: 'owner',
+      mutedUntil: null,
+      banned: false,
+    },
+    {
+      username: 'Sam',
+      usernameKey: 'sam',
+      avatarColor: '#6B4CE6',
+      createdAt: 3,
+      online: false,
+      role: 'member',
+      mutedUntil: null,
+      banned: false,
+    },
+  ];
+  const { activeUsers, inactiveUsers } = logic.partitionActiveInactiveUsers(sampleUsers);
+  assert.deepEqual(
+    activeUsers.map((u) => u.username),
+    ['Alex', 'Zoe']
+  );
+  assert.deepEqual(
+    inactiveUsers.map((u) => u.username),
+    ['Sam']
+  );
 });

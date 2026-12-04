@@ -8,9 +8,19 @@ import {
   Home, Laptop, Palette, Wifi, Grid, User, Clock, 
   RotateCw, Sun, Moon, Volume2, Shield, Eye, 
   Check, Sliders, Monitor, Layers, Play, Zap, Trash2, Search, ChevronRight,
-  ArrowLeft, Cloud
+  ArrowLeft, Cloud, Bluetooth, Gamepad2, Accessibility, Lock, Pencil, Bell, BatteryCharging
 } from 'lucide-react';
 import { SystemSettings, ThemeMode, TaskbarAlignment } from '../../types';
+import {
+  Win11ToggleRow,
+  NetworkSettingsSection,
+  BluetoothDevicesSection,
+  EditableAccountsSection,
+  GamingSettingsSection,
+  AccessibilitySettingsSection,
+  PrivacySecuritySettingsSection,
+  WindowsUpdateSection,
+} from './SettingsSections';
 import { WALLPAPERS, ACCENT_COLORS } from '../../utils/constants';
 import { resolvePublicAssetUrl } from '../../utils/githubHosting';
 import { playSound } from '../../utils/soundEffects';
@@ -46,12 +56,16 @@ import { handleFluentRevealMove } from '../../utils/fluentHover';
 type SettingsSection =
   | 'home'
   | 'system'
-  | 'performance'
-  | 'personalization'
+  | 'bluetooth'
   | 'network'
+  | 'personalization'
   | 'apps'
   | 'accounts'
   | 'time'
+  | 'gaming'
+  | 'accessibility'
+  | 'privacy'
+  | 'performance'
   | 'update';
 
 interface SettingsAppProps {
@@ -76,18 +90,37 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({
   const [sectionHistory, setSectionHistory] = useState<SettingsSection[]>([]);
   const [sidebarQuery, setSidebarQuery] = useState<string>('');
   const [appSearch, setAppSearch] = useState<string>('');
+  const [appsSubTab, setAppsSubTab] = useState<'installed' | 'defaults' | 'startup'>('installed');
+  const [editingPcName, setEditingPcName] = useState<boolean>(false);
+  const [pcNameDraft, setPcNameDraft] = useState<string>(settings.deviceName || 'WINDOWS11-DESKTOP');
   const [customWallpaperUrl, setCustomWallpaperUrl] = useState<string>('');
   const [isCheckingUpdates, setIsCheckingUpdates] = useState<boolean>(false);
   const [updateStatus, setUpdateStatus] = useState<string>('You’re up to date');
   const [lastCheckedTime, setLastCheckedTime] = useState<string>(() => new Date().toLocaleTimeString());
-  const [use24HourFormat, setUse24HourFormat] = useState<boolean>(false);
-  const [autoTimeZone, setAutoTimeZone] = useState<boolean>(true);
-  const [selectedTimeZone, setSelectedTimeZone] = useState<string>('(UTC-08:00) Pacific Time (US & Canada)');
+  const use24HourFormat = Boolean(settings.use24HourFormat);
+  const showSecondsInClock = Boolean(settings.showSecondsInClock);
+  const autoTimeZone = settings.autoTimeZone !== false;
+  const selectedTimeZone = settings.timeZone || '(UTC-08:00) Pacific Time (US & Canada)';
+  const displayLanguage = settings.displayLanguage || 'English (United States)';
   const [liveTimeLabel, setLiveTimeLabel] = useState<string>(() => new Date().toLocaleTimeString());
   const [customInstalledApps, setCustomInstalledApps] = useState<CustomInstalledApp[]>(() =>
     loadCustomInstalledApps()
   );
   const updateTimerRef = useRef<number | null>(null);
+
+  const handleSavePcName = (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = pcNameDraft
+      .trim()
+      .replace(/[^a-zA-Z0-9-]/g, '-')
+      .replace(/-+/g, '-')
+      .replace(/^-|-$/g, '')
+      .slice(0, 24);
+    if (!clean) return;
+    onUpdateSettings({ deviceName: clean });
+    setPcNameDraft(clean);
+    setEditingPcName(false);
+  };
 
   const navigateSection = (next: SettingsSection) => {
     if (next === activeSection) return;
@@ -158,15 +191,19 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({
   };
 
   const navItems = [
-    { id: 'home' as const, name: 'Home', icon: Home, keywords: 'overview device wallpaper quick settings recommended' },
-    { id: 'system' as const, name: 'System', icon: Laptop, keywords: 'display brightness night light sound volume storage specs' },
+    { id: 'home' as const, name: 'Home', icon: Home, keywords: 'overview device wallpaper quick settings recommended rename pc' },
+    { id: 'system' as const, name: 'System', icon: Laptop, keywords: 'display brightness scale night light sound volume notifications power storage specs rename about' },
+    { id: 'bluetooth' as const, name: 'Bluetooth & devices', icon: Bluetooth, keywords: 'bluetooth mouse touchpad headphones controller devices accessories' },
+    { id: 'network' as const, name: 'Network & internet', icon: Wifi, keywords: 'ethernet wifi airplane mode internet proxy metered connection' },
+    { id: 'personalization' as const, name: 'Personalization', icon: Palette, keywords: 'theme light dark accent color wallpaper taskbar alignment widgets glass' },
+    { id: 'apps' as const, name: 'Apps', icon: Grid, keywords: 'installed apps default apps startup uninstall remove packages' },
+    { id: 'accounts' as const, name: 'Accounts', icon: User, keywords: 'user profile name pin windows hello sign-in local account onedrive' },
+    { id: 'time' as const, name: 'Time & language', icon: Clock, keywords: 'clock date time zone language region 24-hour seconds' },
+    { id: 'gaming' as const, name: 'Gaming', icon: Gamepad2, keywords: 'xbox game bar game mode captures clips fps' },
+    { id: 'accessibility' as const, name: 'Accessibility', icon: Accessibility, keywords: 'text size high contrast transparency animation vision' },
+    { id: 'privacy' as const, name: 'Privacy & security', icon: Lock, keywords: 'windows security defender firewall location camera microphone permissions' },
     { id: 'performance' as const, name: 'Performance & Boost', icon: Zap, keywords: 'lag boost fps performance reduce blur shadow animation sleep tabs memory cpu gpu speed slow fast' },
-    { id: 'network' as const, name: 'Network & internet', icon: Wifi, keywords: 'ethernet wifi internet proxy connection' },
-    { id: 'personalization' as const, name: 'Personalization', icon: Palette, keywords: 'theme light dark accent color wallpaper taskbar alignment widgets' },
-    { id: 'apps' as const, name: 'Apps', icon: Grid, keywords: 'installed apps uninstall remove packages' },
-    { id: 'accounts' as const, name: 'Accounts', icon: User, keywords: 'user profile pin windows hello sign-in local account' },
-    { id: 'time' as const, name: 'Time & language', icon: Clock, keywords: 'clock date time zone language region 24-hour' },
-    { id: 'update' as const, name: 'Windows Update', icon: RotateCw, keywords: 'update security build check' },
+    { id: 'update' as const, name: 'Windows Update', icon: RotateCw, keywords: 'update security build pause active hours check' },
   ];
 
   const normalizedSidebarQuery = sidebarQuery.trim().toLowerCase();
@@ -241,8 +278,10 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({
             </svg>
           </div>
           <div className="truncate">
-            <h4 className="font-semibold text-xs truncate">User</h4>
-            <p className="text-[10.5px] text-neutral-500 dark:text-neutral-400 truncate">user@windows11.local</p>
+            <h4 className="font-semibold text-xs truncate">{settings.accountName || 'User'}</h4>
+            <p className="text-[10.5px] text-neutral-500 dark:text-neutral-400 truncate">
+              {settings.accountEmail || 'user@windows11.local'}
+            </p>
           </div>
         </button>
 
@@ -317,7 +356,22 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({
                   />
                 </div>
                 <div>
-                  <div className="font-semibold text-sm">WINDOWS11-DESKTOP</div>
+                  <div className="flex items-center gap-2">
+                    <span className="font-semibold text-sm" data-testid="settings-home-device-name">
+                      {settings.deviceName || 'WINDOWS11-DESKTOP'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPcNameDraft(settings.deviceName || 'WINDOWS11-DESKTOP');
+                        navigateSection('system');
+                        setEditingPcName(true);
+                      }}
+                      className="text-[11px] text-[var(--win-accent)] hover:underline cursor-pointer"
+                    >
+                      Rename
+                    </button>
+                  </div>
                   <div className="text-[11px] text-neutral-500 dark:text-neutral-400">Windows 11 Pro · 24H2</div>
                 </div>
               </div>
@@ -331,7 +385,9 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({
                   {renderAppIcon('onedrive', 16)}
                   <div>
                     <div className="font-medium text-[11px]">OneDrive</div>
-                    <div className="text-[10px] text-neutral-500 dark:text-neutral-400">5 GB cloud storage</div>
+                    <div className="text-[10px] text-neutral-500 dark:text-neutral-400">
+                      {settings.oneDriveSync !== false ? 'Sync active' : 'Paused'}
+                    </div>
                   </div>
                 </button>
                 <button
@@ -339,10 +395,27 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({
                   onClick={() => navigateSection('network')}
                   className="flex items-center gap-2 px-2.5 py-1.5 rounded-[6px] win11-menu-item cursor-pointer text-left"
                 >
-                  <Wifi size={16} className="text-emerald-500" />
+                  <Wifi
+                    size={16}
+                    className={
+                      settings.wifiEnabled !== false && !settings.airplaneMode
+                        ? 'text-emerald-500'
+                        : 'text-neutral-400'
+                    }
+                  />
                   <div>
-                    <div className="font-medium text-[11px]">Ethernet0</div>
-                    <div className="text-[10px] text-neutral-500 dark:text-neutral-400">Connected</div>
+                    <div className="font-medium text-[11px]">
+                      {settings.airplaneMode
+                        ? 'Airplane mode'
+                        : settings.wifiEnabled !== false
+                        ? settings.wifiNetworkName || 'Home-WiFi-5G'
+                        : 'Wi-Fi off'}
+                    </div>
+                    <div className="text-[10px] text-neutral-500 dark:text-neutral-400">
+                      {settings.wifiEnabled !== false && !settings.airplaneMode
+                        ? 'Connected'
+                        : 'Disconnected'}
+                    </div>
                   </div>
                 </button>
                 <button
@@ -1100,38 +1173,76 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({
                   />
                 </div>
 
-                {/* Night Light */}
+                {/* Display Scale */}
                 <div className="flex items-center justify-between pt-2 border-t border-neutral-200 dark:border-neutral-700">
                   <div>
-                    <div className="font-medium text-xs">Night light</div>
-                    <div className="text-[10px] text-neutral-400">Use warmer colors to help you sleep</div>
+                    <div className="font-medium text-xs">Scale &amp; layout</div>
+                    <div className="text-[10px] text-neutral-400">Change the size of text, apps, and desktop items</div>
                   </div>
-                  <div className="flex items-center gap-2.5">
-                    <span className="text-[11px] text-neutral-500 dark:text-neutral-400 w-6 text-right">
-                      {settings.nightLight ? 'On' : 'Off'}
-                    </span>
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-checked={Boolean(settings.nightLight)}
-                      aria-label="Night light"
-                      onClick={() => onUpdateSettings({ nightLight: !settings.nightLight })}
-                      style={settings.nightLight ? { backgroundColor: 'var(--win-accent)', borderColor: 'var(--win-accent)' } : undefined}
-                      className={`group relative w-10 h-5 rounded-full border transition-colors duration-150 flex items-center px-[3px] cursor-pointer ${
-                        settings.nightLight
-                          ? 'hover:brightness-110 active:brightness-90'
-                          : 'bg-transparent border-[#5f5f5f]/70 dark:border-white/45 hover:bg-black/[0.04] dark:hover:bg-white/[0.06]'
-                      }`}
-                    >
-                      <span
-                        className={`w-3 h-3 rounded-full transition-all duration-150 ${
+                  <select
+                    aria-label="Display scale"
+                    data-testid="settings-scale-select"
+                    value={settings.scale || 100}
+                    onChange={(e) => onUpdateSettings({ scale: Number(e.target.value) })}
+                    className="px-2.5 py-1.5 rounded-[5px] border border-black/[0.14] dark:border-white/[0.15] bg-white dark:bg-[#1f1f1f] text-xs outline-none cursor-pointer"
+                  >
+                    <option value={100}>100% (Recommended)</option>
+                    <option value={125}>125%</option>
+                    <option value={150}>150%</option>
+                  </select>
+                </div>
+
+                {/* Night Light */}
+                <div className="flex flex-col gap-2.5 pt-2 border-t border-neutral-200 dark:border-neutral-700">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <div className="font-medium text-xs">Night light</div>
+                      <div className="text-[10px] text-neutral-400">Use warmer colors to help you sleep</div>
+                    </div>
+                    <div className="flex items-center gap-2.5">
+                      <span className="text-[11px] text-neutral-500 dark:text-neutral-400 w-6 text-right">
+                        {settings.nightLight ? 'On' : 'Off'}
+                      </span>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={Boolean(settings.nightLight)}
+                        aria-label="Night light"
+                        onClick={() => onUpdateSettings({ nightLight: !settings.nightLight })}
+                        style={settings.nightLight ? { backgroundColor: 'var(--win-accent)', borderColor: 'var(--win-accent)' } : undefined}
+                        className={`group relative w-10 h-5 rounded-full border transition-colors duration-150 flex items-center px-[3px] cursor-pointer ${
                           settings.nightLight
-                            ? 'translate-x-5 bg-white scale-105'
-                            : 'translate-x-0 bg-[#5f5f5f] dark:bg-white/80 group-hover:scale-110'
+                            ? 'hover:brightness-110 active:brightness-90'
+                            : 'bg-transparent border-[#5f5f5f]/70 dark:border-white/45 hover:bg-black/[0.04] dark:hover:bg-white/[0.06]'
                         }`}
-                      />
-                    </button>
+                      >
+                        <span
+                          className={`w-3 h-3 rounded-full transition-all duration-150 ${
+                            settings.nightLight
+                              ? 'translate-x-5 bg-white scale-105'
+                              : 'translate-x-0 bg-[#5f5f5f] dark:bg-white/80 group-hover:scale-110'
+                          }`}
+                        />
+                      </button>
+                    </div>
                   </div>
+                  {settings.nightLight && (
+                    <div>
+                      <div className="flex justify-between text-[11px] text-neutral-500 dark:text-neutral-400 mb-1">
+                        <span>Night light strength</span>
+                        <span className="tabular-nums">{settings.nightLightStrength ?? 50}%</span>
+                      </div>
+                      <input
+                        type="range"
+                        aria-label="Night light strength"
+                        min={15}
+                        max={90}
+                        value={settings.nightLightStrength ?? 50}
+                        onChange={(e) => onUpdateSettings({ nightLightStrength: Number(e.target.value) })}
+                        className="w-full accent-[var(--win-accent)] cursor-pointer"
+                      />
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
@@ -1245,6 +1356,77 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({
                     </button>
                   </div>
                 </div>
+                <div className="flex items-center justify-between pt-2 border-t border-neutral-200 dark:border-neutral-700">
+                  <div>
+                    <div className="font-medium text-xs">Output device</div>
+                    <div className="text-[10px] text-neutral-400">Choose where Windows plays audio</div>
+                  </div>
+                  <select
+                    aria-label="Sound output device"
+                    value={settings.soundOutputDevice || 'Speakers (Realtek High Definition Audio)'}
+                    onChange={(e) => onUpdateSettings({ soundOutputDevice: e.target.value })}
+                    className="px-2.5 py-1.5 rounded-[5px] border border-black/[0.14] dark:border-white/[0.15] bg-white dark:bg-[#1f1f1f] text-xs outline-none cursor-pointer max-w-[240px]"
+                  >
+                    <option>Speakers (Realtek High Definition Audio)</option>
+                    <option>Headphones (Stereo Audio)</option>
+                    <option>HDMI Display Audio</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            {/* Notifications & Power */}
+            <div className={`p-4 rounded-[6px] border flex flex-col gap-2 ${cardBg}`}>
+              <div className="flex items-center gap-2 mb-1">
+                <BatteryCharging size={17} className="text-emerald-500" />
+                <h3 className="font-semibold text-sm">Notifications &amp; Power</h3>
+              </div>
+
+              <Win11ToggleRow
+                label="Do not disturb"
+                description="Send notification banners straight to the notification center"
+                checked={Boolean(settings.doNotDisturb)}
+                testId="settings-dnd-switch"
+                onChange={(next) => onUpdateSettings({ doNotDisturb: next })}
+              />
+
+              <div className="flex items-center justify-between py-2 border-b border-black/[0.06] dark:border-white/[0.08]">
+                <div>
+                  <div className="font-medium text-xs">Power mode</div>
+                  <div className="text-[10px] text-neutral-400">Optimize your device based on power use and performance</div>
+                </div>
+                <select
+                  aria-label="Power mode"
+                  value={settings.powerMode || 'balanced'}
+                  onChange={(e) =>
+                    onUpdateSettings({
+                      powerMode: e.target.value as 'efficiency' | 'balanced' | 'performance',
+                    })
+                  }
+                  className="px-2.5 py-1.5 rounded-[5px] border border-black/[0.14] dark:border-white/[0.15] bg-white dark:bg-[#1f1f1f] text-xs outline-none cursor-pointer"
+                >
+                  <option value="efficiency">Best power efficiency</option>
+                  <option value="balanced">Balanced</option>
+                  <option value="performance">Best performance</option>
+                </select>
+              </div>
+
+              <div className="flex items-center justify-between pt-2">
+                <div>
+                  <div className="font-medium text-xs">Screen and sleep timeout</div>
+                  <div className="text-[10px] text-neutral-400">Turn off screen automatically when idle</div>
+                </div>
+                <select
+                  aria-label="Screen timeout"
+                  value={settings.screenTimeoutMinutes ?? 15}
+                  onChange={(e) => onUpdateSettings({ screenTimeoutMinutes: Number(e.target.value) })}
+                  className="px-2.5 py-1.5 rounded-[5px] border border-black/[0.14] dark:border-white/[0.15] bg-white dark:bg-[#1f1f1f] text-xs outline-none cursor-pointer"
+                >
+                  <option value={5}>5 minutes</option>
+                  <option value={15}>15 minutes</option>
+                  <option value={30}>30 minutes</option>
+                  <option value={0}>Never</option>
+                </select>
               </div>
             </div>
 
@@ -1253,7 +1435,7 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({
               <div className="flex items-center justify-between mb-2">
                 <h3 className="font-semibold text-sm">Storage — Local Disk (C:)</h3>
                 <span className="text-xs font-semibold tabular-nums" style={{ color: 'var(--win-accent)' }}>
-                  168 GB used of 512 GB
+                  {Math.max(164, 168 - Math.floor((settings.tempFilesCleanedMb || 0) / 1024))} GB used of 512 GB
                 </span>
               </div>
               <div className="w-full h-2.5 rounded-full bg-black/[0.08] dark:bg-white/[0.1] overflow-hidden mb-3">
@@ -1263,7 +1445,7 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({
                   <div className="h-full bg-emerald-500" style={{ width: '4%' }} title="Documents & desktop (19 GB)" />
                 </div>
               </div>
-              <div className="grid grid-cols-3 gap-2 text-[11px] text-neutral-500 dark:text-neutral-400">
+              <div className="grid grid-cols-3 gap-2 text-[11px] text-neutral-500 dark:text-neutral-400 mb-3">
                 <div className="flex items-center gap-1.5">
                   <span className="w-2 h-2 rounded-full" style={{ backgroundColor: 'var(--win-accent)' }} />
                   <span>Apps: 108 GB</span>
@@ -1277,14 +1459,79 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({
                   <span>Files: 19 GB</span>
                 </div>
               </div>
+              <Win11ToggleRow
+                label="Storage Sense"
+                description="Automatically free up space and delete temporary files"
+                checked={settings.storageSenseEnabled !== false}
+                onChange={(next) => onUpdateSettings({ storageSenseEnabled: next })}
+              />
+              <div className="flex items-center justify-between pt-2.5">
+                <span className="text-[11px] text-neutral-500 dark:text-neutral-400">
+                  {(settings.tempFilesCleanedMb || 0) > 0
+                    ? `Freed ${settings.tempFilesCleanedMb} MB of temporary files`
+                    : '1,240 MB of temporary cache available to clean'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onUpdateSettings({
+                      tempFilesCleanedMb: (settings.tempFilesCleanedMb || 0) + 1240,
+                    })
+                  }
+                  className="px-2.5 py-1 rounded-[4px] win11-control text-[11px] font-medium cursor-pointer"
+                >
+                  Clean temporary files
+                </button>
+              </div>
             </div>
 
-            {/* About System */}
+            {/* About System (Editable PC Name) */}
             <div className={`p-4 rounded-[6px] border ${cardBg}`}>
-              <h3 className="font-semibold text-sm mb-3">Device specifications</h3>
+              <div className="flex items-center justify-between gap-3 mb-3">
+                <h3 className="font-semibold text-sm">Device specifications</h3>
+                <button
+                  type="button"
+                  data-testid="settings-rename-pc-btn"
+                  onClick={() => {
+                    setPcNameDraft(settings.deviceName || 'WINDOWS11-DESKTOP');
+                    setEditingPcName((v) => !v);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[4px] win11-control text-[11px] font-medium cursor-pointer"
+                >
+                  <Pencil size={11} />
+                  <span>{editingPcName ? 'Cancel' : 'Rename this PC'}</span>
+                </button>
+              </div>
+
+              {editingPcName && (
+                <form
+                  onSubmit={handleSavePcName}
+                  className="mb-3 pb-3 border-b border-black/[0.06] dark:border-white/[0.08] flex items-center gap-2"
+                >
+                  <input
+                    type="text"
+                    aria-label="New PC name"
+                    value={pcNameDraft}
+                    maxLength={24}
+                    onChange={(e) => setPcNameDraft(e.target.value)}
+                    placeholder="Enter PC name (letters, numbers, hyphens)"
+                    className="flex-1 px-3 py-1.5 rounded-[5px] border border-black/[0.14] dark:border-white/[0.15] bg-white dark:bg-[#1f1f1f] text-xs outline-none win11-input-focus"
+                  />
+                  <button
+                    type="submit"
+                    style={{ backgroundColor: 'var(--win-accent)' }}
+                    className="px-3 py-1.5 rounded-[5px] text-white text-xs font-medium hover:brightness-110 cursor-pointer"
+                  >
+                    Save name
+                  </button>
+                </form>
+              )}
+
               <div className="grid grid-cols-2 gap-y-2 text-xs">
                 <span className="text-neutral-400">Device name:</span>
-                <span className="font-medium">WINDOWS11-DESKTOP</span>
+                <span className="font-medium" data-testid="settings-about-device-name">
+                  {settings.deviceName || 'WINDOWS11-DESKTOP'}
+                </span>
                 <span className="text-neutral-400">Processor:</span>
                 <span>Intel(R) Core(TM) i9-14900K @ 3.60GHz</span>
                 <span className="text-neutral-400">Installed RAM:</span>
@@ -1546,27 +1793,20 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({
           );
         })()}
 
+        {activeSection === 'bluetooth' && (
+          <BluetoothDevicesSection
+            settings={settings}
+            onUpdateSettings={onUpdateSettings}
+            cardBg={cardBg}
+          />
+        )}
+
         {activeSection === 'network' && (
-          <div className="flex flex-col gap-6">
-            <div>
-              <h2 className="text-xl font-semibold mb-1">Network & internet</h2>
-              <p className="text-neutral-400 text-xs">
-                Ethernet, Wi-Fi, proxy settings, and data usage
-              </p>
-            </div>
-            <div className={`p-4 rounded-[6px] border flex items-center justify-between ${cardBg}`}>
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-full bg-emerald-500/20 text-emerald-500 flex items-center justify-center">
-                  <Wifi size={20} />
-                </div>
-                <div>
-                  <h4 className="font-semibold text-sm">Ethernet0</h4>
-                  <p className="text-neutral-400 text-xs">Connected • Unrestricted</p>
-                </div>
-              </div>
-              <span className="text-emerald-500 font-semibold text-xs">Internet access</span>
-            </div>
-          </div>
+          <NetworkSettingsSection
+            settings={settings}
+            onUpdateSettings={onUpdateSettings}
+            cardBg={cardBg}
+          />
         )}
 
         {activeSection === 'apps' && (() => {
@@ -1592,130 +1832,210 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({
                   app.publisher.toLowerCase().includes(q)
               )
             : installedCatalog;
+          const startupMap = settings.startupApps || {
+            onedrive: true,
+            security: true,
+            chat: false,
+            clock: false,
+          };
 
           return (
             <div className="flex flex-col gap-5" data-testid="settings-installed-apps">
               <div className="flex items-start justify-between gap-4 flex-wrap">
                 <div>
-                  <h2 className="text-xl font-semibold mb-1">Installed apps</h2>
-                  <p className="text-neutral-400 text-xs">
-                    {installedCatalog.length} installed applications and built-in system packages
+                  <h2 className="text-[22px] font-semibold tracking-[-0.015em] mb-1">Apps</h2>
+                  <p className="text-neutral-500 dark:text-neutral-400 text-xs">
+                    Manage installed apps, default handlers, and apps that launch at sign-in
                   </p>
                 </div>
-                <div className="relative w-56">
-                  <Search size={13} className="absolute left-2.5 top-2 text-neutral-400" />
-                  <input
-                    type="text"
-                    value={appSearch}
-                    onChange={(e) => setAppSearch(e.target.value)}
-                    placeholder="Search installed apps"
-                    aria-label="Search installed apps"
-                    className="w-full pl-8 pr-3 py-1.5 bg-white dark:bg-neutral-800 border border-black/[0.12] dark:border-white/[0.12] rounded-[4px] text-xs outline-none win11-input-focus"
-                  />
+                <div className="flex items-center gap-1 p-1 rounded-[7px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.08] dark:border-white/[0.08]">
+                  {(
+                    [
+                      { id: 'installed', label: 'Installed apps' },
+                      { id: 'defaults', label: 'Default apps' },
+                      { id: 'startup', label: 'Startup' },
+                    ] as const
+                  ).map((t) => (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => setAppsSubTab(t.id)}
+                      style={appsSubTab === t.id ? { backgroundColor: 'var(--win-accent)' } : undefined}
+                      className={`px-2.5 py-1 rounded-[5px] text-xs font-medium cursor-pointer transition-colors ${
+                        appsSubTab === t.id
+                          ? 'text-white'
+                          : 'text-neutral-700 dark:text-neutral-300 hover:bg-black/[0.05] dark:hover:bg-white/[0.07]'
+                      }`}
+                    >
+                      {t.label}
+                    </button>
+                  ))}
                 </div>
               </div>
 
-              <div className="flex flex-col gap-2">
-                {filteredCatalog.map((app) => (
-                  <div
-                    key={app.id}
-                    data-installed-app-row={app.id}
-                    className={`p-3 rounded-lg border flex items-center justify-between gap-3 ${cardBg}`}
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div className="w-8 h-8 flex items-center justify-center shrink-0">
-                        {renderAppIcon(app.iconName, 26)}
-                      </div>
-                      <div className="min-w-0">
-                        <h4 className="font-semibold text-xs truncate">{app.name}</h4>
-                        <p className="text-[10px] text-neutral-400 truncate">
-                          {app.publisher} • Version {app.version}
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-3 shrink-0">
-                      <span className="text-xs text-neutral-400 tabular-nums">{app.size}</span>
-                      {app.isBuiltIn ? (
-                        <span
-                          data-testid={`system-badge-${app.id}`}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] bg-black/[0.05] dark:bg-white/[0.07] text-[10px] font-medium text-neutral-500 dark:text-neutral-400"
-                          title="Built-in Windows system app cannot be uninstalled"
-                        >
-                          <Shield size={11} />
-                          System
-                        </span>
-                      ) : (
-                        <button
-                          type="button"
-                          data-testid={`uninstall-app-${app.id}`}
-                          onClick={() => onUninstallApp?.(app.id)}
-                          aria-label={`Uninstall ${app.name}`}
-                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[4px] border border-[#c42b1c]/30 text-[#c42b1c] dark:text-red-400 hover:bg-[#c42b1c]/10 text-[11px] font-medium transition cursor-pointer"
-                        >
-                          <Trash2 size={12} />
-                          <span>Uninstall</span>
-                        </button>
-                      )}
+              {appsSubTab === 'installed' && (
+                <>
+                  <div className="flex items-center justify-between gap-3 flex-wrap">
+                    <span className="text-xs text-neutral-500 dark:text-neutral-400">
+                      {installedCatalog.length} installed applications and built-in system packages
+                    </span>
+                    <div className="relative w-56">
+                      <Search size={13} className="absolute left-2.5 top-2 text-neutral-400" />
+                      <input
+                        type="text"
+                        value={appSearch}
+                        onChange={(e) => setAppSearch(e.target.value)}
+                        placeholder="Search installed apps"
+                        aria-label="Search installed apps"
+                        className="w-full pl-8 pr-3 py-1.5 bg-white dark:bg-neutral-800 border border-black/[0.12] dark:border-white/[0.12] rounded-[4px] text-xs outline-none win11-input-focus"
+                      />
                     </div>
                   </div>
-                ))}
-              </div>
+
+                  <div className="flex flex-col gap-2">
+                    {filteredCatalog.map((app) => (
+                      <div
+                        key={app.id}
+                        data-installed-app-row={app.id}
+                        className={`p-3 rounded-lg border flex items-center justify-between gap-3 ${cardBg}`}
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className="w-8 h-8 flex items-center justify-center shrink-0">
+                            {renderAppIcon(app.iconName, 26)}
+                          </div>
+                          <div className="min-w-0">
+                            <h4 className="font-semibold text-xs truncate">{app.name}</h4>
+                            <p className="text-[10px] text-neutral-400 truncate">
+                              {app.publisher} • Version {app.version}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-3 shrink-0">
+                          <span className="text-xs text-neutral-400 tabular-nums">{app.size}</span>
+                          {app.isBuiltIn ? (
+                            <span
+                              data-testid={`system-badge-${app.id}`}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] bg-black/[0.05] dark:bg-white/[0.07] text-[10px] font-medium text-neutral-500 dark:text-neutral-400"
+                              title="Built-in Windows system app cannot be uninstalled"
+                            >
+                              <Shield size={11} />
+                              System
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              data-testid={`uninstall-app-${app.id}`}
+                              onClick={() => onUninstallApp?.(app.id)}
+                              aria-label={`Uninstall ${app.name}`}
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[4px] border border-[#c42b1c]/30 text-[#c42b1c] dark:text-red-400 hover:bg-[#c42b1c]/10 text-[11px] font-medium transition cursor-pointer"
+                            >
+                              <Trash2 size={12} />
+                              <span>Uninstall</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              )}
+
+              {appsSubTab === 'defaults' && (
+                <div className={`p-4 rounded-[8px] border flex flex-col gap-3 ${cardBg}`}>
+                  <div className="flex items-center justify-between py-2 border-b border-black/[0.06] dark:border-white/[0.08]">
+                    <div>
+                      <div className="font-medium text-xs">Web browser (.html, https)</div>
+                      <div className="text-[10.5px] text-neutral-500 dark:text-neutral-400">Default browser for links and web pages</div>
+                    </div>
+                    <select
+                      aria-label="Default web browser"
+                      value={settings.defaultBrowser || 'Google Chrome'}
+                      onChange={(e) => onUpdateSettings({ defaultBrowser: e.target.value })}
+                      className="px-2.5 py-1.5 rounded-[5px] border border-black/[0.14] dark:border-white/[0.15] bg-white dark:bg-[#1f1f1f] text-xs outline-none cursor-pointer"
+                    >
+                      <option>Google Chrome</option>
+                      <option>Microsoft Edge</option>
+                    </select>
+                  </div>
+                  <div className="flex items-center justify-between py-2 border-b border-black/[0.06] dark:border-white/[0.08]">
+                    <div>
+                      <div className="font-medium text-xs">Text editor (.txt, .md, .log)</div>
+                      <div className="text-[10.5px] text-neutral-500 dark:text-neutral-400">App used to open plain text files</div>
+                    </div>
+                    <select
+                      aria-label="Default text editor"
+                      value={settings.defaultEditor || 'Notepad'}
+                      onChange={(e) => onUpdateSettings({ defaultEditor: e.target.value })}
+                      className="px-2.5 py-1.5 rounded-[5px] border border-black/[0.14] dark:border-white/[0.15] bg-white dark:bg-[#1f1f1f] text-xs outline-none cursor-pointer"
+                    >
+                      <option>Notepad</option>
+                      <option>Sticky Notes</option>
+                    </select>
+                  </div>
+                  <div className="flex items-center justify-between pt-1">
+                    <div>
+                      <div className="font-medium text-xs">Photo viewer (.png, .jpg)</div>
+                      <div className="text-[10.5px] text-neutral-500 dark:text-neutral-400">Default app for images and screenshots</div>
+                    </div>
+                    <select
+                      aria-label="Default photo viewer"
+                      value={settings.defaultPhotos || 'Photos'}
+                      onChange={(e) => onUpdateSettings({ defaultPhotos: e.target.value })}
+                      className="px-2.5 py-1.5 rounded-[5px] border border-black/[0.14] dark:border-white/[0.15] bg-white dark:bg-[#1f1f1f] text-xs outline-none cursor-pointer"
+                    >
+                      <option>Photos</option>
+                      <option>Paint</option>
+                    </select>
+                  </div>
+                </div>
+              )}
+
+              {appsSubTab === 'startup' && (
+                <div className={`p-4 rounded-[8px] border flex flex-col ${cardBg}`}>
+                  {[
+                    { key: 'onedrive', label: 'Microsoft OneDrive', desc: 'Low impact · Cloud file sync' },
+                    { key: 'security', label: 'Windows Security notification icon', desc: 'Low impact · Defender status' },
+                    { key: 'chat', label: 'Local Chat', desc: 'Low impact · Workspace messaging' },
+                    { key: 'clock', label: 'Clock & Focus timer', desc: 'No impact · Alarms and timers' },
+                  ].map((item, idx, arr) => (
+                    <Win11ToggleRow
+                      key={item.key}
+                      label={item.label}
+                      description={item.desc}
+                      checked={Boolean(startupMap[item.key])}
+                      onChange={(next) =>
+                        onUpdateSettings({
+                          startupApps: { ...startupMap, [item.key]: next },
+                        })
+                      }
+                      divider={idx < arr.length - 1}
+                    />
+                  ))}
+                </div>
+              )}
             </div>
           );
         })()}
 
         {activeSection === 'accounts' && (
-          <div className="flex flex-col gap-5" data-testid="settings-accounts-section">
-            <div>
-              <h2 className="text-xl font-semibold mb-1">Accounts</h2>
-              <p className="text-neutral-400 text-xs">Your Windows 11 profile, sign-in options, and OneDrive sync</p>
-            </div>
-
-            <div className={`p-4 rounded-[8px] border flex items-center gap-4 ${cardBg}`}>
-              <div className="w-14 h-14 rounded-full bg-gradient-to-br from-[#2b9cf4] via-[#0078d4] to-[#005a9e] text-white flex items-center justify-center shadow-sm ring-1 ring-white/25 shrink-0">
-                <svg width="28" height="28" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                  <circle cx="8" cy="5.5" r="2.6" fill="currentColor" />
-                  <path d="M3.2 13.4C3.55 10.9 5.45 9.6 8 9.6C10.55 9.6 12.45 10.9 12.8 13.4" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
-                </svg>
-              </div>
-              <div className="min-w-0 flex-1">
-                <h3 className="font-semibold text-base">User</h3>
-                <p className="text-xs text-neutral-500 dark:text-neutral-400">user@windows11.local • Local Administrator</p>
-              </div>
-              <span className="px-2.5 py-1 rounded-[4px] bg-emerald-500/15 text-emerald-500 text-[11px] font-semibold">
-                Signed in
-              </span>
-            </div>
-
-            <div className={`p-4 rounded-[6px] border flex flex-col gap-3 ${cardBg}`}>
-              <h3 className="font-semibold text-sm">Sign-in options</h3>
-              <div className="flex items-center justify-between py-2 border-b border-black/[0.06] dark:border-white/[0.08]">
-                <div>
-                  <div className="font-medium text-xs">PIN (Windows Hello)</div>
-                  <div className="text-[10px] text-neutral-400">Lock Screen PIN active (1234)</div>
-                </div>
-                <span className="text-[11px] font-medium text-emerald-500">Configured</span>
-              </div>
-              <div className="flex items-center justify-between py-1">
-                <div>
-                  <div className="font-medium text-xs">Windows Backup & OneDrive</div>
-                  <div className="text-[10px] text-neutral-400">Desktop shortcuts, settings, and clipboard preferences synced</div>
-                </div>
-                <span className="text-[11px] text-neutral-400">Active</span>
-              </div>
-            </div>
-          </div>
+          <EditableAccountsSection
+            settings={settings}
+            onUpdateSettings={onUpdateSettings}
+            cardBg={cardBg}
+          />
         )}
 
         {activeSection === 'time' && (
           <div className="flex flex-col gap-5" data-testid="settings-time-section">
             <div>
-              <h2 className="text-xl font-semibold mb-1">Time & language</h2>
-              <p className="text-neutral-400 text-xs">Date & time display format, time zone, and regional language</p>
+              <h2 className="text-[22px] font-semibold tracking-[-0.015em] mb-1">Time &amp; language</h2>
+              <p className="text-neutral-500 dark:text-neutral-400 text-xs">
+                Date &amp; time display format (synced to your taskbar clock), time zone, and regional language
+              </p>
             </div>
 
-            <div className={`p-4 rounded-[6px] border flex items-center justify-between ${cardBg}`}>
+            <div className={`p-4 rounded-[8px] border flex items-center justify-between ${cardBg}`}>
               <div>
                 <div className="text-[11px] text-neutral-400">Current time</div>
                 <div className="text-2xl font-semibold tabular-nums mt-0.5">{liveTimeLabel}</div>
@@ -1726,100 +2046,101 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({
               <Clock size={28} style={{ color: 'var(--win-accent)' }} />
             </div>
 
-            <div className={`p-4 rounded-[6px] border flex flex-col gap-3 ${cardBg}`}>
-              <div className="flex items-center justify-between py-2 border-b border-black/[0.06] dark:border-white/[0.08]">
-                <div>
-                  <div className="font-medium text-xs">Set time zone automatically</div>
-                  <div className="text-[10px] text-neutral-400">Adjust time zone based on system locale</div>
-                </div>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={autoTimeZone}
-                  aria-label="Set time zone automatically"
-                  onClick={() => setAutoTimeZone((v) => !v)}
-                  style={autoTimeZone ? { backgroundColor: 'var(--win-accent)', borderColor: 'var(--win-accent)' } : undefined}
-                  className={`relative w-10 h-5 rounded-full border transition-colors duration-150 flex items-center px-[3px] cursor-pointer ${
-                    autoTimeZone ? '' : 'bg-transparent border-[#5f5f5f]/70 dark:border-white/45'
-                  }`}
-                >
-                  <span className={`w-3 h-3 rounded-full transition-all duration-150 ${autoTimeZone ? 'translate-x-5 bg-white' : 'translate-x-0 bg-[#5f5f5f] dark:bg-white/80'}`} />
-                </button>
-              </div>
+            <div className={`p-4 rounded-[8px] border flex flex-col gap-2 ${cardBg}`}>
+              <Win11ToggleRow
+                label="Set time zone automatically"
+                description="Adjust time zone based on system locale"
+                checked={autoTimeZone}
+                onChange={(next) => onUpdateSettings({ autoTimeZone: next })}
+              />
+              <Win11ToggleRow
+                label="24-hour clock format"
+                description="Use 24-hour time on the taskbar and lock screen"
+                checked={use24HourFormat}
+                testId="settings-24h-switch"
+                onChange={(next) => onUpdateSettings({ use24HourFormat: next })}
+              />
+              <Win11ToggleRow
+                label="Show seconds in system tray clock"
+                description="Display live seconds on the Windows 11 taskbar clock"
+                checked={showSecondsInClock}
+                testId="settings-clock-seconds-switch"
+                onChange={(next) => onUpdateSettings({ showSecondsInClock: next })}
+              />
 
-              <div className="flex items-center justify-between py-2 border-b border-black/[0.06] dark:border-white/[0.08]">
-                <div>
-                  <div className="font-medium text-xs">24-hour clock preview</div>
-                  <div className="text-[10px] text-neutral-400">Toggle 12-hour vs 24-hour format above</div>
-                </div>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={use24HourFormat}
-                  aria-label="24-hour clock preview"
-                  onClick={() => setUse24HourFormat((v) => !v)}
-                  style={use24HourFormat ? { backgroundColor: 'var(--win-accent)', borderColor: 'var(--win-accent)' } : undefined}
-                  className={`relative w-10 h-5 rounded-full border transition-colors duration-150 flex items-center px-[3px] cursor-pointer ${
-                    use24HourFormat ? '' : 'bg-transparent border-[#5f5f5f]/70 dark:border-white/45'
-                  }`}
-                >
-                  <span className={`w-3 h-3 rounded-full transition-all duration-150 ${use24HourFormat ? 'translate-x-5 bg-white' : 'translate-x-0 bg-[#5f5f5f] dark:bg-white/80'}`} />
-                </button>
-              </div>
-
-              <div className="flex items-center justify-between gap-4 pt-1">
+              <div className="flex items-center justify-between gap-4 py-2 border-b border-black/[0.06] dark:border-white/[0.08]">
                 <label htmlFor="win11-timezone-select" className="font-medium text-xs">Time zone</label>
                 <select
                   id="win11-timezone-select"
                   value={selectedTimeZone}
                   disabled={autoTimeZone}
-                  onChange={(e) => setSelectedTimeZone(e.target.value)}
-                  className="px-2.5 py-1 rounded-[4px] border border-black/[0.12] dark:border-white/[0.12] bg-white dark:bg-[#222] text-xs outline-none disabled:opacity-60"
+                  onChange={(e) => onUpdateSettings({ timeZone: e.target.value })}
+                  className="px-2.5 py-1.5 rounded-[5px] border border-black/[0.14] dark:border-white/[0.15] bg-white dark:bg-[#1f1f1f] text-xs outline-none disabled:opacity-55 cursor-pointer"
                 >
-                  <option>(UTC-08:00) Pacific Time (US & Canada)</option>
-                  <option>(UTC-05:00) Eastern Time (US & Canada)</option>
+                  <option>(UTC-08:00) Pacific Time (US &amp; Canada)</option>
+                  <option>(UTC-05:00) Eastern Time (US &amp; Canada)</option>
                   <option>(UTC+00:00) Coordinated Universal Time</option>
                   <option>(UTC+01:00) Central European Time</option>
                   <option>(UTC+09:00) Osaka, Sapporo, Tokyo</option>
                 </select>
               </div>
 
-              <div className="flex items-center justify-between pt-2 border-t border-black/[0.06] dark:border-white/[0.08]">
-                <span className="font-medium text-xs">Windows display language</span>
-                <span className="text-xs text-neutral-400">English (United States)</span>
+              <div className="flex items-center justify-between gap-4 pt-2">
+                <label htmlFor="win11-language-select" className="font-medium text-xs">
+                  Windows display language
+                </label>
+                <select
+                  id="win11-language-select"
+                  value={displayLanguage}
+                  onChange={(e) => onUpdateSettings({ displayLanguage: e.target.value })}
+                  className="px-2.5 py-1.5 rounded-[5px] border border-black/[0.14] dark:border-white/[0.15] bg-white dark:bg-[#1f1f1f] text-xs outline-none cursor-pointer"
+                >
+                  <option>English (United States)</option>
+                  <option>English (United Kingdom)</option>
+                  <option>Español (España)</option>
+                  <option>Français (France)</option>
+                  <option>Deutsch (Deutschland)</option>
+                  <option>日本語 (日本)</option>
+                </select>
               </div>
             </div>
           </div>
         )}
 
+        {activeSection === 'gaming' && (
+          <GamingSettingsSection
+            settings={settings}
+            onUpdateSettings={onUpdateSettings}
+            cardBg={cardBg}
+          />
+        )}
+
+        {activeSection === 'accessibility' && (
+          <AccessibilitySettingsSection
+            settings={settings}
+            onUpdateSettings={onUpdateSettings}
+            cardBg={cardBg}
+          />
+        )}
+
+        {activeSection === 'privacy' && (
+          <PrivacySecuritySettingsSection
+            settings={settings}
+            onUpdateSettings={onUpdateSettings}
+            cardBg={cardBg}
+          />
+        )}
+
         {activeSection === 'update' && (
-          <div className="flex flex-col gap-6">
-            <div>
-              <h2 className="text-xl font-semibold mb-1">Windows Update</h2>
-              <p className="text-neutral-400 text-xs">Check for new security updates and feature builds</p>
-            </div>
-            <div className={`p-6 rounded-[6px] border flex flex-col items-start gap-4 ${cardBg}`}>
-              <div className="flex items-center gap-3">
-                <div className="w-12 h-12 rounded-full bg-blue-500/15 text-blue-500 flex items-center justify-center">
-                  <Check size={24} />
-                </div>
-                <div>
-                  <h3 className="text-base font-semibold">{updateStatus}</h3>
-                  <p className="text-xs text-neutral-400">Last checked: Today, {lastCheckedTime}</p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={handleCheckUpdates}
-                disabled={isCheckingUpdates}
-                style={{ backgroundColor: 'var(--win-accent)' }}
-                className="flex items-center gap-2 px-4 py-2 text-white font-semibold rounded-[4px] hover:brightness-110 disabled:opacity-50 transition cursor-pointer"
-              >
-                <RotateCw size={14} className={isCheckingUpdates ? 'animate-spin' : ''} />
-                <span>{isCheckingUpdates ? 'Checking...' : 'Check for updates'}</span>
-              </button>
-            </div>
-          </div>
+          <WindowsUpdateSection
+            settings={settings}
+            onUpdateSettings={onUpdateSettings}
+            cardBg={cardBg}
+            isCheckingUpdates={isCheckingUpdates}
+            updateStatus={updateStatus}
+            lastCheckedTime={lastCheckedTime}
+            onCheckUpdates={handleCheckUpdates}
+          />
         )}
       </div>
       </div>

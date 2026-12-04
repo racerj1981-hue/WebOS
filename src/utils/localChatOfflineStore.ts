@@ -4,21 +4,20 @@
  */
 
 import {
+  BUILTIN_AUTO_MOD_BURST_LIMIT,
+  BUILTIN_AUTO_MOD_BURST_WINDOW_MS,
   buildDmRoomId,
   canAccessRoom,
   canDeleteMessage,
   canEditMessage,
   canModerateTarget,
+  checkBuiltInAutoMod,
   DEFAULT_CHAT_ROOMS,
   DEFAULT_MODERATION_SETTINGS,
-  findBlockedWordMatch,
   isModeratorRole,
   isUserMuted,
   MAX_CHAT_ROOMS,
   MAX_MESSAGES_PER_ROOM,
-  MAX_MOD_LOG_ENTRIES,
-  MAX_REPORTS,
-  normalizeBlockedWords,
   normalizeUsernameKey,
   removeMessageById,
   sanitizeAvatarColor,
@@ -31,10 +30,7 @@ import {
   validateChatUsername,
   type ChatAuthSession,
   type ChatMessage,
-  type ChatModerationAction,
-  type ChatModerationLogEntry,
   type ChatModerationSettings,
-  type ChatReport,
   type ChatRoom,
   type ChatStatePayload,
   type ChatUserPublic,
@@ -61,11 +57,9 @@ interface LocalStaticStore {
   rooms: ChatRoom[];
   messagesByRoom: Record<string, ChatMessage[]>;
   moderation: ChatModerationSettings;
-  reports: ChatReport[];
-  modLog: ChatModerationLogEntry[];
 }
 
-const lastSentByUserRoom = new Map<string, number>();
+const recentSentByUser = new Map<string, number[]>();
 
 function bytesToHex(bytes: Uint8Array): string {
   return Array.from(bytes)
@@ -110,12 +104,11 @@ function readStaticStore(): LocalStaticStore {
     rooms: DEFAULT_CHAT_ROOMS.map((r) => ({ ...r, members: [...r.members] })),
     messagesByRoom: Object.fromEntries(DEFAULT_CHAT_ROOMS.map((r) => [r.id, []])),
     moderation: {
-      blockedWords: [...DEFAULT_MODERATION_SETTINGS.blockedWords],
-      slowModeSeconds: DEFAULT_MODERATION_SETTINGS.slowModeSeconds,
+      blockedWords: [],
+      slowModeSeconds: 0,
       lockedRoomIds: [...DEFAULT_MODERATION_SETTINGS.lockedRoomIds],
+      autoModLocked: true,
     },
-    reports: [],
-    modLog: [],
   };
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -139,16 +132,12 @@ function readStaticStore(): LocalStaticStore {
     const moderation: ChatModerationSettings =
       parsed.moderation && typeof parsed.moderation === 'object'
         ? {
-            blockedWords: Array.isArray(parsed.moderation.blockedWords)
-              ? normalizeBlockedWords(parsed.moderation.blockedWords)
-              : [],
-            slowModeSeconds:
-              typeof parsed.moderation.slowModeSeconds === 'number'
-                ? Math.max(0, Math.min(120, Math.floor(parsed.moderation.slowModeSeconds)))
-                : 0,
+            blockedWords: [],
+            slowModeSeconds: 0,
             lockedRoomIds: Array.isArray(parsed.moderation.lockedRoomIds)
               ? parsed.moderation.lockedRoomIds.filter((x): x is string => typeof x === 'string')
               : [],
+            autoModLocked: true,
           }
         : fallback.moderation;
     return {
@@ -159,8 +148,6 @@ function readStaticStore(): LocalStaticStore {
           ? parsed.messagesByRoom
           : fallback.messagesByRoom,
       moderation,
-      reports: Array.isArray(parsed.reports) ? parsed.reports.slice(0, MAX_REPORTS) : [],
-      modLog: Array.isArray(parsed.modLog) ? parsed.modLog.slice(0, MAX_MOD_LOG_ENTRIES) : [],
     };
   } catch {
     return fallback;
@@ -189,24 +176,6 @@ function toPublicOfflineUser(acct: LocalStoredAccount, activeKey: string): ChatU
     mutedUntil,
     banned: acct.banned,
   };
-}
-
-function pushOfflineLog(
-  store: LocalStaticStore,
-  actorUsername: string,
-  action: ChatModerationAction,
-  target: string,
-  detail: string
-) {
-  const entry: ChatModerationLogEntry = {
-    id: `local_mod_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-    actorUsername,
-    action,
-    target,
-    detail,
-    createdAt: Date.now(),
-  };
-  store.modLog = [entry, ...store.modLog].slice(0, MAX_MOD_LOG_ENTRIES);
 }
 
 export type OfflineBroadcastPayload =
@@ -331,19 +300,19 @@ export function offlineGetState(usernameKey: string): ChatStatePayload | null {
   for (const r of visibleRooms) {
     messagesByRoom[r.id] = [...(store.messagesByRoom[r.id] || [])];
   }
-  const isMod = isModeratorRole(acct.role);
   return {
     user: toPublicOfflineUser(acct, key),
     users,
     rooms: visibleRooms,
     messagesByRoom,
     moderation: {
-      blockedWords: isMod ? [...store.moderation.blockedWords] : [],
-      slowModeSeconds: store.moderation.slowModeSeconds,
+      blockedWords: [],
+      slowModeSeconds: 0,
       lockedRoomIds: [...store.moderation.lockedRoomIds],
+      autoModLocked: true,
     },
-    reports: isMod ? [...store.reports] : [],
-    modLog: isMod ? [...store.modLog] : [],
+    reports: [],
+    modLog: [],
   };
 }
 
@@ -434,28 +403,22 @@ export function offlineSendMessage(
   ) {
     return { ok: false, error: `Channel #${room.name} is locked by a moderator.` };
   }
-  if (
-    room.type === 'channel' &&
-    store.moderation.slowModeSeconds > 0 &&
-    !isModeratorRole(acct.role)
-  ) {
-    const rateKey = `${acct.usernameKey}:${room.id}`;
-    const waitMs = store.moderation.slowModeSeconds * 1000 - (now - (lastSentByUserRoom.get(rateKey) || 0));
-    if (waitMs > 0) {
-      return {
-        ok: false,
-        error: `Slow mode is active. Wait ${Math.ceil(waitMs / 1000)}s before sending another message.`,
-      };
-    }
+  const recent = (recentSentByUser.get(acct.usernameKey) || []).filter(
+    (ts) => now - ts < BUILTIN_AUTO_MOD_BURST_WINDOW_MS
+  );
+  if (recent.length >= BUILTIN_AUTO_MOD_BURST_LIMIT) {
+    return {
+      ok: false,
+      error: 'Built-in Auto-Mod: you are sending messages too fast. Please wait a moment.',
+    };
   }
 
   const textCheck = validateChatMessageText(input.text);
   if (!textCheck.ok) return { ok: false, error: textCheck.error };
 
-  if (!isModeratorRole(acct.role)) {
-    if (findBlockedWordMatch(textCheck.text, store.moderation.blockedWords)) {
-      return { ok: false, error: 'Your message was blocked by the chat moderation word filter.' };
-    }
+  const autoModCheck = checkBuiltInAutoMod(textCheck.text);
+  if (!autoModCheck.ok) {
+    return { ok: false, error: autoModCheck.error };
   }
 
   const message: ChatMessage = {
@@ -472,7 +435,8 @@ export function offlineSendMessage(
     message,
     MAX_MESSAGES_PER_ROOM
   );
-  lastSentByUserRoom.set(`${acct.usernameKey}:${room.id}`, now);
+  recent.push(now);
+  recentSentByUser.set(acct.usernameKey, recent);
   writeStaticStore(store);
   return { ok: true, message };
 }
@@ -491,8 +455,9 @@ export function offlineEditMessage(
   }
   const textCheck = validateChatMessageText(input.text);
   if (!textCheck.ok) return { ok: false, error: textCheck.error };
-  if (!isModeratorRole(acct.role) && findBlockedWordMatch(textCheck.text, store.moderation.blockedWords)) {
-    return { ok: false, error: 'Your edit was blocked by the chat moderation word filter.' };
+  const autoModCheck = checkBuiltInAutoMod(textCheck.text);
+  if (!autoModCheck.ok) {
+    return { ok: false, error: autoModCheck.error };
   }
 
   for (const room of store.rooms) {
@@ -528,9 +493,6 @@ export function offlineDeleteMessage(
       return { ok: false, error: 'You can only delete your own messages.' };
     }
     store.messagesByRoom[room.id] = removeMessageById(list, messageId);
-    if (found.authorKey !== key) {
-      pushOfflineLog(store, acct.username, 'delete_message', found.authorUsername, `Removed message in #${room.name}`);
-    }
     writeStaticStore(store);
     return { ok: true, roomId: room.id };
   }
@@ -550,13 +512,6 @@ export function offlineSetUserRole(
   const target = store.accounts.find((a) => a.usernameKey === normalizeUsernameKey(targetUsername));
   if (!target || target.role === 'owner') return { ok: false, error: 'User not found.' };
   target.role = role;
-  pushOfflineLog(
-    store,
-    actor.username,
-    'role_change',
-    target.username,
-    role === 'moderator' ? 'Promoted to Moderator' : 'Changed to Member'
-  );
   writeStaticStore(store);
   return { ok: true };
 }
@@ -577,14 +532,11 @@ export function offlineSetUserMute(
   }
   if (durationMinutes === null) {
     target.mutedUntil = null;
-    pushOfflineLog(store, actor.username, 'unmute', target.username, 'Unmuted user');
   } else if (durationMinutes === 0) {
     target.mutedUntil = 0;
-    pushOfflineLog(store, actor.username, 'mute', target.username, 'Muted indefinitely');
   } else {
     const mins = Math.max(1, Math.min(1440, Math.floor(durationMinutes)));
     target.mutedUntil = Date.now() + mins * 60 * 1000;
-    pushOfflineLog(store, actor.username, 'mute', target.username, `Muted for ${mins}m`);
   }
   writeStaticStore(store);
   return { ok: true };
@@ -605,13 +557,6 @@ export function offlineSetUserBan(
     return { ok: false, error: 'You cannot ban this user.' };
   }
   target.banned = banned;
-  pushOfflineLog(
-    store,
-    actor.username,
-    banned ? 'ban' : 'unban',
-    target.username,
-    banned ? 'Banned account from Local Chat' : 'Unbanned account'
-  );
   writeStaticStore(store);
   return { ok: true };
 }
@@ -625,16 +570,15 @@ export function offlineUpdateModerationSettings(
   if (!actor || !isModeratorRole(actor.role)) {
     return { ok: false, error: 'Moderator permission required.' };
   }
-  if (Array.isArray(patch.blockedWords)) {
-    store.moderation.blockedWords = normalizeBlockedWords(patch.blockedWords);
-  }
-  if (typeof patch.slowModeSeconds === 'number') {
-    store.moderation.slowModeSeconds = Math.max(0, Math.min(120, Math.floor(patch.slowModeSeconds)));
+  if (patch.blockedWords !== undefined || patch.slowModeSeconds !== undefined) {
+    return {
+      ok: false,
+      error: 'Built-in Auto-Mod is integrated into the app and cannot be edited.',
+    };
   }
   if (Array.isArray(patch.lockedRoomIds)) {
     store.moderation.lockedRoomIds = Array.from(new Set(patch.lockedRoomIds));
   }
-  pushOfflineLog(store, actor.username, 'filter_update', 'Workspace', 'Updated moderation settings');
   writeStaticStore(store);
   return { ok: true };
 }
@@ -651,80 +595,6 @@ export function offlineClearRoomMessages(
   const room = store.rooms.find((r) => r.id === roomId && r.type === 'channel');
   if (!room) return { ok: false, error: 'Channel not found.' };
   store.messagesByRoom[room.id] = [];
-  pushOfflineLog(store, actor.username, 'room_clear', `#${room.name}`, 'Cleared channel messages');
-  writeStaticStore(store);
-  return { ok: true };
-}
-
-export function offlineReportMessage(
-  actorKey: string,
-  input: { messageId: string; reason?: string }
-): { ok: true; report: ChatReport } | { ok: false; error: string } {
-  const store = readStaticStore();
-  const key = normalizeUsernameKey(actorKey);
-  const actor = store.accounts.find((a) => a.usernameKey === key);
-  if (!actor || actor.banned) return { ok: false, error: 'Sign in required.' };
-
-  for (const room of store.rooms) {
-    const found = (store.messagesByRoom[room.id] || []).find((m) => m.id === input.messageId);
-    if (!found) continue;
-    if (!canAccessRoom(room, key)) return { ok: false, error: 'Message not found.' };
-    if (
-      store.reports.some(
-        (r) => r.messageId === found.id && r.reporterKey === key && r.status === 'open'
-      )
-    ) {
-      return { ok: false, error: 'You already reported this message.' };
-    }
-    const report: ChatReport = {
-      id: `local_rep_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-      roomId: room.id,
-      messageId: found.id,
-      messageText: found.text.slice(0, 240),
-      messageAuthor: found.authorUsername,
-      reporterUsername: actor.username,
-      reporterKey: actor.usernameKey,
-      reason: String(input.reason || '').trim().slice(0, 200) || 'Flagged for moderation review',
-      createdAt: Date.now(),
-      status: 'open',
-    };
-    store.reports = [report, ...store.reports].slice(0, MAX_REPORTS);
-    writeStaticStore(store);
-    return { ok: true, report };
-  }
-  return { ok: false, error: 'Message not found.' };
-}
-
-export function offlineResolveReport(
-  actorKey: string,
-  reportId: string,
-  status: 'resolved' | 'dismissed',
-  deleteMessageToo?: boolean
-): { ok: true } | { ok: false; error: string } {
-  if (deleteMessageToo) {
-    const store = readStaticStore();
-    const target = store.reports.find((r) => r.id === reportId);
-    if (target) {
-      offlineDeleteMessage(actorKey, target.messageId);
-    }
-  }
-  const store = readStaticStore();
-  const actor = store.accounts.find((a) => a.usernameKey === normalizeUsernameKey(actorKey));
-  if (!actor || !isModeratorRole(actor.role)) {
-    return { ok: false, error: 'Moderator permission required.' };
-  }
-  const target = store.reports.find((r) => r.id === reportId);
-  if (!target) return { ok: false, error: 'Report not found.' };
-  target.status = status;
-  target.resolvedBy = actor.username;
-  target.resolvedAt = Date.now();
-  pushOfflineLog(
-    store,
-    actor.username,
-    'report_resolve',
-    target.messageAuthor,
-    `${status === 'dismissed' ? 'Dismissed' : 'Resolved'} report${deleteMessageToo ? ' and removed message' : ''}`
-  );
   writeStaticStore(store);
   return { ok: true };
 }

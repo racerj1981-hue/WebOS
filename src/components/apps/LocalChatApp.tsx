@@ -7,10 +7,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   Check,
-  Clock,
   Eye,
   EyeOff,
-  Flag,
   Hash,
   Lock,
   LogOut,
@@ -44,6 +42,7 @@ import {
   getRoomDisplayName,
   isModeratorRole,
   isUserMuted,
+  partitionActiveInactiveUsers,
   removeMessageById,
   updateMessageInList,
   upsertMessageIdempotent,
@@ -54,9 +53,7 @@ import {
   validateChatUsername,
   type ChatAuthSession,
   type ChatMessage,
-  type ChatModerationLogEntry,
   type ChatModerationSettings,
-  type ChatReport,
   type ChatRoom,
   type ChatStatePayload,
   type ChatUserPublic,
@@ -72,8 +69,6 @@ import {
   offlineLogin,
   offlineOpenOrCreateDm,
   offlineRegister,
-  offlineReportMessage,
-  offlineResolveReport,
   offlineSendMessage,
   offlineSetUserBan,
   offlineSetUserMute,
@@ -136,19 +131,13 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
   const [channelError, setChannelError] = useState<string | null>(null);
   const [channelBusy, setChannelBusy] = useState(false);
 
-  // Message editing, reporting & moderation state
+  // Message editing & moderation state
   const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState('');
   const [editError, setEditError] = useState<string | null>(null);
   const [editBusy, setEditBusy] = useState(false);
 
-  const [reportingMessageId, setReportingMessageId] = useState<string | null>(null);
-  const [reportReason, setReportReason] = useState('');
-  const [reportFeedback, setReportFeedback] = useState<string | null>(null);
-
   const [moderation, setModeration] = useState<ChatModerationSettings>(DEFAULT_MODERATION_SETTINGS);
-  const [reports, setReports] = useState<ChatReport[]>([]);
-  const [modLog, setModLog] = useState<ChatModerationLogEntry[]>([]);
   const [showModPanel, setShowModPanel] = useState(false);
 
   const wsRef = useRef<WebSocket | null>(null);
@@ -169,7 +158,6 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
     setComposerError(null);
     setEditingMessageId(null);
     setEditError(null);
-    setReportingMessageId(null);
   }, [activeRoomId]);
 
   const applyServerState = (state: ChatStatePayload) => {
@@ -178,12 +166,6 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
     setMessagesByRoom(state.messagesByRoom);
     if (state.moderation) {
       setModeration(state.moderation);
-    }
-    if (Array.isArray(state.reports)) {
-      setReports(state.reports);
-    }
-    if (Array.isArray(state.modLog)) {
-      setModLog(state.modLog);
     }
     setSession((prev) => (prev ? { ...prev, user: state.user } : prev));
     setActiveRoomId((prev) =>
@@ -322,8 +304,6 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
 
         if (data.type === 'moderation:update') {
           setModeration(data.moderation);
-          if (Array.isArray(data.reports)) setReports(data.reports);
-          if (Array.isArray(data.modLog)) setModLog(data.modLog);
           return;
         }
 
@@ -543,10 +523,7 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
     setShowCreateChannel(false);
     setShowModPanel(false);
     setEditingMessageId(null);
-    setReportingMessageId(null);
     setModeration(DEFAULT_MODERATION_SETTINGS);
-    setReports([]);
-    setModLog([]);
     setAuthError(null);
     setAuthTab('signin');
 
@@ -666,7 +643,6 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
     setEditingMessageId(msg.id);
     setEditDraft(msg.text);
     setEditError(null);
-    setReportingMessageId(null);
   };
 
   const handleSaveEditMessage = async (e: React.FormEvent, messageId: string) => {
@@ -761,48 +737,6 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
     } catch {}
   };
 
-  const handleSubmitReport = async (e: React.FormEvent, messageId: string) => {
-    e.preventDefault();
-    if (!session) return;
-    const reason = reportReason.trim() || 'Flagged for moderation review';
-    if (transportMode === 'local') {
-      const res = offlineReportMessage(session.user.usernameKey, { messageId, reason });
-      if (res.ok) {
-        setReportingMessageId(null);
-        setReportReason('');
-        setReportFeedback('Message reported to moderators.');
-        const snap = offlineGetState(session.user.usernameKey);
-        if (snap) applyServerState(snap);
-        offlineChannelRef.current?.post({ type: 'sync' });
-      } else {
-        setReportFeedback(res.error);
-      }
-      return;
-    }
-
-    try {
-      const res = await fetch(resolveBackendUrl('/api/local-chat/reports'), {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${session.token}`,
-        },
-        body: JSON.stringify({ messageId, reason }),
-      });
-      const payload = await res.json();
-      if (!res.ok) {
-        setReportFeedback(String(payload?.error || 'Could not submit report.'));
-        return;
-      }
-      setReportingMessageId(null);
-      setReportReason('');
-      setReportFeedback('Message reported to moderators.');
-      window.setTimeout(() => setReportFeedback(null), 3500);
-    } catch {
-      setReportFeedback('Connection error while submitting report.');
-    }
-  };
-
   const refreshServerStateNow = async () => {
     if (!session) return;
     if (transportMode === 'local') {
@@ -876,7 +810,7 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
     await refreshServerStateNow();
   };
 
-  const handleUpdateModeration = async (patch: Partial<ChatModerationSettings>) => {
+  const handleUpdateModeration = async (patch: Pick<ChatModerationSettings, 'lockedRoomIds'>) => {
     if (!session) return;
     if (transportMode === 'local') {
       offlineUpdateModerationSettings(session.user.usernameKey, patch);
@@ -909,31 +843,6 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
       },
       body: JSON.stringify({ roomId }),
     });
-    await refreshServerStateNow();
-  };
-
-  const handleResolveReport = async (
-    reportId: string,
-    status: 'resolved' | 'dismissed',
-    deleteMessageToo: boolean
-  ) => {
-    if (!session) return;
-    if (transportMode === 'local') {
-      offlineResolveReport(session.user.usernameKey, reportId, status, deleteMessageToo);
-      await refreshServerStateNow();
-      return;
-    }
-    await fetch(
-      resolveBackendUrl(`/api/local-chat/moderation/reports/${encodeURIComponent(reportId)}/resolve`),
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${session.token}`,
-        },
-        body: JSON.stringify({ status, deleteMessageToo }),
-      }
-    );
     await refreshServerStateNow();
   };
 
@@ -1039,7 +948,10 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
     ? getRoomDisplayName(activeRoom, session?.user.usernameKey || '', users)
     : 'general';
 
-  const onlineCount = users.filter((u) => u.online).length;
+  const { activeUsers, inactiveUsers } = useMemo(
+    () => partitionActiveInactiveUsers(users),
+    [users]
+  );
   const isCurrentUserMod = isModeratorRole(session?.user.role);
   const isCurrentUserMuted = session ? isUserMuted(session.user) : false;
   const isActiveRoomLocked = Boolean(
@@ -1050,7 +962,6 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
     : isActiveRoomLocked && !isCurrentUserMod
     ? `Channel #${activeRoomDisplayName} is locked by a moderator.`
     : null;
-  const openReportsCount = reports.filter((r) => r.status === 'open').length;
 
   return (
     <div
@@ -1450,16 +1361,19 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
                 </section>
               )}
 
-              {/* People / Online Presence Section */}
-              <section>
+              {/* Active Members (Online / Signed In) */}
+              <section data-testid="local-chat-active-members">
                 <div className="flex items-center justify-between px-2 mb-1.5">
-                  <span className="text-[12px] font-semibold opacity-70">People</span>
-                  <span className="text-[11.5px] opacity-60 tabular-nums">
-                    {onlineCount} online
+                  <span className="flex items-center gap-1.5 text-[12px] font-semibold opacity-80">
+                    <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                    Active
+                  </span>
+                  <span className="text-[11.5px] opacity-65 tabular-nums">
+                    {activeUsers.length} online
                   </span>
                 </div>
                 <ul className="flex flex-col gap-1">
-                  {users.map((u) => {
+                  {activeUsers.map((u) => {
                     const isMe = u.usernameKey === session.user.usernameKey;
                     return (
                       <li key={u.usernameKey}>
@@ -1470,24 +1384,32 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
                           title={isMe ? 'Signed in as you' : `Message ${u.username}`}
                           className={`w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-md text-left transition-colors ${
                             isMe
-                              ? 'cursor-default opacity-85'
+                              ? 'cursor-default opacity-90'
                               : 'hover:bg-black/[0.05] dark:hover:bg-white/[0.06] cursor-pointer'
                           }`}
                         >
                           <div className="flex items-center gap-2 min-w-0">
-                            <span
-                              style={{ backgroundColor: u.avatarColor }}
-                              className="w-6 h-6 rounded-full text-white text-[10.5px] font-semibold flex items-center justify-center shrink-0"
-                            >
-                              {getInitials(u.username)}
-                            </span>
+                            <div className="relative shrink-0">
+                              <span
+                                style={{ backgroundColor: u.avatarColor }}
+                                className="w-6 h-6 rounded-full text-white text-[10.5px] font-semibold flex items-center justify-center"
+                              >
+                                {getInitials(u.username)}
+                              </span>
+                              <span
+                                aria-hidden="true"
+                                className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-500 border-2 ${
+                                  isDark ? 'border-[#202124]' : 'border-[#f8f9fb]'
+                                }`}
+                              />
+                            </div>
                             <div className="min-w-0">
                               <div className="text-[12.5px] font-medium truncate leading-tight">
                                 {u.username}
                                 {isMe ? ' (you)' : ''}
                               </div>
-                              <div className="text-[11px] opacity-60 leading-tight truncate">
-                                {u.online ? 'Online' : 'Offline'}
+                              <div className="text-[11px] opacity-65 leading-tight truncate">
+                                Online
                                 {u.role === 'owner'
                                   ? ' · Owner'
                                   : u.role === 'moderator'
@@ -1507,6 +1429,71 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
                     );
                   })}
                 </ul>
+              </section>
+
+              {/* Inactive Members (Not Signed In / Offline) */}
+              <section data-testid="local-chat-inactive-members">
+                <div className="flex items-center justify-between px-2 mb-1.5">
+                  <span className="flex items-center gap-1.5 text-[12px] font-semibold opacity-65">
+                    <span className="w-2 h-2 rounded-full bg-neutral-400 dark:bg-neutral-500" />
+                    Inactive
+                  </span>
+                  <span className="text-[11.5px] opacity-55 tabular-nums">
+                    {inactiveUsers.length} offline
+                  </span>
+                </div>
+                {inactiveUsers.length === 0 ? (
+                  <p className="px-2 text-[11.5px] opacity-50">Everyone is currently active</p>
+                ) : (
+                  <ul className="flex flex-col gap-1">
+                    {inactiveUsers.map((u) => (
+                      <li key={u.usernameKey}>
+                        <button
+                          type="button"
+                          onClick={() => void handleOpenDm(u)}
+                          title={`Message ${u.username} (not signed in)`}
+                          className="w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-md text-left opacity-70 hover:opacity-100 hover:bg-black/[0.05] dark:hover:bg-white/[0.06] transition-all cursor-pointer"
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <div className="relative shrink-0">
+                              <span
+                                style={{ backgroundColor: u.avatarColor }}
+                                className="w-6 h-6 rounded-full text-white text-[10.5px] font-semibold flex items-center justify-center grayscale-[35%]"
+                              >
+                                {getInitials(u.username)}
+                              </span>
+                              <span
+                                aria-hidden="true"
+                                className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-neutral-400 dark:bg-neutral-500 border-2 ${
+                                  isDark ? 'border-[#202124]' : 'border-[#f8f9fb]'
+                                }`}
+                              />
+                            </div>
+                            <div className="min-w-0">
+                              <div className="text-[12.5px] font-medium truncate leading-tight">
+                                {u.username}
+                              </div>
+                              <div className="text-[11px] opacity-65 leading-tight truncate">
+                                Not signed in
+                                {u.role === 'owner'
+                                  ? ' · Owner'
+                                  : u.role === 'moderator'
+                                  ? ' · Mod'
+                                  : ''}
+                                {u.banned ? ' · Banned' : isUserMuted(u) ? ' · Muted' : ''}
+                              </div>
+                            </div>
+                          </div>
+                          {!u.banned && (
+                            <span className="text-[11px] text-[#0078d4] dark:text-[#60cdff] shrink-0">
+                              Message
+                            </span>
+                          )}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </section>
             </div>
 
@@ -1575,12 +1562,6 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
                       <span>Locked</span>
                     </span>
                   )}
-                  {activeRoom?.type === 'channel' && moderation.slowModeSeconds > 0 && (
-                    <span className="inline-flex items-center gap-1 text-[11px] opacity-65 shrink-0">
-                      <Clock size={11} />
-                      <span>{moderation.slowModeSeconds}s slow mode</span>
-                    </span>
-                  )}
                 </div>
                 <div className="flex items-center gap-2 text-[12px] opacity-65 mt-0.5 truncate">
                   {!showModPanel && (
@@ -1594,7 +1575,9 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
                   )}
                   <span className="tabular-nums whitespace-nowrap shrink-0 flex items-center gap-1">
                     <Users size={11} />
-                    {activeRoom?.type === 'dm' ? '2 members' : `${users.length} people`}
+                    {activeRoom?.type === 'dm'
+                      ? '2 members'
+                      : `${activeUsers.length} active · ${inactiveUsers.length} inactive`}
                   </span>
                 </div>
               </div>
@@ -1648,36 +1631,10 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
                   >
                     <Shield size={13} />
                     <span>Moderation</span>
-                    {openReportsCount > 0 && (
-                      <span className="px-1.5 py-0.2 rounded bg-red-600 text-white text-[10.5px] font-semibold tabular-nums">
-                        {openReportsCount}
-                      </span>
-                    )}
                   </button>
                 )}
               </div>
             </header>
-
-            {reportFeedback && (
-              <div
-                role="status"
-                className={`px-5 py-2 border-b text-[12px] flex items-center justify-between gap-2 shrink-0 ${
-                  isDark
-                    ? 'bg-[#0078d4]/15 border-white/[0.08] text-[#7cc4ff]'
-                    : 'bg-[#0078d4]/10 border-black/[0.08] text-[#005a9e]'
-                }`}
-              >
-                <span>{reportFeedback}</span>
-                <button
-                  type="button"
-                  aria-label="Dismiss notice"
-                  onClick={() => setReportFeedback(null)}
-                  className="opacity-70 hover:opacity-100 cursor-pointer"
-                >
-                  <X size={13} />
-                </button>
-              </div>
-            )}
 
             {/* Message List */}
             <div
@@ -1712,7 +1669,6 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
                     Boolean(activeRoom) &&
                     canDeleteMessage(msg, activeRoom!, session.user.usernameKey, session.user.role);
                   const isEditing = editingMessageId === msg.id;
-                  const isReporting = reportingMessageId === msg.id;
                   const authorProfile = users.find((u) => u.usernameKey === msg.authorKey);
                   const authorRoleLabel =
                     authorProfile?.role === 'owner'
@@ -1817,48 +1773,6 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
                             )}
                           </p>
                         )}
-
-                        {isReporting && (
-                          <form
-                            onSubmit={(e) => void handleSubmitReport(e, msg.id)}
-                            className={`mt-2 p-2.5 rounded-lg border flex flex-col gap-2 ${
-                              isDark
-                                ? 'bg-[#252629] border-white/[0.1]'
-                                : 'bg-[#f8f9fb] border-black/[0.1]'
-                            }`}
-                          >
-                            <div className="flex items-center gap-1.5">
-                              <input
-                                type="text"
-                                aria-label="Report reason"
-                                value={reportReason}
-                                onChange={(e) => setReportReason(e.target.value)}
-                                placeholder="Why are you reporting this message?"
-                                className={`flex-1 px-2.5 py-1.5 rounded border text-[12px] outline-none ${
-                                  isDark
-                                    ? 'bg-[#1a1b1e] border-white/[0.12] text-white'
-                                    : 'bg-white border-black/[0.12] text-[#111827]'
-                                }`}
-                              />
-                              <button
-                                type="submit"
-                                className="px-2.5 py-1.5 rounded bg-amber-600 hover:bg-amber-700 text-white text-[11.5px] font-medium cursor-pointer shrink-0"
-                              >
-                                Submit report
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setReportingMessageId(null);
-                                  setReportReason('');
-                                }}
-                                className="px-2 py-1.5 rounded text-[11.5px] hover:bg-black/[0.06] dark:hover:bg-white/[0.08] cursor-pointer shrink-0"
-                              >
-                                Cancel
-                              </button>
-                            </div>
-                          </form>
-                        )}
                       </div>
 
                       {!isEditing && (
@@ -1887,21 +1801,6 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
                               title={isOwn ? 'Delete message' : 'Remove message (Moderator)'}
                             >
                               <Trash2 size={13} />
-                            </button>
-                          )}
-                          {!isOwn && (
-                            <button
-                              type="button"
-                              aria-label={`Report message by ${msg.authorUsername}`}
-                              onClick={() => {
-                                setReportingMessageId(isReporting ? null : msg.id);
-                                setReportReason('');
-                                setEditingMessageId(null);
-                              }}
-                              className="p-1.5 rounded hover:bg-amber-500/10 hover:text-amber-600 dark:hover:text-amber-400 opacity-75 hover:opacity-100 cursor-pointer"
-                              title="Report message"
-                            >
-                              <Flag size={13} />
                             </button>
                           )}
                         </div>
@@ -1982,15 +1881,12 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
               users={users}
               activeRoom={activeRoom}
               moderation={moderation}
-              reports={reports}
-              modLog={modLog}
               onClose={() => setShowModPanel(false)}
               onSetRole={handleSetRole}
               onSetMute={handleSetMute}
               onSetBan={handleSetBan}
               onUpdateModeration={handleUpdateModeration}
               onClearRoom={handleClearRoom}
-              onResolveReport={handleResolveReport}
             />
           )}
         </div>

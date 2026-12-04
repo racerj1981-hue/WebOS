@@ -21,6 +21,8 @@ interface LockScreenProps {
   wallpaper: string;
   soundsEnabled?: boolean;
   fpsBoost?: boolean;
+  accountName?: string;
+  use24Hour?: boolean;
 }
 
 export const LockScreen: React.FC<LockScreenProps> = ({
@@ -30,6 +32,8 @@ export const LockScreen: React.FC<LockScreenProps> = ({
   wallpaper,
   soundsEnabled = false,
   fpsBoost = false,
+  accountName = 'User',
+  use24Hour = false,
 }) => {
   const [showPinInput, setShowPinInput] = useState<boolean>(false);
   const [signingIn, setSigningIn] = useState<boolean>(false);
@@ -67,14 +71,14 @@ export const LockScreen: React.FC<LockScreenProps> = ({
   useEffect(() => {
     if (!isLocked) return;
     const updateTime = () => {
-      const formatted = formatWin11LockScreenClock(new Date(), false);
+      const formatted = formatWin11LockScreenClock(new Date(), use24Hour);
       setTimeStr((prev) => (prev === formatted.time ? prev : formatted.time));
       setDateStr((prev) => (prev === formatted.date ? prev : formatted.date));
     };
     updateTime();
     const timer = setInterval(updateTime, 1000);
     return () => clearInterval(timer);
-  }, [isLocked]);
+  }, [isLocked, use24Hour]);
 
   useEffect(() => {
     if (!isLocked || signingIn || unlocking) return;
@@ -261,7 +265,9 @@ export const LockScreen: React.FC<LockScreenProps> = ({
             <div className="w-36 h-36 rounded-full bg-gradient-to-b from-white/24 to-white/10 border border-white/28 shadow-[0_24px_48px_rgba(0,0,0,0.4),inset_0_1px_0_rgba(255,255,255,0.45)] flex items-center justify-center mb-4 backdrop-blur-xl">
               <User size={68} strokeWidth={1.45} className="text-white/95" />
             </div>
-            <h2 className="text-[26px] font-semibold tracking-[-0.015em] mb-5 drop-shadow">User</h2>
+            <h2 className="text-[26px] font-semibold tracking-[-0.015em] mb-5 drop-shadow">
+              {accountName || 'User'}
+            </h2>
 
             {signingIn ? (
               <div className="flex items-center gap-3 py-2">

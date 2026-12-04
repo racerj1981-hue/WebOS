@@ -699,6 +699,9 @@ export const WindowFrame: React.FC<WindowFrameProps> = React.memo(({
             onCloseCompleteRef.current?.();
           }
         }}
+        onContextMenu={(e) => {
+          e.stopPropagation();
+        }}
         onPointerDown={(e) => {
           if (isClosing || win.isMinimized || minPhase === 'minimizing') return;
           e.stopPropagation();

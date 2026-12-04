@@ -52,7 +52,41 @@ export interface ChatModerationSettings {
   blockedWords: string[];
   slowModeSeconds: number;
   lockedRoomIds: string[];
+  autoModLocked?: boolean;
 }
+
+export const BUILTIN_AUTO_MOD_BLOCKED_WORDS: readonly string[] = Object.freeze([
+  'fuck',
+  'fucking',
+  'fucker',
+  'shit',
+  'bullshit',
+  'bitch',
+  'asshole',
+  'bastard',
+  'cunt',
+  'dick',
+  'pussy',
+  'slut',
+  'whore',
+  'faggot',
+  'nigger',
+  'retard',
+  'kys',
+  'kill yourself',
+  'free robux',
+  'free nitro',
+  'steal password',
+  'give me your password',
+  'send your password',
+  'phishing',
+  'scamlink',
+  'malware',
+]);
+
+export const BUILTIN_AUTO_MOD_BURST_LIMIT = 6;
+export const BUILTIN_AUTO_MOD_BURST_WINDOW_MS = 6000;
+export const BUILTIN_AUTO_MOD_MAX_REPEATED_CHAR = 16;
 
 export interface ChatReport {
   id: string;
@@ -167,6 +201,7 @@ export const DEFAULT_MODERATION_SETTINGS: ChatModerationSettings = {
   blockedWords: [],
   slowModeSeconds: 0,
   lockedRoomIds: [],
+  autoModLocked: true,
 };
 
 export const MAX_MESSAGES_PER_ROOM = 500;
@@ -432,7 +467,10 @@ export function normalizeBlockedWords(rawList: string[]): string[] {
   return out;
 }
 
-export function findBlockedWordMatch(text: string, blockedWords: string[]): string | null {
+export function findBlockedWordMatch(
+  text: string,
+  blockedWords: readonly string[]
+): string | null {
   const normalizedText = String(text || '').toLowerCase();
   if (!normalizedText || !Array.isArray(blockedWords) || blockedWords.length === 0) {
     return null;
@@ -449,6 +487,81 @@ export function findBlockedWordMatch(text: string, blockedWords: string[]): stri
     }
   }
   return null;
+}
+
+export function checkBuiltInAutoMod(
+  text: string
+): { ok: true } | { ok: false; error: string } {
+  const raw = String(text || '');
+  if (!raw.trim()) return { ok: true };
+
+  // 1. Built-in blocked word / harassment / scam filter (applies to every account, cannot be edited)
+  if (findBlockedWordMatch(raw, BUILTIN_AUTO_MOD_BLOCKED_WORDS)) {
+    return {
+      ok: false,
+      error: 'Message blocked by built-in Auto-Mod safety filter.',
+    };
+  }
+
+  // 2. Simple leetspeak normalization check for single-word evasion (e.g. sh1t, b!tch, a$$hole)
+  const deLeeted = raw
+    .toLowerCase()
+    .replace(/[@4]/g, 'a')
+    .replace(/[3]/g, 'e')
+    .replace(/[1!|]/g, 'i')
+    .replace(/[0]/g, 'o')
+    .replace(/[$5]/g, 's');
+  if (findBlockedWordMatch(deLeeted, BUILTIN_AUTO_MOD_BLOCKED_WORDS)) {
+    return {
+      ok: false,
+      error: 'Message blocked by built-in Auto-Mod safety filter.',
+    };
+  }
+
+  // 2b. Catch asterisk/symbol-censored profanity evasion (e.g. f*ck, sh*t, b*tch, a**hole)
+  if (/\b(?:f[*_@#]+c?k|sh[*_@#]+t|b[*_@#]+tch|a[*_@#]{2,}h?o?l?e?|c[*_@#]+nt)\b/i.test(raw)) {
+    return {
+      ok: false,
+      error: 'Message blocked by built-in Auto-Mod safety filter.',
+    };
+  }
+
+  // 3. Block unsafe script/data URI payloads
+  if (/(?:javascript:|data:text\/html|vbscript:)/i.test(raw)) {
+    return {
+      ok: false,
+      error: 'Unsafe links are blocked by built-in Auto-Mod.',
+    };
+  }
+
+  // 4. Block extreme repeated-character spam floods (16+ identical consecutive non-space characters)
+  const repeatRegex = new RegExp(`(\\S)\\1{${BUILTIN_AUTO_MOD_MAX_REPEATED_CHAR - 1},}`);
+  if (repeatRegex.test(raw)) {
+    return {
+      ok: false,
+      error: 'Spam message blocked by built-in Auto-Mod.',
+    };
+  }
+
+  return { ok: true };
+}
+
+export function partitionActiveInactiveUsers(users: ChatUserPublic[]): {
+  activeUsers: ChatUserPublic[];
+  inactiveUsers: ChatUserPublic[];
+} {
+  const activeUsers: ChatUserPublic[] = [];
+  const inactiveUsers: ChatUserPublic[] = [];
+  for (const user of users) {
+    if (user.online) {
+      activeUsers.push(user);
+    } else {
+      inactiveUsers.push(user);
+    }
+  }
+  activeUsers.sort((a, b) => a.username.localeCompare(b.username));
+  inactiveUsers.sort((a, b) => a.username.localeCompare(b.username));
+  return { activeUsers, inactiveUsers };
 }
 
 export function formatChatTimestamp(timestampMs: number): string {
