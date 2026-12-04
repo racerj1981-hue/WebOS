@@ -3,6 +3,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { containsSensitivePersonalInfo } from './securityGuards';
+
 export const CHAT_AVATAR_COLORS = [
   '#0078D4', // Fluent Blue
   '#0E7A6D', // Deep Teal
@@ -540,6 +542,15 @@ export function checkBuiltInAutoMod(
     return {
       ok: false,
       error: 'Spam message blocked by built-in Auto-Mod.',
+    };
+  }
+
+  // 5. Block personal identifying info (emails, phone numbers, SSNs, payment cards) to prevent doxxing/harvesting
+  const piiCheck = containsSensitivePersonalInfo(raw);
+  if (piiCheck.matched) {
+    return {
+      ok: false,
+      error: piiCheck.reason || 'Personal information is blocked by built-in Auto-Mod.',
     };
   }
 

@@ -6,6 +6,7 @@
 import express from 'express';
 import http from 'http';
 import net from 'net';
+import dns from 'dns';
 import { WebSocketServer, WebSocket } from 'ws';
 import { createServer as createViteServer } from 'vite';
 import path from 'path';
@@ -15,6 +16,11 @@ import { fileURLToPath } from 'url';
 import { Readable } from 'stream';
 import zlib from 'zlib';
 import { createLocalChatService } from './src/utils/localChatServer';
+import {
+  isPrivateOrReservedIp,
+  isSafePublicHttpUrl,
+  isAllowedSameOriginControlRequest,
+} from './src/utils/securityGuards';
 import {
   extractBalancedJsonVar,
   parseYouTubeVideosFromInitialData,
@@ -324,36 +330,33 @@ function unwrapProxyUrl(raw: string): string {
 }
 
 function isPublicHttpUrl(raw: string): boolean {
+  return isSafePublicHttpUrl(raw);
+}
+
+const dnsSafetyCache = new Map<string, { safe: boolean; expiresAt: number }>();
+
+async function resolvesToPublicIpOnly(rawUrl: string): Promise<boolean> {
+  if (!isSafePublicHttpUrl(rawUrl)) return false;
   try {
-    const parsed = new URL(raw);
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
+    const parsed = new URL(rawUrl);
     const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
-    if (!host) return false;
-    if (
-      host === 'localhost' ||
-      host === '0.0.0.0' ||
-      host === '::1' ||
-      host.endsWith('.local') ||
-      host.endsWith('.internal')
-    ) {
-      return false;
+    if (net.isIP(host)) {
+      return !isPrivateOrReservedIp(host);
     }
-    // Block private IPv4 ranges and cloud metadata IPs
-    const ipv4 = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
-    if (ipv4) {
-      const a = Number(ipv4[1]);
-      const b = Number(ipv4[2]);
-      if (a === 127 || a === 10 || a === 0) return false;
-      if (a === 169 && b === 254) return false;
-      if (a === 192 && b === 168) return false;
-      if (a === 172 && b >= 16 && b <= 31) return false;
-      if (a === 100 && b >= 64 && b <= 127) return false;
+    const now = Date.now();
+    const cached = dnsSafetyCache.get(host);
+    if (cached && cached.expiresAt > now) {
+      return cached.safe;
     }
-    // Block private / link-local IPv6
-    if (host.startsWith('fe80:') || host.startsWith('fc') || host.startsWith('fd')) {
-      return false;
+    const records = await dns.promises.lookup(host, { all: true, verbatim: true });
+    if (!Array.isArray(records) || records.length === 0) return false;
+    const allPublic = records.every((rec) => !isPrivateOrReservedIp(rec.address));
+    if (dnsSafetyCache.size > 500) {
+      const oldestKey = dnsSafetyCache.keys().next().value;
+      if (oldestKey) dnsSafetyCache.delete(oldestKey);
     }
-    return true;
+    dnsSafetyCache.set(host, { safe: allPublic, expiresAt: now + 60_000 });
+    return allPublic;
   } catch {
     return false;
   }
@@ -425,39 +428,21 @@ function seedDefaultCookies() {
 }
 
 function scheduleSaveCookieJar() {
+  // Security hardening: keep proxy cookies strictly ephemeral in memory (never written to shared /tmp)
   if (cookieSaveTimer) clearTimeout(cookieSaveTimer);
   cookieSaveTimer = setTimeout(() => {
     cookieSaveTimer = null;
     try {
       pruneExpiredCookies();
-      const payload = {
-        policy: proxyCookiePolicy,
-        entries: Array.from(proxyCookieStore.values()),
-      };
-      fs.writeFile(COOKIE_JAR_DISK_PATH, JSON.stringify(payload), 'utf8', () => {});
     } catch {}
   }, 250);
 }
 
 function loadCookieJarFromDisk() {
+  // Clean up any legacy plaintext temp cookie jar so third-party session cookies never persist on disk
   try {
-    if (!fs.existsSync(COOKIE_JAR_DISK_PATH)) return;
-    const raw = fs.readFileSync(COOKIE_JAR_DISK_PATH, 'utf8');
-    const parsed = JSON.parse(raw) as { policy?: CookiePolicy; entries?: StoredCookieEntry[] };
-    if (
-      parsed?.policy === 'all' ||
-      parsed?.policy === 'block-third-party' ||
-      parsed?.policy === 'block-all'
-    ) {
-      proxyCookiePolicy = parsed.policy;
-    }
-    if (Array.isArray(parsed?.entries)) {
-      const now = Date.now();
-      for (const entry of parsed.entries) {
-        if (entry && typeof entry.name === 'string' && typeof entry.domain === 'string' && !isCookieExpired(entry, now)) {
-          proxyCookieStore.set(makeCookieKey(entry), entry);
-        }
-      }
+    if (fs.existsSync(COOKIE_JAR_DISK_PATH)) {
+      fs.unlinkSync(COOKIE_JAR_DISK_PATH);
     }
   } catch {}
 }
@@ -7394,6 +7379,9 @@ async function fetchWithCookieJar(
   let currentBody = body;
 
   for (let hop = 0; hop < 6; hop++) {
+    if (!(await resolvesToPublicIpOnly(currentUrl))) {
+      throw new Error('Blocked private or non-public destination');
+    }
     const u = new URL(currentUrl);
     const isYouTubeMediaCdn =
       u.hostname.endsWith('googlevideo.com') ||
@@ -9556,7 +9544,15 @@ async function resolveYouTubeStreamInfo(
 
 async function startServer() {
   const app = express();
+  app.disable('x-powered-by');
   app.set('trust proxy', 1);
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    res.setHeader('X-DNS-Prefetch-Control', 'off');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=()');
+    next();
+  });
   const port = process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
 
   const sanitizeSearchQuery = (raw: unknown): string =>
@@ -10045,23 +10041,45 @@ async function startServer() {
     }
   });
 
-  // 1e. Browser Cookie Jar & Policy API (accept/inspect/block/clear cookies across proxied sites)
+  const checkControlOrigin = (req: express.Request, res: express.Response): boolean => {
+    const allowed = isAllowedSameOriginControlRequest({
+      origin: typeof req.headers.origin === 'string' ? req.headers.origin : undefined,
+      host: typeof req.headers.host === 'string' ? req.headers.host : undefined,
+      forwardedHost:
+        typeof req.headers['x-forwarded-host'] === 'string'
+          ? req.headers['x-forwarded-host']
+          : undefined,
+      secFetchSite:
+        typeof req.headers['sec-fetch-site'] === 'string'
+          ? req.headers['sec-fetch-site']
+          : undefined,
+    });
+    if (!allowed) {
+      res.status(403).json({ error: 'Cross-site access denied' });
+      return false;
+    }
+    return true;
+  };
+
+  // 1e. Browser Cookie Jar & Policy API (cookie metadata only — never leaks raw session cookie values)
   app.get('/api/proxy-cookies', (req, res) => {
+    if (!checkControlOrigin(req, res)) return;
     pruneExpiredCookies();
     const targetUrl = String(req.query.url || '').trim();
     const domains = summarizeCookieDomains(proxyCookieStore.values());
-    const documentCookie = targetUrl ? getDocumentCookieSeedForUrl(targetUrl) : '';
     const siteCookieCount = targetUrl ? matchCookiesForUrl(proxyCookieStore.values(), targetUrl, true).length : 0;
+    res.setHeader('Cache-Control', 'no-store');
     res.json({
       policy: proxyCookiePolicy,
       totalCount: proxyCookieStore.size,
       siteCookieCount,
-      documentCookie,
+      documentCookie: '',
       domains,
     });
   });
 
   app.post('/api/proxy-cookies', (req, res) => {
+    if (!checkControlOrigin(req, res)) return;
     const body = (req.body && typeof req.body === 'object' ? req.body : {}) as {
       policy?: CookiePolicy;
       url?: string;
@@ -10074,13 +10092,20 @@ async function startServer() {
       }
       scheduleSaveCookieJar();
     }
-    if (typeof body.url === 'string' && typeof body.cookieString === 'string' && body.cookieString.trim()) {
+    if (
+      typeof body.url === 'string' &&
+      isSafePublicHttpUrl(body.url) &&
+      typeof body.cookieString === 'string' &&
+      body.cookieString.trim() &&
+      body.cookieString.length <= 2048
+    ) {
       try {
         const parsedUrl = new URL(body.url);
         applyRawSetCookie(body.cookieString, body.url, parsedUrl.hostname.toLowerCase(), false);
       } catch {}
     }
     pruneExpiredCookies();
+    res.setHeader('Cache-Control', 'no-store');
     res.json({
       ok: true,
       policy: proxyCookiePolicy,
@@ -10090,6 +10115,7 @@ async function startServer() {
   });
 
   app.delete('/api/proxy-cookies', (req, res) => {
+    if (!checkControlOrigin(req, res)) return;
     const targetDomain = String(req.query.domain || '').trim().toLowerCase().replace(/^\.+/, '');
     if (targetDomain) {
       for (const [key, entry] of proxyCookieStore.entries()) {
@@ -10101,6 +10127,7 @@ async function startServer() {
       proxyCookieStore.clear();
     }
     scheduleSaveCookieJar();
+    res.setHeader('Cache-Control', 'no-store');
     res.json({
       ok: true,
       policy: proxyCookiePolicy,
@@ -10115,6 +10142,7 @@ async function startServer() {
   });
 
   app.post('/api/linwize-config', (req, res) => {
+    if (!checkControlOrigin(req, res)) return;
     const body = (req.body && typeof req.body === 'object' ? req.body : {}) as {
       adBlockerEnabled?: boolean;
       userAgentPreset?: UserAgentPreset;
@@ -10161,7 +10189,7 @@ async function startServer() {
     }
     let finalUrl = unwrapProxyUrl(rawTarget);
     if (!/^https?:\/\//i.test(finalUrl)) finalUrl = 'https://' + finalUrl;
-    if (!isPublicHttpUrl(finalUrl)) {
+    if (!isPublicHttpUrl(finalUrl) || !(await resolvesToPublicIpOnly(finalUrl))) {
       res.status(403).json({ frameable: false, reason: 'Blocked URL' });
       return;
     }
@@ -10174,11 +10202,21 @@ async function startServer() {
       const timer = setTimeout(() => controller.abort(), 3500);
       const probe = await fetch(finalUrl, {
         method: 'HEAD',
-        redirect: 'follow',
+        redirect: 'manual',
         signal: controller.signal,
         headers: { 'User-Agent': BROWSER_HEADERS['User-Agent'] },
       });
       clearTimeout(timer);
+      if (probe.status >= 300 && probe.status < 400) {
+        const loc = probe.headers.get('location');
+        if (loc) {
+          const nextUrl = new URL(loc, finalUrl).toString();
+          if (!isPublicHttpUrl(nextUrl) || isDirectFrameBlockedHost(nextUrl)) {
+            res.json({ frameable: false, reason: 'Redirect target requires proxy' });
+            return;
+          }
+        }
+      }
       const blocked = isResponseFrameBlocked({
         xFrameOptions: probe.headers.get('x-frame-options'),
         contentSecurityPolicy: probe.headers.get('content-security-policy'),
@@ -10986,26 +11024,39 @@ async function startServer() {
   const faviconCache = new Map<string, { buf: Buffer; contentType: string; expiresAt: number }>();
   const FAVICON_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 
+  const ALLOWED_RASTER_FAVICON_TYPES = new Set([
+    'image/png',
+    'image/jpeg',
+    'image/webp',
+    'image/gif',
+    'image/avif',
+    'image/x-icon',
+    'image/vnd.microsoft.icon',
+  ]);
+
   async function tryFetchImageBuffer(targetUrl: string): Promise<{ buf: Buffer; contentType: string } | null> {
-    if (!isPublicHttpUrl(targetUrl)) return null;
+    if (!isPublicHttpUrl(targetUrl) || !(await resolvesToPublicIpOnly(targetUrl))) return null;
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 3500);
     try {
       const r = await fetch(targetUrl, {
         signal: ctrl.signal,
+        redirect: 'manual',
         headers: {
           'User-Agent': BROWSER_HEADERS['User-Agent'],
-          Accept: 'image/avif,image/webp,image/png,image/svg+xml,image/x-icon,image/*;q=0.8,*/*;q=0.5',
+          Accept: 'image/avif,image/webp,image/png,image/x-icon,image/*;q=0.8',
         },
       });
       if (!r.ok) return null;
-      const ct = (r.headers.get('content-type') || '').toLowerCase();
-      if (!ct.startsWith('image/') && !ct.includes('icon') && !ct.includes('octet-stream')) return null;
+      const rawCt = (r.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+      // Never serve untrusted external SVG bytes from same origin (prevents stored/reflected SVG XSS)
+      if (rawCt.includes('svg')) return null;
+      if (!ALLOWED_RASTER_FAVICON_TYPES.has(rawCt) && !rawCt.includes('icon')) return null;
       const ab = await r.arrayBuffer();
-      if (ab.byteLength < 64) return null;
+      if (ab.byteLength < 64 || ab.byteLength > 512 * 1024) return null;
       return {
         buf: Buffer.from(ab),
-        contentType: ct.startsWith('image/') ? ct : 'image/png',
+        contentType: ALLOWED_RASTER_FAVICON_TYPES.has(rawCt) ? rawCt : 'image/png',
       };
     } catch {
       return null;
@@ -11015,6 +11066,8 @@ async function startServer() {
   }
 
   app.get('/api/favicon', async (req, res) => {
+    res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+    res.setHeader('X-Content-Type-Options', 'nosniff');
     const rawDomain = String(req.query.domain || '').trim().toLowerCase();
     const rawIcon = String(req.query.icon || '').trim();
     if (!rawDomain || !/^[a-z0-9.-]+\.[a-z]{2,}$/.test(rawDomain) || !isPublicHttpUrl(`https://${rawDomain}`)) {

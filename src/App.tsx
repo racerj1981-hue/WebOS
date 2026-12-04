@@ -41,6 +41,7 @@ import {
   bringWindowToFront,
   assignNextWindowZIndex,
   getNextActiveWindowIdAfterClose,
+  shouldToggleStartOnMetaKeyUp,
 } from './utils/win11Shell';
 import {
   computeWindowOpenCloseMotion,
@@ -382,6 +383,9 @@ export default function App() {
   const aeroShakeRestoreIdsRef = useRef<{ anchorId: string; ids: string[] } | null>(null);
   const desktopSwitchTimerRef = useRef<number | null>(null);
   const lastEditableRef = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
+  const metaSoloTapRef = useRef<boolean>(false);
+  const isStartMenuOpenRef = useRef<boolean>(isStartMenuOpen);
+  isStartMenuOpenRef.current = isStartMenuOpen;
 
   useEffect(() => {
     const trackEditable = (e: FocusEvent) => {
@@ -778,6 +782,7 @@ export default function App() {
   const minimizeWindow = useCallback((id: string) => {
     playSound('minimize', settings.soundsEnabled);
     setAeroPeekWindowId(null);
+    closeAllFlyouts();
     setWindows((prev) => {
       const next = prev.map((w) => (w.id === id ? { ...w, isMinimized: true } : w));
       if (activeWindowId === id) {
@@ -785,7 +790,7 @@ export default function App() {
       }
       return next;
     });
-  }, [activeWindowId, closingWindowIds, activeDesktopId, settings.soundsEnabled]);
+  }, [activeWindowId, closingWindowIds, activeDesktopId, settings.soundsEnabled, closeAllFlyouts]);
 
   // Maximize / Restore Window
   const maximizeWindow = useCallback((id: string) => {
@@ -1095,9 +1100,15 @@ export default function App() {
       const isMeta = e.metaKey || e.ctrlKey;
 
       if (e.key === 'Meta' && !e.ctrlKey && !e.altKey) {
-        setIsStartMenuOpen((prev) => !prev);
-        setIsSearchOpen(false);
-      } else if (isMeta && e.shiftKey && e.key.toLowerCase() === 's') {
+        if (!e.repeat) {
+          metaSoloTapRef.current = true;
+        }
+        return;
+      } else if (metaSoloTapRef.current) {
+        metaSoloTapRef.current = false;
+      }
+
+      if (isMeta && e.shiftKey && e.key.toLowerCase() === 's') {
         e.preventDefault();
         closeAllFlyouts();
         setIsSnippingOpen(true);
@@ -1178,6 +1189,16 @@ export default function App() {
     };
 
     const handleKeyUp = (e: KeyboardEvent) => {
+      if (shouldToggleStartOnMetaKeyUp(metaSoloTapRef.current, e.key)) {
+        metaSoloTapRef.current = false;
+        const next = !isStartMenuOpenRef.current;
+        closeAllFlyouts();
+        setIsStartMenuOpen(next);
+        return;
+      }
+      if (e.key === 'Meta') {
+        metaSoloTapRef.current = false;
+      }
       if (e.key === 'Alt' && isAltTabOpen) {
         const targetWin = currentWins[altTabIndex];
         setIsAltTabOpen(false);
@@ -1185,11 +1206,20 @@ export default function App() {
       }
     };
 
+    const handleWindowBlur = () => {
+      metaSoloTapRef.current = false;
+      if (document.activeElement?.tagName === 'IFRAME') {
+        closeAllFlyouts();
+      }
+    };
+
     window.addEventListener('keydown', handleKeyDown);
     window.addEventListener('keyup', handleKeyUp);
+    window.addEventListener('blur', handleWindowBlur);
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('keyup', handleKeyUp);
+      window.removeEventListener('blur', handleWindowBlur);
     };
   }, [isSnippingOpen, isAltTabOpen, altTabIndex, windows, activeWindowId, activeDesktopId, desktops, snapAssist, isProjectOpen, focusWindow, launchApp, closeWindow, showDesktop, closeAllFlyouts, showOsd, snapWindow, maximizeWindow, minimizeWindow, updateWindowBounds, switchVirtualDesktop]);
 
@@ -1464,6 +1494,7 @@ export default function App() {
         accountName={settings.accountName || 'User'}
         pinnedAppIds={pinnedAppIds}
         onTogglePinApp={handleTogglePinApp}
+        alignment={settings.taskbarAlignment}
       />
 
       {/* System-wide Search Modal */}
@@ -1776,6 +1807,11 @@ export default function App() {
           closeAllFlyouts();
           setIsStartMenuOpen(next);
         }}
+        onSetStartMenuOpen={(open) => {
+          closeAllFlyouts();
+          setIsStartMenuOpen(open);
+        }}
+        onCloseAllFlyouts={closeAllFlyouts}
         isStartMenuOpen={isStartMenuOpen}
         onToggleSearch={() => {
           const next = !isSearchOpen;

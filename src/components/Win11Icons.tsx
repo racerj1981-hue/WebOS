@@ -63,6 +63,8 @@ export const ExplorerIcon: React.FC<IconProps> = ({ className = '', size = 32 })
     height={size}
     className={`object-contain select-none drop-shadow-xs ${className}`}
     style={{ width: `${size}px`, height: `${size}px` }}
+    loading="eager"
+    decoding="sync"
     draggable={false}
   />
 );
@@ -173,6 +175,8 @@ export const SettingsIcon: React.FC<IconProps> = ({ className = '', size = 32 })
     height={size}
     className={`object-contain drop-shadow-sm select-none ${className}`}
     style={{ width: `${size}px`, height: `${size}px` }}
+    loading="eager"
+    decoding="sync"
     draggable={false}
   />
 );
@@ -205,6 +209,8 @@ export const NotepadIcon: React.FC<IconProps> = ({ className = '', size = 32 }) 
     height={size}
     className={`object-contain select-none drop-shadow-xs ${className}`}
     style={{ width: `${size}px`, height: `${size}px` }}
+    loading="eager"
+    decoding="sync"
     draggable={false}
   />
 );
@@ -266,6 +272,8 @@ export const StoreIcon: React.FC<IconProps> = ({ className = '', size = 32 }) =>
     data-store-icon="win11-bag"
     className={`object-contain select-none shrink-0 drop-shadow-xs ${className}`}
     style={{ width: `${size}px`, height: `${size}px` }}
+    loading="eager"
+    decoding="sync"
     draggable={false}
   />
 );
@@ -278,6 +286,8 @@ export const TaskMgrIcon: React.FC<IconProps> = ({ className = '', size = 32 }) 
     height={size}
     className={`select-none object-contain ${className}`}
     style={{ width: `${size}px`, height: `${size}px` }}
+    loading="eager"
+    decoding="sync"
     draggable={false}
   />
 );
@@ -366,6 +376,8 @@ export const RecycleBinIcon: React.FC<IconProps & { filled?: boolean }> = ({
       height={size}
       className={`object-contain select-none shrink-0 ${className}`}
       style={{ width: `${size}px`, height: `${size}px` }}
+      loading="eager"
+      decoding="sync"
       draggable={false}
     />
   );
@@ -1438,6 +1450,8 @@ export const ClockIcon: React.FC<IconProps> = ({ className = '', size = 32 }) =>
     height={size}
     className={`object-contain select-none drop-shadow-xs ${className}`}
     style={{ width: `${size}px`, height: `${size}px` }}
+    loading="eager"
+    decoding="sync"
     draggable={false}
   />
 );

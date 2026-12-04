@@ -78,6 +78,7 @@ interface StartMenuProps {
   pinnedAppIds?: TaskbarPinId[];
   onTogglePinApp?: (appId: TaskbarPinId) => void;
   accountName?: string;
+  alignment?: 'center' | 'left';
 }
 
 export const StartMenu: React.FC<StartMenuProps> = ({
@@ -95,7 +96,11 @@ export const StartMenu: React.FC<StartMenuProps> = ({
   pinnedAppIds,
   onTogglePinApp,
   accountName = 'User',
+  alignment = 'center',
 }) => {
+  const [rendered, setRendered] = useState<boolean>(isOpen);
+  const [isClosing, setIsClosing] = useState<boolean>(false);
+  const closeAnimTimerRef = useRef<number | null>(null);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [viewMode, setViewMode] = useState<'pinned' | 'all'>('pinned');
   const [showPowerMenu, setShowPowerMenu] = useState<boolean>(false);
@@ -195,21 +200,49 @@ export const StartMenu: React.FC<StartMenuProps> = ({
   }, []);
 
   useEffect(() => {
-    if (!isOpen) {
-      setAppContextMenu(null);
-      setPinnedPage(0);
-      setSearchQuery('');
-      setViewMode('pinned');
-      setShowPowerMenu(false);
-      setShowUserMenu(false);
-      dragCleanupRef.current?.();
+    if (closeAnimTimerRef.current) {
+      window.clearTimeout(closeAnimTimerRef.current);
+      closeAnimTimerRef.current = null;
     }
+    if (isOpen) {
+      setRendered(true);
+      setIsClosing(false);
+      return;
+    }
+
+    setAppContextMenu(null);
+    setPinnedPage(0);
+    setSearchQuery('');
+    setViewMode('pinned');
+    setShowPowerMenu(false);
+    setShowUserMenu(false);
+    dragCleanupRef.current?.();
+
+    const animationsDisabled =
+      typeof document !== 'undefined' &&
+      (document.documentElement.dataset.animations === 'false' ||
+        document.documentElement.dataset.reduceAnimations === 'true' ||
+        document.documentElement.dataset.fpsBoost === 'true');
+
+    if (!rendered || animationsDisabled) {
+      setIsClosing(false);
+      setRendered(false);
+      return;
+    }
+
+    setIsClosing(true);
+    closeAnimTimerRef.current = window.setTimeout(() => {
+      setIsClosing(false);
+      setRendered(false);
+      closeAnimTimerRef.current = null;
+    }, 135);
   }, [isOpen]);
 
   useEffect(() => {
     return () => {
       dragCleanupRef.current?.();
       if (settleTimerRef.current) window.clearTimeout(settleTimerRef.current);
+      if (closeAnimTimerRef.current) window.clearTimeout(closeAnimTimerRef.current);
       delete document.documentElement.dataset.draggingPinned;
       delete document.documentElement.dataset.draggingActive;
     };
@@ -365,7 +398,7 @@ export const StartMenu: React.FC<StartMenuProps> = ({
     }
   }, [pinnedOrder, draggedPinnedName, settlingPinnedName, floatingTile]);
 
-  if (!isOpen) return null;
+  if (!rendered) return null;
 
   const pinnedApps = pinnedOrder
     .map((name) => allKnownStartApps.find((a) => a.name === name))
@@ -492,16 +525,22 @@ export const StartMenu: React.FC<StartMenuProps> = ({
   return (
     <div
       data-flyout="true"
+      data-testid="win11-start-menu"
+      data-state={isClosing ? 'closing' : 'open'}
       onPointerDown={(e) => e.stopPropagation()}
       style={{ bottom: 'var(--win-flyout-bottom, 56px)' }}
-      className="fixed left-1/2 -translate-x-1/2 z-40"
+      className={`fixed z-[48] ${
+        alignment === 'left' ? 'left-3' : 'left-1/2 -translate-x-1/2'
+      } ${isClosing ? 'pointer-events-none' : ''}`}
     >
       <div
         onClick={(e) => {
           e.stopPropagation();
           if (appContextMenu) setAppContextMenu(null);
         }}
-        className={`w-[640px] max-w-[95vw] h-[662px] max-h-[86vh] rounded-[8px] border flex flex-col overflow-hidden win11-flyout-bottom relative ${micaBg}`}
+        className={`w-[640px] max-w-[95vw] h-[662px] max-h-[86vh] rounded-[8px] border flex flex-col overflow-hidden relative ${
+          isClosing ? 'win11-flyout-bottom-out' : 'win11-flyout-bottom'
+        } ${micaBg}`}
       >
       {/* Top Search Input (Authentic Windows 11 24H2 Pill Search Bar) */}
       <div className="px-8 pt-6 pb-4">

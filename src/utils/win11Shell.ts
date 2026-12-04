@@ -347,4 +347,106 @@ export function formatWin11LockScreenClock(
   return { time, date: dateLabel };
 }
 
+export interface StartButtonMenuState {
+  isStartMenuOpen: boolean;
+  isWinXOpen: boolean;
+}
+
+export interface StartButtonMenuTransition {
+  nextStartOpen: boolean;
+  nextWinXOpen: boolean;
+}
+
+/**
+ * Deterministic Windows 11 Start button state machine ensuring Start Menu and
+ * Win+X Quick Link menu are always mutually exclusive:
+ * - Left-click while Win+X is open closes Win+X and opens Start Menu.
+ * - Left-click while Start Menu is open closes Start Menu.
+ * - Left-click while both are closed opens Start Menu.
+ * - Right-click closes Start Menu and toggles Win+X.
+ */
+export function resolveStartButtonInteraction(
+  action: 'left-click' | 'right-click',
+  state: StartButtonMenuState
+): StartButtonMenuTransition {
+  if (action === 'right-click') {
+    return {
+      nextStartOpen: false,
+      nextWinXOpen: !state.isWinXOpen,
+    };
+  }
+  if (state.isWinXOpen) {
+    return {
+      nextStartOpen: true,
+      nextWinXOpen: false,
+    };
+  }
+  return {
+    nextStartOpen: !state.isStartMenuOpen,
+    nextWinXOpen: false,
+  };
+}
+
+/**
+ * Computes a clamped viewport-left pixel position for the Win+X Quick Link menu
+ * anchored directly above the Start button across both centered and left-aligned taskbars.
+ */
+export function computeWinXAnchorLeft(
+  buttonLeft: number | null,
+  viewportWidth: number,
+  isCenter: boolean,
+  menuWidth = 256
+): number {
+  const margin = 12;
+  const maxLeft = Math.max(margin, viewportWidth - menuWidth - margin);
+  if (typeof buttonLeft === 'number' && Number.isFinite(buttonLeft)) {
+    return Math.max(margin, Math.min(maxLeft, Math.round(buttonLeft)));
+  }
+  const fallback = isCenter ? Math.round(viewportWidth / 2 - 210) : margin;
+  return Math.max(margin, Math.min(maxLeft, fallback));
+}
+
+/**
+ * Returns true only when the user released a standalone Windows/Meta key tap
+ * (no key-repeat, no shortcut chord such as Win+E / Cmd+C).
+ */
+export function shouldToggleStartOnMetaKeyUp(
+  metaSoloDown: boolean,
+  key: string
+): boolean {
+  return metaSoloDown && key === 'Meta';
+}
+
+export interface TaskbarBounceSpec {
+  keyframes: Array<{ transform: string; offset?: number; easing?: string }>;
+  durationMs: number;
+}
+
+/**
+ * Returns GPU-composited transform-only WAAPI keyframes for taskbar icon bounce
+ * (never toggles opacity or mounts/unmounts DOM nodes so image icons never flicker).
+ */
+export function resolveTaskbarBounceSpec(
+  kind: 'launch' | 'minimize'
+): TaskbarBounceSpec {
+  if (kind === 'minimize') {
+    return {
+      durationMs: 210,
+      keyframes: [
+        { transform: 'translate3d(0, 0, 0) scale(0.9)', offset: 0, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
+        { transform: 'translate3d(0, 2.5px, 0) scale(0.92)', offset: 0.45, easing: 'cubic-bezier(0.33, 1, 0.68, 1)' },
+        { transform: 'translate3d(0, 0, 0) scale(1)', offset: 1 },
+      ],
+    };
+  }
+  return {
+    durationMs: 235,
+    keyframes: [
+      { transform: 'translate3d(0, 1px, 0) scale(0.88)', offset: 0, easing: 'cubic-bezier(0.16, 1, 0.3, 1)' },
+      { transform: 'translate3d(0, -2.5px, 0) scale(1.03)', offset: 0.5, easing: 'cubic-bezier(0.33, 1, 0.68, 1)' },
+      { transform: 'translate3d(0, 0, 0) scale(1)', offset: 1 },
+    ],
+  };
+}
+
 

@@ -61,6 +61,11 @@ import {
   TaskbarProgressPayload,
   resolveTaskbarProgressVisual,
 } from '../utils/win11AppDownloads';
+import {
+  resolveStartButtonInteraction,
+  computeWinXAnchorLeft,
+  resolveTaskbarBounceSpec,
+} from '../utils/win11Shell';
 
 const TaskbarClock: React.FC<{ use24Hour?: boolean; showSeconds?: boolean }> = React.memo(
   ({ use24Hour = false, showSeconds = false }) => {
@@ -101,6 +106,8 @@ interface TaskbarProps {
   windows: AppWindow[];
   activeWindowId: string | null;
   onToggleStartMenu: () => void;
+  onSetStartMenuOpen?: (open: boolean) => void;
+  onCloseAllFlyouts?: () => void;
   isStartMenuOpen: boolean;
   onToggleSearch: () => void;
   isSearchOpen: boolean;
@@ -142,6 +149,8 @@ export const Taskbar: React.FC<TaskbarProps> = ({
   windows,
   activeWindowId,
   onToggleStartMenu,
+  onSetStartMenuOpen,
+  onCloseAllFlyouts,
   isStartMenuOpen,
   onToggleSearch,
   isSearchOpen,
@@ -177,19 +186,55 @@ export const Taskbar: React.FC<TaskbarProps> = ({
   onUpdatePinnedOrder,
   isDark = false,
 }) => {
-  const [iconMotion, setIconMotion] = useState<{
-    appId: TaskbarPinId;
-    kind: 'launch' | 'minimize';
-    seq: number;
-  } | null>(null);
-  const bounceTimerRef = useRef<number | null>(null);
+  const iconMotionRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const startButtonRef = useRef<HTMLButtonElement | null>(null);
+  const startIconRef = useRef<HTMLSpanElement | null>(null);
+
+  const shouldAnimateTaskbar = () => {
+    if (typeof document === 'undefined' || typeof window === 'undefined') return false;
+    const root = document.documentElement;
+    if (
+      root.dataset.animations === 'false' ||
+      root.dataset.reduceAnimations === 'true' ||
+      root.dataset.fpsBoost === 'true'
+    ) {
+      return false;
+    }
+    try {
+      if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return false;
+    } catch {}
+    return true;
+  };
+
   const triggerBounce = (appId: TaskbarPinId, kind: 'launch' | 'minimize' = 'launch') => {
-    if (bounceTimerRef.current) window.clearTimeout(bounceTimerRef.current);
-    setIconMotion((prev) => ({ appId, kind, seq: (prev?.seq ?? 0) + 1 }));
-    bounceTimerRef.current = window.setTimeout(() => {
-      setIconMotion(null);
-      bounceTimerRef.current = null;
-    }, kind === 'launch' ? 260 : 230);
+    if (!shouldAnimateTaskbar()) return;
+    const el = iconMotionRefs.current[appId];
+    if (!el || typeof el.animate !== 'function') return;
+    try {
+      el.getAnimations().forEach((anim) => anim.cancel());
+      const spec = resolveTaskbarBounceSpec(kind);
+      el.animate(spec.keyframes, {
+        duration: spec.durationMs,
+        fill: 'none',
+      });
+    } catch {}
+  };
+
+  const triggerStartPulse = () => {
+    if (!shouldAnimateTaskbar()) return;
+    const el = startIconRef.current;
+    if (!el || typeof el.animate !== 'function') return;
+    try {
+      el.getAnimations().forEach((anim) => anim.cancel());
+      el.animate(
+        [
+          { transform: 'scale(0.86)', offset: 0, easing: 'cubic-bezier(0.16, 1, 0.3, 1)' },
+          { transform: 'scale(1.03)', offset: 0.52, easing: 'cubic-bezier(0.33, 1, 0.68, 1)' },
+          { transform: 'scale(1)', offset: 1 },
+        ],
+        { duration: 200, fill: 'none' }
+      );
+    } catch {}
   };
   const [showHiddenIcons, setShowHiddenIcons] = useState<boolean>(false);
   const [weatherUnit, setWeatherUnit] = useState<WeatherTempUnit>(() => loadWeatherUnit());
@@ -710,7 +755,12 @@ export const Taskbar: React.FC<TaskbarProps> = ({
           data-testid="win11-winx-menu"
           onClick={(e) => e.stopPropagation()}
           style={{
-            left: isCenter ? 'calc(50% - 210px)' : '12px',
+            left: `${computeWinXAnchorLeft(
+              startButtonRef.current?.getBoundingClientRect().left ?? null,
+              typeof window !== 'undefined' ? window.innerWidth : 1440,
+              isCenter,
+              256
+            )}px`,
             bottom: 'var(--win-flyout-bottom, 56px)',
           }}
           className={`fixed w-64 p-1 rounded-[8px] border z-[70] flex flex-col gap-[1px] text-[12px] win11-flyout-bottom ${flyoutPopoverBg}`}
@@ -1071,6 +1121,9 @@ export const Taskbar: React.FC<TaskbarProps> = ({
           e.stopPropagation();
           closeTrayPopovers();
           onCloseWinXExternal?.();
+          if (!(e.target as HTMLElement).closest('button')) {
+            onCloseAllFlyouts?.();
+          }
         }}
         onContextMenu={(e) => {
           if ((e.target as HTMLElement).closest('button')) return;
@@ -1129,12 +1182,45 @@ export const Taskbar: React.FC<TaskbarProps> = ({
         >
           {/* Start Button (Left-click toggles Start, Right-click opens Win+X Quick Link menu) */}
           <button
+            ref={startButtonRef}
             type="button"
-            onClick={onToggleStartMenu}
+            data-testid="taskbar-start-btn"
+            aria-expanded={isStartMenuOpen}
+            aria-haspopup="menu"
+            onClick={(e) => {
+              e.stopPropagation();
+              if (hoverOpenTimerRef.current) window.clearTimeout(hoverOpenTimerRef.current);
+              setHoveredAppId(null);
+              const next = resolveStartButtonInteraction('left-click', {
+                isStartMenuOpen,
+                isWinXOpen: showWinXMenu,
+              });
+              closeTrayPopovers();
+              onCloseWinXExternal?.();
+              triggerStartPulse();
+              if (onSetStartMenuOpen) {
+                onSetStartMenuOpen(next.nextStartOpen);
+              } else {
+                onToggleStartMenu();
+              }
+            }}
             onContextMenu={(e) => {
               e.preventDefault();
               e.stopPropagation();
-              setTaskbarContextMenu({ kind: 'start', x: e.clientX });
+              if (hoverOpenTimerRef.current) window.clearTimeout(hoverOpenTimerRef.current);
+              setHoveredAppId(null);
+              const next = resolveStartButtonInteraction('right-click', {
+                isStartMenuOpen,
+                isWinXOpen: showWinXMenu,
+              });
+              onCloseAllFlyouts?.();
+              if (next.nextWinXOpen) {
+                setShowHiddenIcons(false);
+                setTaskbarContextMenu({ kind: 'start', x: e.clientX });
+              } else {
+                setTaskbarContextMenu(null);
+                onCloseWinXExternal?.();
+              }
             }}
             className={`group w-10 h-10 rounded-[4px] flex items-center justify-center win11-taskbar-hover win11-reveal cursor-pointer ${
               isStartMenuOpen ? activePillClass : ''
@@ -1143,7 +1229,10 @@ export const Taskbar: React.FC<TaskbarProps> = ({
             title="Start (Right-click for Quick Link menu)"
             aria-label="Start"
           >
-            <span className="win11-icon-press-shell win11-icon-hover-lift flex items-center justify-center pointer-events-none">
+            <span
+              ref={startIconRef}
+              className="win11-icon-press-shell flex items-center justify-center pointer-events-none"
+            >
               <Win11Logo size={24} />
             </span>
           </button>
@@ -1191,7 +1280,7 @@ export const Taskbar: React.FC<TaskbarProps> = ({
               title="Task View (Win+Tab)"
               aria-label="Task View"
             >
-              <span className="win11-icon-press-shell win11-icon-hover-lift flex items-center justify-center pointer-events-none">
+              <span className="win11-icon-press-shell flex items-center justify-center pointer-events-none">
                 <TaskViewIcon size={24} isDark={isDark} />
               </span>
             </button>
@@ -1509,28 +1598,19 @@ export const Taskbar: React.FC<TaskbarProps> = ({
                   aria-label={displayAppTitle}
                 >
                   <div
-                    className={`relative z-10 pointer-events-none flex items-center justify-center transition-transform duration-150 ease-[cubic-bezier(0.1,0.9,0.2,1)] ${
+                    className={`relative z-10 pointer-events-none flex items-center justify-center transition-transform duration-120 ease-[cubic-bezier(0.1,0.9,0.2,1)] ${
                       pinVisual.pressScaleActive
-                        ? 'scale-[0.84]'
+                        ? 'scale-[0.86]'
                         : isDragging
                         ? 'scale-100 drop-shadow-[0_4px_10px_rgba(0,0,0,0.28)]'
-                        : 'win11-icon-hover-lift'
+                        : 'scale-100'
                     }`}
                   >
                     <div
-                      key={iconMotion?.appId === appId ? `${appId}-${iconMotion.seq}` : appId}
-                      onAnimationEnd={() => {
-                        if (iconMotion?.appId === appId) {
-                          setIconMotion(null);
-                        }
+                      ref={(el) => {
+                        iconMotionRefs.current[appId] = el;
                       }}
-                      className={`pointer-events-none flex items-center justify-center ${
-                        iconMotion?.appId === appId
-                          ? iconMotion.kind === 'minimize'
-                            ? 'win11-taskbar-minimize-dip'
-                            : 'win11-taskbar-bounce'
-                          : ''
-                      }`}
+                      className="pointer-events-none flex items-center justify-center will-change-transform"
                     >
                       {renderAppIcon(displayIconName, 24)}
                     </div>

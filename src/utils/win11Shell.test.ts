@@ -12,6 +12,10 @@ import {
   computeTopSnapBarPhase,
   getNextActiveWindowIdAfterClose,
   formatWin11LockScreenClock,
+  resolveStartButtonInteraction,
+  computeWinXAnchorLeft,
+  shouldToggleStartOnMetaKeyUp,
+  resolveTaskbarBounceSpec,
 } from './win11Shell';
 import type { AppWindow } from '../types';
 
@@ -213,4 +217,54 @@ test('formatWin11LockScreenClock omits AM/PM in 12h mode and supports 24h mode',
   assert.ok(!formatWin11LockScreenClock(afternoon, false).time.includes('PM'));
 });
 
+test('resolveStartButtonInteraction keeps Start Menu and Win+X mutually exclusive and responsive', () => {
+  // Left-click from idle opens Start
+  assert.deepEqual(
+    resolveStartButtonInteraction('left-click', { isStartMenuOpen: false, isWinXOpen: false }),
+    { nextStartOpen: true, nextWinXOpen: false }
+  );
+  // Left-click while Start is open closes Start
+  assert.deepEqual(
+    resolveStartButtonInteraction('left-click', { isStartMenuOpen: true, isWinXOpen: false }),
+    { nextStartOpen: false, nextWinXOpen: false }
+  );
+  // Right-click while Start is open closes Start and opens ONLY Win+X
+  assert.deepEqual(
+    resolveStartButtonInteraction('right-click', { isStartMenuOpen: true, isWinXOpen: false }),
+    { nextStartOpen: false, nextWinXOpen: true }
+  );
+  // Left-click while Win+X is open closes Win+X and opens Start
+  assert.deepEqual(
+    resolveStartButtonInteraction('left-click', { isStartMenuOpen: false, isWinXOpen: true }),
+    { nextStartOpen: true, nextWinXOpen: false }
+  );
+  // Second right-click closes Win+X cleanly
+  assert.deepEqual(
+    resolveStartButtonInteraction('right-click', { isStartMenuOpen: false, isWinXOpen: true }),
+    { nextStartOpen: false, nextWinXOpen: false }
+  );
+});
 
+test('computeWinXAnchorLeft anchors directly above Start button and clamps inside viewport', () => {
+  assert.equal(computeWinXAnchorLeft(512.4, 1440, true, 256), 512);
+  assert.equal(computeWinXAnchorLeft(4, 1440, false, 256), 12);
+  assert.equal(computeWinXAnchorLeft(1380, 1440, true, 256), 1440 - 256 - 12);
+  assert.equal(computeWinXAnchorLeft(null, 1440, false, 256), 12);
+});
+
+test('shouldToggleStartOnMetaKeyUp only fires on standalone Meta key release', () => {
+  assert.equal(shouldToggleStartOnMetaKeyUp(true, 'Meta'), true);
+  assert.equal(shouldToggleStartOnMetaKeyUp(false, 'Meta'), false);
+  assert.equal(shouldToggleStartOnMetaKeyUp(true, 'e'), false);
+});
+
+test('resolveTaskbarBounceSpec uses transform-only keyframes ending at identity scale(1)', () => {
+  const launch = resolveTaskbarBounceSpec('launch');
+  const minimize = resolveTaskbarBounceSpec('minimize');
+  assert.equal(launch.keyframes[launch.keyframes.length - 1].transform, 'translate3d(0, 0, 0) scale(1)');
+  assert.equal(minimize.keyframes[minimize.keyframes.length - 1].transform, 'translate3d(0, 0, 0) scale(1)');
+  // Ensure no opacity keyframe can ever hide an icon
+  for (const frame of [...launch.keyframes, ...minimize.keyframes]) {
+    assert.equal('opacity' in frame, false);
+  }
+});

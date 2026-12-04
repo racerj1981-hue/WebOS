@@ -5,6 +5,7 @@
 
 import { isStaticHostingWithoutBackend, resolveBackendUrl } from './githubHosting';
 import { decodeStealthProxyUrl } from './stealthTransport';
+import { sanitizeHtmlFragment } from './securityGuards';
 
 export type BrowserTabType = 'home' | 'search' | 'wiki' | 'game' | 'code' | 'web' | 'internal';
 
@@ -531,7 +532,7 @@ export function sanitizeWikipediaHtml(
   rawHtml: string,
   useProxy: boolean = !isStaticHostingWithoutBackend()
 ): string {
-  return rawHtml
+  return sanitizeHtmlFragment(rawHtml)
     .replace(/href="\/wiki\//g, 'data-wikilink="')
     .replace(/\b(src|poster)\s*=\s*"([^"]*)"/gi, (_m, attr: string, rawVal: string) => {
       const val = rawVal.trim();
