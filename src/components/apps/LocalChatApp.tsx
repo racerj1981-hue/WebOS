@@ -77,13 +77,30 @@ import {
   offlineSetUserRole,
   offlineUpdateModerationSettings,
 } from '../../utils/localChatOfflineStore';
+import {
+  firebaseClearRoomMessages,
+  firebaseCreateChannel,
+  firebaseDeleteMessage,
+  firebaseEditMessage,
+  firebaseLogin,
+  firebaseOpenOrCreateDm,
+  firebaseRegister,
+  firebaseRemovePresence,
+  firebaseSendMessage,
+  firebaseSetUserBan,
+  firebaseSetUserMute,
+  firebaseSetUserRole,
+  firebaseUpdateModerationLocks,
+  firebaseUpsertPresence,
+  subscribeFirebaseChat,
+} from '../../utils/localChatFirebaseStore';
 
 interface LocalChatAppProps {
   isDark?: boolean;
   onNotify?: (title: string, message: string, icon?: string) => void;
 }
 
-type TransportMode = 'server' | 'local';
+type TransportMode = 'firebase' | 'server' | 'local';
 
 function buildChatWebSocketUrl(): string {
   const apiUrl = resolveBackendUrl('/ws/local-chat');
@@ -99,7 +116,7 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
   const startWindowDrag = windowChrome?.startWindowDrag;
   const toggleMaximize = windowChrome?.toggleMaximize;
 
-  // Authentication state (session token lives strictly in React memory — never in localStorage)
+  // Authentication state (username + password only — no email required)
   const [authTab, setAuthTab] = useState<'signin' | 'signup'>('signin');
   const [usernameInput, setUsernameInput] = useState('');
   const [passwordInput, setPasswordInput] = useState('');
@@ -110,9 +127,7 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
   const [authBusy, setAuthBusy] = useState(false);
 
   const [session, setSession] = useState<ChatAuthSession | null>(null);
-  const [transportMode, setTransportMode] = useState<TransportMode>(() =>
-    isStaticHostingWithoutBackend() ? 'local' : 'server'
-  );
+  const [transportMode, setTransportMode] = useState<TransportMode>('firebase');
   const [wsConnected, setWsConnected] = useState(false);
 
   // Workspace chat state
@@ -124,6 +139,7 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
   const [messageDraft, setMessageDraft] = useState('');
   const [composerError, setComposerError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
+  const [memberSearchQuery, setMemberSearchQuery] = useState('');
   const [typingByRoom, setTypingByRoom] = useState<Record<string, Record<string, string>>>({});
 
   // Create channel inline form state
@@ -133,13 +149,14 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
   const [channelError, setChannelError] = useState<string | null>(null);
   const [channelBusy, setChannelBusy] = useState(false);
 
-  // Message editing & moderation state
+  // Message editing, members panel, & moderation state
   const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState('');
   const [editError, setEditError] = useState<string | null>(null);
   const [editBusy, setEditBusy] = useState(false);
 
   const [moderation, setModeration] = useState<ChatModerationSettings>(DEFAULT_MODERATION_SETTINGS);
+  const [showMembersPanel, setShowMembersPanel] = useState(true);
   const [showModPanel, setShowModPanel] = useState(false);
 
   const wsRef = useRef<WebSocket | null>(null);
@@ -151,6 +168,8 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
   const activeRoomIdRef = useRef<string>(activeRoomId);
   const typingTimerRef = useRef<number | null>(null);
   const isSendingTypingRef = useRef<boolean>(false);
+  const prevMessageIdsRef = useRef<Set<string>>(new Set());
+  const firebaseInitializedRef = useRef<boolean>(false);
 
   useEffect(() => {
     activeRoomIdRef.current = activeRoomId;
@@ -186,13 +205,109 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
 
   const sessionToken = session?.token || null;
   const sessionUserKey = session?.user.usernameKey || null;
+  const sessionUsername = session?.user.username || null;
 
-  // Real-time connection lifecycle (WebSocket for server mode; BroadcastChannel + window heartbeat for local mode)
+  // Real-time connection lifecycle:
+  // - 'firebase': Firestore live cross-device sync (works across Chromebook, PCs, AI Studio & GitHub Pages)
+  // - 'server': WebSocket fallback
+  // - 'local': BroadcastChannel fallback
   // Presence is strictly Online iff logged in AND this Local Chat window is open; Offline when closed or signed out.
   useEffect(() => {
-    if (!sessionToken || !sessionUserKey) {
+    if (!sessionToken || !sessionUserKey || !sessionUsername) {
       setWsConnected(false);
       return;
+    }
+
+    if (transportMode === 'firebase') {
+      const windowId = windowInstanceIdRef.current;
+      firebaseInitializedRef.current = false;
+      prevMessageIdsRef.current = new Set();
+
+      const publishPresence = (typingRoomId?: string | null, typingUntil?: number | null) => {
+        void firebaseUpsertPresence({
+          sessionId: windowId,
+          usernameKey: sessionUserKey,
+          username: sessionUsername,
+          typingRoomId: typingRoomId ?? null,
+          typingUntil: typingUntil ?? null,
+        });
+      };
+
+      // Immediately announce this open chat window as online in Firestore
+      publishPresence();
+
+      const unsub = subscribeFirebaseChat(sessionUserKey, {
+        onConnectionChange: (ok) => setWsConnected(ok),
+        onBanned: () => {
+          void firebaseRemovePresence(windowId);
+          setWsConnected(false);
+          setSession(null);
+          setShowModPanel(false);
+          setAuthError('Your account has been banned by a moderator.');
+        },
+        onState: (snapshot) => {
+          setUsers(snapshot.users);
+          setRooms(snapshot.rooms);
+          setMessagesByRoom(snapshot.messagesByRoom);
+          setModeration(snapshot.moderation);
+          setTypingByRoom(snapshot.typingByRoom);
+
+          if (snapshot.currentUser) {
+            setSession((prev) => (prev ? { ...prev, user: snapshot.currentUser! } : prev));
+          }
+          setActiveRoomId((prev) =>
+            snapshot.rooms.some((r) => r.id === prev) ? prev : snapshot.rooms[0]?.id || 'general'
+          );
+
+          // Track unread counts for newly arriving messages in background rooms
+          const nextIds = new Set<string>();
+          const unreadDelta: Record<string, number> = {};
+          for (const [rid, list] of Object.entries(snapshot.messagesByRoom)) {
+            for (const m of list) {
+              nextIds.add(m.id);
+              if (
+                firebaseInitializedRef.current &&
+                !prevMessageIdsRef.current.has(m.id) &&
+                rid !== activeRoomIdRef.current &&
+                m.authorKey !== sessionUserKey
+              ) {
+                unreadDelta[rid] = (unreadDelta[rid] || 0) + 1;
+              }
+            }
+          }
+          prevMessageIdsRef.current = nextIds;
+          firebaseInitializedRef.current = true;
+          if (Object.keys(unreadDelta).length > 0) {
+            setUnreadByRoom((prev) => {
+              const merged = { ...prev };
+              for (const [rid, count] of Object.entries(unreadDelta)) {
+                merged[rid] = (merged[rid] || 0) + count;
+              }
+              return merged;
+            });
+          }
+        },
+      });
+
+      const heartbeatTimer = window.setInterval(() => {
+        publishPresence();
+      }, 5000);
+
+      const markWindowClosed = () => {
+        void firebaseRemovePresence(windowId);
+      };
+
+      window.addEventListener('pagehide', markWindowClosed);
+      window.addEventListener('beforeunload', markWindowClosed);
+
+      return () => {
+        window.clearInterval(heartbeatTimer);
+        window.removeEventListener('pagehide', markWindowClosed);
+        window.removeEventListener('beforeunload', markWindowClosed);
+        unsub();
+        markWindowClosed();
+        setWsConnected(false);
+      };
     }
 
     if (transportMode === 'local') {
@@ -228,7 +343,6 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
       });
       offlineChannelRef.current = bc;
 
-      // Mark this open Local Chat window online immediately and notify peer tabs
       offlineSetPresenceOnline(windowId, sessionUserKey);
       bc.post({ type: 'sync' });
       refreshLocal();
@@ -265,7 +379,6 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
     let reconnectTimer: number | null = null;
     let reconnectAttempt = 0;
 
-    // Fetch initial HTTP state immediately as a fast baseline (self is online because window is open & signed in)
     fetch(resolveBackendUrl('/api/local-chat/state'), {
       headers: { Authorization: `Bearer ${sessionToken}` },
     })
@@ -293,7 +406,6 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
           return;
         }
         reconnectAttempt = 0;
-        // Authenticate via first frame — never expose token in URL query params
         ws.send(JSON.stringify({ type: 'auth', token: sessionToken }));
       };
 
@@ -370,7 +482,6 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
               [msg.roomId]: (prev[msg.roomId] || 0) + 1,
             }));
           }
-          // Clear author's typing indicator when their message lands
           setTypingByRoom((prev) => {
             const roomMap = prev[msg.roomId];
             if (!roomMap || !roomMap[msg.authorKey]) return prev;
@@ -456,7 +567,7 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
       }
       setWsConnected(false);
     };
-  }, [sessionToken, sessionUserKey, transportMode]);
+  }, [sessionToken, sessionUserKey, sessionUsername, transportMode]);
 
   const activeRoom = useMemo(
     () => rooms.find((r) => r.id === activeRoomId) || rooms[0] || null,
@@ -494,6 +605,35 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
 
     setAuthBusy(true);
     try {
+      // 1. Primary cross-device Cloud Chat via Firebase Firestore (syncs across Chromebook, PCs & GitHub Pages)
+      const fbResult =
+        authTab === 'signup'
+          ? await firebaseRegister({
+              username: userCheck.username,
+              password: passwordInput,
+              avatarColor: selectedColor,
+            })
+          : await firebaseLogin({
+              username: userCheck.username,
+              password: passwordInput,
+            });
+
+      if (fbResult.ok) {
+        setTransportMode('firebase');
+        setSession(fbResult.session);
+        setPasswordInput('');
+        setConfirmPasswordInput('');
+        onNotify?.('Local Chat', `Signed in as ${fbResult.session.user.username}`, 'chat');
+        return;
+      }
+
+      // If Firebase rejected credentials/username/ban cleanly, show the exact error immediately
+      if (!fbResult.networkError) {
+        setAuthError(fbResult.error);
+        return;
+      }
+
+      // 2. Fallback to same-origin Express backend if Firebase is unreachable
       const useStaticFallback = isStaticHostingWithoutBackend();
       if (!useStaticFallback) {
         const endpoint =
@@ -523,11 +663,11 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
             return;
           }
         } catch {
-          // Network/static fallback handled cleanly below
+          // Fall through to local fallback
         }
       }
 
-      // Static hosting local fallback (PBKDF2 + BroadcastChannel)
+      // 3. Offline browser-local fallback
       const localResult =
         authTab === 'signup'
           ? await offlineRegister({
@@ -555,6 +695,9 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
 
   const handleSignOut = async () => {
     const currentToken = session?.token;
+    if (transportMode === 'firebase') {
+      await firebaseRemovePresence(windowInstanceIdRef.current);
+    }
     if (transportMode === 'local') {
       offlineSetPresenceOffline(windowInstanceIdRef.current);
       offlineChannelRef.current?.post({ type: 'sync' });
@@ -573,6 +716,7 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
     setTypingByRoom({});
     setMessageDraft('');
     setSearchQuery('');
+    setMemberSearchQuery('');
     setShowCreateChannel(false);
     setShowModPanel(false);
     setEditingMessageId(null);
@@ -592,6 +736,16 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
 
   const emitTyping = (roomId: string, isTyping: boolean) => {
     if (!session) return;
+    if (transportMode === 'firebase') {
+      void firebaseUpsertPresence({
+        sessionId: windowInstanceIdRef.current,
+        usernameKey: session.user.usernameKey,
+        username: session.user.username,
+        typingRoomId: isTyping ? roomId : null,
+        typingUntil: isTyping ? Date.now() + 3500 : null,
+      });
+      return;
+    }
     if (transportMode === 'local') {
       offlineChannelRef.current?.post({
         type: 'typing',
@@ -645,6 +799,20 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
       isSendingTypingRef.current = false;
       if (typingTimerRef.current) window.clearTimeout(typingTimerRef.current);
       emitTyping(activeRoom.id, false);
+    }
+
+    if (transportMode === 'firebase') {
+      const res = await firebaseSendMessage(session.user, activeRoom, moderation, textCheck.text);
+      if (!res.ok) {
+        setComposerError(res.error);
+        setMessageDraft(textCheck.text);
+        return;
+      }
+      setMessagesByRoom((prev) => ({
+        ...prev,
+        [activeRoom.id]: upsertMessageIdempotent(prev[activeRoom.id] || [], res.message),
+      }));
+      return;
     }
 
     if (transportMode === 'local') {
@@ -710,6 +878,25 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
     setEditBusy(true);
     setEditError(null);
     try {
+      if (transportMode === 'firebase') {
+        const targetMsg = (messagesByRoom[activeRoom.id] || []).find((m) => m.id === messageId);
+        if (!targetMsg) {
+          setEditError('Message not found.');
+          return;
+        }
+        const res = await firebaseEditMessage(session.user, targetMsg, textCheck.text);
+        if (!res.ok) {
+          setEditError(res.error);
+          return;
+        }
+        setMessagesByRoom((prev) => ({
+          ...prev,
+          [res.message.roomId]: updateMessageInList(prev[res.message.roomId] || [], res.message),
+        }));
+        setEditingMessageId(null);
+        return;
+      }
+
       if (transportMode === 'local') {
         const res = offlineEditMessage(session.user.usernameKey, {
           messageId,
@@ -763,6 +950,19 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
 
   const handleDeleteMessage = async (messageId: string) => {
     if (!session || !activeRoom) return;
+    if (transportMode === 'firebase') {
+      const targetMsg = (messagesByRoom[activeRoom.id] || []).find((m) => m.id === messageId);
+      if (!targetMsg) return;
+      const res = await firebaseDeleteMessage(session.user, activeRoom, targetMsg);
+      if (res.ok) {
+        setMessagesByRoom((prev) => ({
+          ...prev,
+          [activeRoom.id]: removeMessageById(prev[activeRoom.id] || [], messageId),
+        }));
+      }
+      return;
+    }
+
     if (transportMode === 'local') {
       const res = offlineDeleteMessage(session.user.usernameKey, messageId);
       if (res.ok) {
@@ -791,7 +991,7 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
   };
 
   const refreshServerStateNow = async () => {
-    if (!session) return;
+    if (!session || transportMode === 'firebase') return;
     if (transportMode === 'local') {
       const snap = offlineGetState(session.user.usernameKey);
       if (snap) applyServerState(snap);
@@ -811,6 +1011,11 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
 
   const handleSetRole = async (targetUsername: string, role: 'moderator' | 'member') => {
     if (!session) return;
+    if (transportMode === 'firebase') {
+      const target = users.find((u) => u.username.toLowerCase() === targetUsername.toLowerCase());
+      if (target) await firebaseSetUserRole(session.user, target, role);
+      return;
+    }
     if (transportMode === 'local') {
       offlineSetUserRole(session.user.usernameKey, targetUsername, role);
       await refreshServerStateNow();
@@ -829,6 +1034,11 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
 
   const handleSetMute = async (targetUsername: string, durationMinutes: number | null) => {
     if (!session) return;
+    if (transportMode === 'firebase') {
+      const target = users.find((u) => u.username.toLowerCase() === targetUsername.toLowerCase());
+      if (target) await firebaseSetUserMute(session.user, target, durationMinutes);
+      return;
+    }
     if (transportMode === 'local') {
       offlineSetUserMute(session.user.usernameKey, targetUsername, durationMinutes);
       await refreshServerStateNow();
@@ -847,6 +1057,11 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
 
   const handleSetBan = async (targetUsername: string, banned: boolean) => {
     if (!session) return;
+    if (transportMode === 'firebase') {
+      const target = users.find((u) => u.username.toLowerCase() === targetUsername.toLowerCase());
+      if (target) await firebaseSetUserBan(session.user, target, banned);
+      return;
+    }
     if (transportMode === 'local') {
       offlineSetUserBan(session.user.usernameKey, targetUsername, banned);
       await refreshServerStateNow();
@@ -865,6 +1080,10 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
 
   const handleUpdateModeration = async (patch: Pick<ChatModerationSettings, 'lockedRoomIds'>) => {
     if (!session) return;
+    if (transportMode === 'firebase') {
+      await firebaseUpdateModerationLocks(session.user, patch.lockedRoomIds);
+      return;
+    }
     if (transportMode === 'local') {
       offlineUpdateModerationSettings(session.user.usernameKey, patch);
       await refreshServerStateNow();
@@ -883,6 +1102,11 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
 
   const handleClearRoom = async (roomId: string) => {
     if (!session) return;
+    if (transportMode === 'firebase') {
+      const targetRoom = rooms.find((r) => r.id === roomId);
+      if (targetRoom) await firebaseClearRoomMessages(session.user, targetRoom);
+      return;
+    }
     if (transportMode === 'local') {
       offlineClearRoomMessages(session.user.usernameKey, roomId);
       await refreshServerStateNow();
@@ -911,6 +1135,24 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
 
     setChannelBusy(true);
     try {
+      if (transportMode === 'firebase') {
+        const res = await firebaseCreateChannel(session.user, {
+          name: check.name,
+          topic: newChannelTopic.trim(),
+        });
+        if (!res.ok) {
+          setChannelError(res.error);
+          return;
+        }
+        setRooms((prev) => upsertRoomIdempotent(prev, res.room));
+        setMessagesByRoom((prev) => ({ ...prev, [res.room.id]: prev[res.room.id] || [] }));
+        setActiveRoomId(res.room.id);
+        setShowCreateChannel(false);
+        setNewChannelName('');
+        setNewChannelTopic('');
+        return;
+      }
+
       if (transportMode === 'local') {
         const res = offlineCreateChannel(session.user.usernameKey, {
           name: check.name,
@@ -961,6 +1203,16 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
   const handleOpenDm = async (targetUser: ChatUserPublic) => {
     if (!session || targetUser.usernameKey === session.user.usernameKey) return;
 
+    if (transportMode === 'firebase') {
+      const res = await firebaseOpenOrCreateDm(session.user, targetUser);
+      if (res.ok) {
+        setRooms((prev) => upsertRoomIdempotent(prev, res.room));
+        setMessagesByRoom((prev) => ({ ...prev, [res.room.id]: prev[res.room.id] || [] }));
+        setActiveRoomId(res.room.id);
+      }
+      return;
+    }
+
     if (transportMode === 'local') {
       const res = offlineOpenOrCreateDm(session.user.usernameKey, targetUser.username);
       if (res.ok) {
@@ -1005,6 +1257,23 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
     () => partitionActiveInactiveUsers(users),
     [users]
   );
+
+  const memberFilter = memberSearchQuery.trim().toLowerCase();
+  const filteredActiveUsers = useMemo(
+    () =>
+      memberFilter
+        ? activeUsers.filter((u) => u.username.toLowerCase().includes(memberFilter))
+        : activeUsers,
+    [activeUsers, memberFilter]
+  );
+  const filteredInactiveUsers = useMemo(
+    () =>
+      memberFilter
+        ? inactiveUsers.filter((u) => u.username.toLowerCase().includes(memberFilter))
+        : inactiveUsers,
+    [inactiveUsers, memberFilter]
+  );
+
   const isCurrentUserMod = isModeratorRole(session?.user.role);
   const isCurrentUserMuted = session ? isUserMuted(session.user) : false;
   const isActiveRoomLocked = Boolean(
@@ -1015,6 +1284,8 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
     : isActiveRoomLocked && !isCurrentUserMod
     ? `Channel #${activeRoomDisplayName} is locked by a moderator.`
     : null;
+
+  const isRightDrawerOpen = showMembersPanel || (isCurrentUserMod && showModPanel);
 
   return (
     <div
@@ -1038,7 +1309,7 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
           <span className="text-[12.5px] font-medium truncate">Local Chat</span>
           {session && !wsConnected && (
             <span className="text-[11.5px] opacity-60 whitespace-nowrap shrink-0">
-              · Reconnecting…
+              · Connecting…
             </span>
           )}
         </div>
@@ -1062,7 +1333,7 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
                   {authTab === 'signin' ? 'Sign in to Local Chat' : 'Create your chat account'}
                 </h1>
                 <p className="text-[12.5px] opacity-70 mt-0.5">
-                  Username and password only — no email required.
+                  Username and password only — syncs across all your devices.
                 </p>
               </div>
             </div>
@@ -1250,11 +1521,11 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
           </div>
         </div>
       ) : (
-        /* 3. Authenticated Real-Time Multi-User Chat Workspace */
+        /* 3. Authenticated Real-Time Cross-Device Chat Workspace */
         <div className="flex-1 flex min-h-0 overflow-hidden">
-          {/* Left Navigation Sidebar */}
+          {/* Left Navigation Sidebar (Channels & Direct Messages) */}
           <aside
-            className={`w-[228px] shrink-0 flex flex-col border-r min-h-0 ${
+            className={`w-[216px] shrink-0 flex flex-col border-r min-h-0 ${
               isDark
                 ? 'bg-[#202124] border-white/[0.08]'
                 : 'bg-[#f8f9fb] border-black/[0.08]'
@@ -1414,131 +1685,30 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
                 </section>
               )}
 
-              {/* Active Members (Online / Signed In) */}
-              <section data-testid="local-chat-active-members">
-                <div className="flex items-center justify-between px-2 mb-1.5">
-                  <span className="flex items-center gap-1.5 text-[12px] font-semibold opacity-80">
-                    <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                    Active
+              {/* Quick Member Directory Shortcut in Sidebar */}
+              <section className="mt-auto pt-2 border-t border-black/[0.06] dark:border-white/[0.06]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowMembersPanel(true);
+                    setShowModPanel(false);
+                  }}
+                  className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-md text-[12.5px] transition-colors cursor-pointer ${
+                    showMembersPanel && !showModPanel
+                      ? isDark
+                        ? 'bg-[#0078d4]/20 text-[#7cc4ff] font-medium'
+                        : 'bg-[#0078d4]/10 text-[#005a9e] font-medium'
+                      : 'hover:bg-black/[0.05] dark:hover:bg-white/[0.06]'
+                  }`}
+                >
+                  <span className="flex items-center gap-2 min-w-0">
+                    <Users size={14} className="shrink-0 opacity-80" />
+                    <span className="truncate">All Members</span>
                   </span>
-                  <span className="text-[11.5px] opacity-65 tabular-nums">
-                    {activeUsers.length} online
+                  <span className="text-[11px] tabular-nums opacity-75 shrink-0">
+                    {activeUsers.length}/{users.length}
                   </span>
-                </div>
-                <ul className="flex flex-col gap-1">
-                  {activeUsers.map((u) => {
-                    const isMe = u.usernameKey === session.user.usernameKey;
-                    return (
-                      <li key={u.usernameKey}>
-                        <button
-                          type="button"
-                          disabled={isMe}
-                          onClick={() => void handleOpenDm(u)}
-                          title={isMe ? 'Signed in as you' : `Message ${u.username}`}
-                          className={`w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-md text-left transition-colors ${
-                            isMe
-                              ? 'cursor-default opacity-90'
-                              : 'hover:bg-black/[0.05] dark:hover:bg-white/[0.06] cursor-pointer'
-                          }`}
-                        >
-                          <div className="flex items-center gap-2 min-w-0">
-                            <div className="relative shrink-0">
-                              <span
-                                style={{ backgroundColor: u.avatarColor }}
-                                className="w-6 h-6 rounded-full text-white text-[10.5px] font-semibold flex items-center justify-center"
-                              >
-                                {getInitials(u.username)}
-                              </span>
-                              <span
-                                aria-hidden="true"
-                                className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-500 border-2 ${
-                                  isDark ? 'border-[#202124]' : 'border-[#f8f9fb]'
-                                }`}
-                              />
-                            </div>
-                            <div className="min-w-0">
-                              <div className="text-[12.5px] font-medium truncate leading-tight">
-                                {u.username}
-                                {isMe ? ' (you)' : ''}
-                              </div>
-                              <div className="text-[11px] opacity-65 leading-tight truncate">
-                                Online
-                                {u.role === 'moderator' ? ' · Mod' : ''}
-                                {u.banned ? ' · Banned' : isUserMuted(u) ? ' · Muted' : ''}
-                              </div>
-                            </div>
-                          </div>
-                          {!isMe && !u.banned && (
-                            <span className="text-[11px] text-[#0078d4] dark:text-[#60cdff] shrink-0">
-                              Message
-                            </span>
-                          )}
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </section>
-
-              {/* Inactive Members (Not Signed In / Offline) */}
-              <section data-testid="local-chat-inactive-members">
-                <div className="flex items-center justify-between px-2 mb-1.5">
-                  <span className="flex items-center gap-1.5 text-[12px] font-semibold opacity-65">
-                    <span className="w-2 h-2 rounded-full bg-neutral-400 dark:bg-neutral-500" />
-                    Inactive
-                  </span>
-                  <span className="text-[11.5px] opacity-55 tabular-nums">
-                    {inactiveUsers.length} offline
-                  </span>
-                </div>
-                {inactiveUsers.length === 0 ? (
-                  <p className="px-2 text-[11.5px] opacity-50">Everyone is currently active</p>
-                ) : (
-                  <ul className="flex flex-col gap-1">
-                    {inactiveUsers.map((u) => (
-                      <li key={u.usernameKey}>
-                        <button
-                          type="button"
-                          onClick={() => void handleOpenDm(u)}
-                          title={`Message ${u.username} (offline)`}
-                          className="w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-md text-left opacity-70 hover:opacity-100 hover:bg-black/[0.05] dark:hover:bg-white/[0.06] transition-all cursor-pointer"
-                        >
-                          <div className="flex items-center gap-2 min-w-0">
-                            <div className="relative shrink-0">
-                              <span
-                                style={{ backgroundColor: u.avatarColor }}
-                                className="w-6 h-6 rounded-full text-white text-[10.5px] font-semibold flex items-center justify-center grayscale-[35%]"
-                              >
-                                {getInitials(u.username)}
-                              </span>
-                              <span
-                                aria-hidden="true"
-                                className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-neutral-400 dark:bg-neutral-500 border-2 ${
-                                  isDark ? 'border-[#202124]' : 'border-[#f8f9fb]'
-                                }`}
-                              />
-                            </div>
-                            <div className="min-w-0">
-                              <div className="text-[12.5px] font-medium truncate leading-tight">
-                                {u.username}
-                              </div>
-                              <div className="text-[11px] opacity-65 leading-tight truncate">
-                                Offline
-                                {u.role === 'moderator' ? ' · Mod' : ''}
-                                {u.banned ? ' · Banned' : isUserMuted(u) ? ' · Muted' : ''}
-                              </div>
-                            </div>
-                          </div>
-                          {!u.banned && (
-                            <span className="text-[11px] text-[#0078d4] dark:text-[#60cdff] shrink-0">
-                              Message
-                            </span>
-                          )}
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                )}
+                </button>
               </section>
             </div>
 
@@ -1585,7 +1755,7 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
           >
             {/* Room Header */}
             <header
-              className={`px-5 py-3 border-b flex items-center justify-between gap-3 shrink-0 ${
+              className={`px-4 py-3 border-b flex items-center justify-between gap-3 shrink-0 ${
                 isDark ? 'border-white/[0.08]' : 'border-black/[0.08]'
               }`}
             >
@@ -1605,27 +1775,25 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
                   )}
                 </div>
                 <div className="flex items-center gap-2 text-[12px] opacity-65 mt-0.5 truncate">
-                  {!showModPanel && (
+                  {!isRightDrawerOpen && (
                     <>
                       <span className="truncate">
                         {activeRoom?.topic ||
-                          (activeRoom?.type === 'dm' ? 'Private direct message' : 'Local channel')}
+                          (activeRoom?.type === 'dm' ? 'Private direct message' : 'Shared channel')}
                       </span>
                       <span aria-hidden="true">·</span>
                     </>
                   )}
                   <span className="tabular-nums whitespace-nowrap shrink-0 flex items-center gap-1">
-                    <Users size={11} />
-                    {activeRoom?.type === 'dm'
-                      ? '2 members'
-                      : `${activeUsers.length} active · ${inactiveUsers.length} inactive`}
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                    {activeUsers.length} active · {inactiveUsers.length} inactive
                   </span>
                 </div>
               </div>
 
               <div className="flex items-center gap-2 shrink-0">
                 {/* Live Message Filter */}
-                <div className={`relative shrink-0 transition-all ${showModPanel ? 'w-[128px]' : 'w-[176px]'}`}>
+                <div className={`relative shrink-0 transition-all ${isRightDrawerOpen ? 'w-[126px]' : 'w-[168px]'}`}>
                   <Search
                     size={14}
                     className="absolute left-2.5 top-1/2 -translate-y-1/2 opacity-55 pointer-events-none"
@@ -1635,7 +1803,7 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
                     aria-label="Search messages"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder={showModPanel ? 'Search' : 'Search messages'}
+                    placeholder={isRightDrawerOpen ? 'Search' : 'Search messages'}
                     className={`w-full pl-8 pr-7 py-1.5 rounded-md border text-[12.5px] outline-none ${
                       isDark
                         ? 'bg-[#252629] border-white/[0.1] text-white placeholder:text-neutral-500'
@@ -1654,12 +1822,45 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
                   )}
                 </div>
 
+                {/* Members Toggle Button — visible to EVERY member */}
+                <button
+                  type="button"
+                  data-testid="local-chat-members-toggle"
+                  aria-label="Members"
+                  aria-expanded={showMembersPanel && !showModPanel}
+                  onClick={() => {
+                    if (showMembersPanel && !showModPanel) {
+                      setShowMembersPanel(false);
+                    } else {
+                      setShowMembersPanel(true);
+                      setShowModPanel(false);
+                    }
+                  }}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border text-[12px] font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                    showMembersPanel && !showModPanel
+                      ? isDark
+                        ? 'bg-[#0078d4]/25 border-[#4cc2ff]/40 text-[#7cc4ff]'
+                        : 'bg-[#0078d4]/12 border-[#0078d4]/30 text-[#005a9e]'
+                      : isDark
+                      ? 'bg-[#252629] border-white/[0.1] hover:bg-white/[0.08]'
+                      : 'bg-[#f6f7f9] border-black/[0.1] hover:bg-black/[0.05]'
+                  }`}
+                >
+                  <Users size={13} />
+                  <span>Members</span>
+                  <span className="tabular-nums opacity-75">({users.length})</span>
+                </button>
+
                 {isCurrentUserMod && (
                   <button
                     type="button"
                     aria-label="Moderation"
                     aria-expanded={showModPanel}
-                    onClick={() => setShowModPanel((v) => !v)}
+                    onClick={() => {
+                      const next = !showModPanel;
+                      setShowModPanel(next);
+                      if (next) setShowMembersPanel(false);
+                    }}
                     className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border text-[12px] font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                       showModPanel
                         ? isDark
@@ -1695,7 +1896,7 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
                   <p className="text-[12.5px] opacity-65 mt-1 max-w-sm">
                     {searchQuery
                       ? 'Try a different keyword or clear the search filter.'
-                      : 'Send a message below — messages save automatically and can be edited or deleted anytime.'}
+                      : 'Send a message below — messages sync live across devices and can be edited or deleted anytime.'}
                   </p>
                 </div>
               ) : (
@@ -1911,6 +2112,222 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
             </div>
           </main>
 
+          {/* Dedicated Right-Side Members Directory (Open by default for EVERYONE — Active & Inactive) */}
+          {showMembersPanel && !showModPanel && (
+            <aside
+              data-testid="local-chat-members-panel"
+              aria-label="Members directory"
+              className={`w-[244px] shrink-0 flex flex-col border-l min-h-0 ${
+                isDark
+                  ? 'bg-[#202124] border-white/[0.08]'
+                  : 'bg-[#f8f9fb] border-black/[0.08]'
+              }`}
+            >
+              {/* Directory Header */}
+              <div
+                className={`px-3.5 py-3 border-b flex flex-col gap-2.5 shrink-0 ${
+                  isDark ? 'border-white/[0.08]' : 'border-black/[0.08]'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <Users size={14} className="opacity-75 shrink-0" />
+                    <span className="text-[13px] font-semibold truncate">
+                      Members ({users.length})
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    aria-label="Close members panel"
+                    onClick={() => setShowMembersPanel(false)}
+                    className="p-1 rounded hover:bg-black/[0.06] dark:hover:bg-white/[0.08] opacity-70 hover:opacity-100 cursor-pointer"
+                  >
+                    <X size={13} />
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-3 text-[11.5px] opacity-75 tabular-nums">
+                  <span className="flex items-center gap-1.5">
+                    <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                    {activeUsers.length} active
+                  </span>
+                  <span className="flex items-center gap-1.5">
+                    <span className="w-2 h-2 rounded-full bg-neutral-400 dark:bg-neutral-500" />
+                    {inactiveUsers.length} inactive
+                  </span>
+                </div>
+
+                {/* Member Filter Input */}
+                <div className="relative">
+                  <Search
+                    size={13}
+                    className="absolute left-2.5 top-1/2 -translate-y-1/2 opacity-55 pointer-events-none"
+                  />
+                  <input
+                    type="text"
+                    aria-label="Find a member"
+                    value={memberSearchQuery}
+                    onChange={(e) => setMemberSearchQuery(e.target.value)}
+                    placeholder="Find a member"
+                    className={`w-full pl-7 pr-6 py-1.5 rounded-md border text-[12px] outline-none ${
+                      isDark
+                        ? 'bg-[#252629] border-white/[0.1] text-white placeholder:text-neutral-500'
+                        : 'bg-white border-black/[0.1] text-[#111827] placeholder:text-neutral-400'
+                    }`}
+                  />
+                  {memberSearchQuery && (
+                    <button
+                      type="button"
+                      aria-label="Clear member search"
+                      onClick={() => setMemberSearchQuery('')}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 opacity-60 hover:opacity-100 cursor-pointer"
+                    >
+                      <X size={12} />
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Scrollable Active & Inactive Member Lists */}
+              <div className="flex-1 overflow-y-auto px-3 py-3 flex flex-col gap-5">
+                {/* Active Members (Online & Window Open) */}
+                <section data-testid="local-chat-active-members">
+                  <div className="flex items-center justify-between px-1.5 mb-1.5">
+                    <span className="flex items-center gap-1.5 text-[11.5px] font-semibold opacity-80">
+                      <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                      Active
+                    </span>
+                    <span className="text-[11px] opacity-65 tabular-nums">
+                      {filteredActiveUsers.length} online
+                    </span>
+                  </div>
+                  {filteredActiveUsers.length === 0 ? (
+                    <p className="px-1.5 text-[11.5px] opacity-55">
+                      {memberFilter ? 'No active members match' : 'No members currently online'}
+                    </p>
+                  ) : (
+                    <ul className="flex flex-col gap-1">
+                      {filteredActiveUsers.map((u) => {
+                        const isMe = u.usernameKey === session.user.usernameKey;
+                        return (
+                          <li key={u.usernameKey}>
+                            <button
+                              type="button"
+                              disabled={isMe}
+                              onClick={() => void handleOpenDm(u)}
+                              title={isMe ? 'Signed in as you' : `Message ${u.username}`}
+                              className={`w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-md text-left transition-colors ${
+                                isMe
+                                  ? 'cursor-default opacity-95'
+                                  : 'hover:bg-black/[0.05] dark:hover:bg-white/[0.06] cursor-pointer'
+                              }`}
+                            >
+                              <div className="flex items-center gap-2 min-w-0">
+                                <div className="relative shrink-0">
+                                  <span
+                                    style={{ backgroundColor: u.avatarColor }}
+                                    className="w-7 h-7 rounded-full text-white text-[11px] font-semibold flex items-center justify-center"
+                                  >
+                                    {getInitials(u.username)}
+                                  </span>
+                                  <span
+                                    aria-hidden="true"
+                                    className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-500 border-2 ${
+                                      isDark ? 'border-[#202124]' : 'border-[#f8f9fb]'
+                                    }`}
+                                  />
+                                </div>
+                                <div className="min-w-0">
+                                  <div className="text-[12.5px] font-medium truncate leading-tight">
+                                    {u.username}
+                                    {isMe ? ' (you)' : ''}
+                                  </div>
+                                  <div className="text-[11px] opacity-65 leading-tight truncate">
+                                    Online
+                                    {u.role === 'moderator' ? ' · Mod' : ''}
+                                    {u.banned ? ' · Banned' : isUserMuted(u) ? ' · Muted' : ''}
+                                  </div>
+                                </div>
+                              </div>
+                              {!isMe && !u.banned && (
+                                <span className="text-[11px] text-[#0078d4] dark:text-[#60cdff] shrink-0">
+                                  Message
+                                </span>
+                              )}
+                            </button>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </section>
+
+                {/* Inactive Members (Signed Out or App Closed) */}
+                <section data-testid="local-chat-inactive-members">
+                  <div className="flex items-center justify-between px-1.5 mb-1.5">
+                    <span className="flex items-center gap-1.5 text-[11.5px] font-semibold opacity-65">
+                      <span className="w-2 h-2 rounded-full bg-neutral-400 dark:bg-neutral-500" />
+                      Inactive
+                    </span>
+                    <span className="text-[11px] opacity-55 tabular-nums">
+                      {filteredInactiveUsers.length} offline
+                    </span>
+                  </div>
+                  {filteredInactiveUsers.length === 0 ? (
+                    <p className="px-1.5 text-[11.5px] opacity-55">
+                      {memberFilter ? 'No inactive members match' : 'Everyone is currently active'}
+                    </p>
+                  ) : (
+                    <ul className="flex flex-col gap-1">
+                      {filteredInactiveUsers.map((u) => (
+                        <li key={u.usernameKey}>
+                          <button
+                            type="button"
+                            onClick={() => void handleOpenDm(u)}
+                            title={`Message ${u.username} (offline)`}
+                            className="w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-md text-left opacity-75 hover:opacity-100 hover:bg-black/[0.05] dark:hover:bg-white/[0.06] transition-all cursor-pointer"
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <div className="relative shrink-0">
+                                <span
+                                  style={{ backgroundColor: u.avatarColor }}
+                                  className="w-7 h-7 rounded-full text-white text-[11px] font-semibold flex items-center justify-center grayscale-[35%]"
+                                >
+                                  {getInitials(u.username)}
+                                </span>
+                                <span
+                                  aria-hidden="true"
+                                  className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-neutral-400 dark:bg-neutral-500 border-2 ${
+                                    isDark ? 'border-[#202124]' : 'border-[#f8f9fb]'
+                                  }`}
+                                />
+                              </div>
+                              <div className="min-w-0">
+                                <div className="text-[12.5px] font-medium truncate leading-tight">
+                                  {u.username}
+                                </div>
+                                <div className="text-[11px] opacity-65 leading-tight truncate">
+                                  Offline
+                                  {u.role === 'moderator' ? ' · Mod' : ''}
+                                  {u.banned ? ' · Banned' : isUserMuted(u) ? ' · Muted' : ''}
+                                </div>
+                              </div>
+                            </div>
+                            {!u.banned && (
+                              <span className="text-[11px] text-[#0078d4] dark:text-[#60cdff] shrink-0">
+                                Message
+                              </span>
+                            )}
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </section>
+              </div>
+            </aside>
+          )}
+
           {isCurrentUserMod && showModPanel && (
             <LocalChatModerationPanel
               isDark={isDark}
@@ -1918,7 +2335,10 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
               users={users}
               activeRoom={activeRoom}
               moderation={moderation}
-              onClose={() => setShowModPanel(false)}
+              onClose={() => {
+                setShowModPanel(false);
+                setShowMembersPanel(true);
+              }}
               onSetRole={handleSetRole}
               onSetMute={handleSetMute}
               onSetBan={handleSetBan}

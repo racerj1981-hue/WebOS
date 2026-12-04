@@ -203,6 +203,133 @@ export function buildSearchDestinationUrl(query: string, searchEngine: SearchEng
   }
 }
 
+export type SupportedSearchEngineName = SearchEngineId | 'Yahoo';
+
+export interface DetectedSearchEngineQuery {
+  engine: SupportedSearchEngineName;
+  query: string;
+  page: number;
+}
+
+/**
+ * Extracts engine name, query, and 1-based page number from Google, DuckDuckGo, Bing,
+ * Brave Search, and Yahoo Search URLs (including Google /sorry/ redirect chains).
+ */
+export function detectSearchEngineQuery(rawUrl: string): DetectedSearchEngineQuery | null {
+  const trimmed = String(rawUrl || '').trim();
+  if (!trimmed) return null;
+  const normalized = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  try {
+    const parsed = new URL(normalized);
+    const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
+    const path = parsed.pathname.toLowerCase();
+
+    // Google Search or Google /sorry/ interstitial wrapping a /search?q= URL
+    if (/^(?:[a-z0-9-]+\.)?google\.[a-z.]+$/i.test(host)) {
+      if (path.includes('/sorry/')) {
+        const cont = parsed.searchParams.get('continue') || '';
+        if (cont) {
+          const inner = new URL(cont);
+          const q = (inner.searchParams.get('q') || '').trim();
+          const st = parseInt(inner.searchParams.get('start') || '0', 10);
+          if (q) {
+            return {
+              engine: 'Google',
+              query: q,
+              page: Number.isFinite(st) && st > 0 ? Math.floor(st / 10) + 1 : 1,
+            };
+          }
+        }
+        return null;
+      }
+      if (path === '/search' || path === '/webhp') {
+        const q = (parsed.searchParams.get('q') || '').trim();
+        if (!q) return null;
+        const st = parseInt(parsed.searchParams.get('start') || '0', 10);
+        return {
+          engine: 'Google',
+          query: q,
+          page: Number.isFinite(st) && st > 0 ? Math.floor(st / 10) + 1 : 1,
+        };
+      }
+      return null;
+    }
+
+    // Bing Search (exclude Images/Videos/Maps sub-verticals so those load normally)
+    if (host === 'bing.com' || host.endsWith('.bing.com')) {
+      if (path === '/search') {
+        const q = (parsed.searchParams.get('q') || '').trim();
+        if (!q) return null;
+        const first = parseInt(parsed.searchParams.get('first') || '1', 10);
+        return {
+          engine: 'Bing',
+          query: q,
+          page: Number.isFinite(first) && first > 1 ? Math.floor((first - 1) / 10) + 1 : 1,
+        };
+      }
+      return null;
+    }
+
+    // DuckDuckGo (main, html, lite)
+    if (host === 'duckduckgo.com' || host.endsWith('.duckduckgo.com')) {
+      const q = (parsed.searchParams.get('q') || '').trim();
+      if (!q) return null;
+      const offset = parseInt(parsed.searchParams.get('s') || '0', 10);
+      return {
+        engine: 'DuckDuckGo',
+        query: q,
+        page: Number.isFinite(offset) && offset > 0 ? Math.floor(offset / 10) + 1 : 1,
+      };
+    }
+
+    // Brave Search
+    if (host === 'search.brave.com') {
+      if (path === '/search' || path === '/') {
+        const q = (parsed.searchParams.get('q') || '').trim();
+        if (!q) return null;
+        const offset = parseInt(parsed.searchParams.get('offset') || '0', 10);
+        return {
+          engine: 'Brave',
+          query: q,
+          page: Number.isFinite(offset) && offset > 0 ? offset + 1 : 1,
+        };
+      }
+      return null;
+    }
+
+    // Yahoo Search
+    if (host === 'search.yahoo.com' || host.endsWith('.search.yahoo.com')) {
+      const q = (parsed.searchParams.get('p') || parsed.searchParams.get('q') || '').trim();
+      if (!q) return null;
+      const b = parseInt(parsed.searchParams.get('b') || '1', 10);
+      return {
+        engine: 'Yahoo',
+        query: q,
+        page: Number.isFinite(b) && b > 1 ? Math.floor((b - 1) / 10) + 1 : 1,
+      };
+    }
+  } catch {}
+  return null;
+}
+
+export function isSearchEngineHomeUrl(rawUrl: string): SearchEngineId | null {
+  const trimmed = String(rawUrl || '').trim();
+  if (!trimmed) return null;
+  const normalized = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  try {
+    const parsed = new URL(normalized);
+    const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
+    const path = parsed.pathname.replace(/\/+$/, '');
+    const hasQuery = Boolean(parsed.searchParams.get('q') || parsed.searchParams.get('p'));
+    if (hasQuery || (path !== '' && path !== '/webhp')) return null;
+    if (host === 'google.com') return 'Google';
+    if (host === 'bing.com') return 'Bing';
+    if (host === 'duckduckgo.com') return 'DuckDuckGo';
+    if (host === 'search.brave.com') return 'Brave';
+  } catch {}
+  return null;
+}
+
 export function unwrapLinwizeProxyUrl(rawUrl: string): string {
   let current = String(rawUrl || '').trim();
   if (!current) return '';
@@ -461,6 +588,11 @@ export function resolveBrowserDestination(
       targetTitle = customTitle || 'Google';
       clean = 'https://www.google.com/';
     }
+  } else if (isStaticHostingWithoutBackend() && isSearchEngineHomeUrl(clean)) {
+    const engineHome = isSearchEngineHomeUrl(clean)!;
+    targetType = 'home';
+    targetTitle = customTitle || engineHome;
+    clean = 'chrome://newtab';
   } else if (
     isStaticHostingWithoutBackend() &&
     (lower === 'wikipedia.org' ||
@@ -579,6 +711,20 @@ export function resolveBrowserDestination(
     const q = rawQ ? decodeURIComponent(rawQ.replace(/\+/g, ' ')) : '';
     queryTerm = q;
     targetTitle = customTitle || (q ? `${q} - Google Search` : 'Google Search');
+    targetType = isStaticHostingWithoutBackend() ? 'search' : 'web';
+  } else if (detectSearchEngineQuery(clean)) {
+    if (!clean.startsWith('http://') && !clean.startsWith('https://')) {
+      clean = 'https://' + clean;
+    }
+    const detected = detectSearchEngineQuery(clean)!;
+    queryTerm = detected.query;
+    const suffix =
+      detected.engine === 'Google'
+        ? 'Google Search'
+        : detected.engine === 'Brave'
+        ? 'Brave Search'
+        : detected.engine;
+    targetTitle = customTitle || `${detected.query} - ${suffix}`;
     targetType = isStaticHostingWithoutBackend() ? 'search' : 'web';
   } else if (
     (!clean.includes('.') && !clean.startsWith('http://') && !clean.startsWith('https://')) ||

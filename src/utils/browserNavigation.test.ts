@@ -11,6 +11,8 @@ import {
   getCanonicalOmniboxUrl,
   unwrapLinwizeProxyUrl,
   resolveBrowserDestination,
+  detectSearchEngineQuery,
+  isSearchEngineHomeUrl,
   TAB_GROUP_COLORS,
   TabGroupColor,
 } from './browserNavigation';
@@ -290,3 +292,61 @@ test('formatOmniboxFullDisplayParts matches canonical URL character-for-characte
     'https://www.youtube.com/shorts/abc123'
   );
 });
+
+test('detectSearchEngineQuery extracts engine, query, and page across all supported search engines', () => {
+  assert.deepEqual(detectSearchEngineQuery('https://www.google.com/search?q=minecraft&start=20'), {
+    engine: 'Google',
+    query: 'minecraft',
+    page: 3,
+  });
+
+  assert.deepEqual(
+    detectSearchEngineQuery(
+      'https://www.google.com/sorry/index?continue=https%3A%2F%2Fwww.google.com%2Fsearch%3Fq%3Dwindows%2B11%26start%3D10'
+    ),
+    {
+      engine: 'Google',
+      query: 'windows 11',
+      page: 2,
+    }
+  );
+
+  assert.deepEqual(detectSearchEngineQuery('https://duckduckgo.com/?q=open+source&s=10'), {
+    engine: 'DuckDuckGo',
+    query: 'open source',
+    page: 2,
+  });
+
+  assert.deepEqual(detectSearchEngineQuery('https://www.bing.com/search?q=weather&first=11'), {
+    engine: 'Bing',
+    query: 'weather',
+    page: 2,
+  });
+
+  assert.deepEqual(detectSearchEngineQuery('https://search.brave.com/search?q=chess&offset=1'), {
+    engine: 'Brave',
+    query: 'chess',
+    page: 2,
+  });
+
+  assert.deepEqual(detectSearchEngineQuery('https://search.yahoo.com/search?p=nasa&b=21'), {
+    engine: 'Yahoo',
+    query: 'nasa',
+    page: 3,
+  });
+
+  // Non-search URLs and Bing image sub-verticals should return null
+  assert.equal(detectSearchEngineQuery('https://en.wikipedia.org/wiki/Minecraft'), null);
+  assert.equal(detectSearchEngineQuery('https://www.bing.com/images/search?q=minecraft'), null);
+  assert.equal(detectSearchEngineQuery('https://www.google.com/'), null);
+});
+
+test('isSearchEngineHomeUrl recognizes search engine homepages without queries', () => {
+  assert.equal(isSearchEngineHomeUrl('https://www.google.com/'), 'Google');
+  assert.equal(isSearchEngineHomeUrl('duckduckgo.com'), 'DuckDuckGo');
+  assert.equal(isSearchEngineHomeUrl('https://www.bing.com'), 'Bing');
+  assert.equal(isSearchEngineHomeUrl('https://search.brave.com/'), 'Brave');
+  assert.equal(isSearchEngineHomeUrl('https://www.google.com/search?q=test'), null);
+  assert.equal(isSearchEngineHomeUrl('https://example.com'), null);
+});
+

@@ -127,7 +127,9 @@ import {
 } from '../../utils/linwizeFeatures';
 import {
   isStaticHostingWithoutBackend,
+  isTrustedProxyMessageOrigin,
   markRuntimeBackendUnavailable,
+  resetRuntimeBackendUnavailable,
   resolveBackendUrl,
   resolveStealthBackendUrl,
   resolveFaviconUrl,
@@ -732,14 +734,29 @@ export const BrowserApp: React.FC<{
   const fetchLinwizeEngineConfig = async () => {
     if (isStaticHostingWithoutBackend()) return;
     try {
-      const res = await fetch(resolveStealthBackendUrl('/api/linwize-config'));
-      const contentType = res.headers.get('content-type') || '';
+      let res = await fetch(resolveStealthBackendUrl('/api/linwize-config'));
+      let contentType = res.headers.get('content-type') || '';
       if (!res.ok || !contentType.includes('application/json')) {
-        if (res.status === 404 || contentType.includes('text/html')) {
+        // Double-check direct API route before ever assuming static hosting
+        try {
+          const directRes = await fetch(resolveBackendUrl('/api/linwize-config'));
+          const directCt = directRes.headers.get('content-type') || '';
+          if (directRes.ok && directCt.includes('application/json')) {
+            res = directRes;
+            contentType = directCt;
+          }
+        } catch {}
+      }
+      if (!res.ok || !contentType.includes('application/json')) {
+        const host = typeof window !== 'undefined' ? window.location.hostname.toLowerCase() : '';
+        const isKnownLiveServer =
+          host === 'localhost' || host === '127.0.0.1' || host.endsWith('.run.app');
+        if (!isKnownLiveServer && (res.status === 404 || contentType.includes('text/html'))) {
           markRuntimeBackendUnavailable();
         }
         return;
       }
+      resetRuntimeBackendUnavailable();
       const data = await res.json();
       if (typeof data.adBlockerEnabled === 'boolean') setAdBlockerEnabled(data.adBlockerEnabled);
       if (typeof data.blockedCount === 'number') setBlockedAdsCount(data.blockedCount);
@@ -1365,7 +1382,7 @@ export const BrowserApp: React.FC<{
     };
 
     const handleMessage = (event: MessageEvent) => {
-      if (event.origin !== window.location.origin) return;
+      if (!isTrustedProxyMessageOrigin(event.origin)) return;
       const sourceTabId = resolveSourceTabId(event.source);
       if (!sourceTabId) return;
       const data = event.data;

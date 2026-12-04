@@ -1,0 +1,112 @@
+{
+  "entities": {
+    "ChatAccount": {
+      "title": "ChatAccount",
+      "description": "Public chat member profile for username+password accounts (never contains password hashes or secrets).",
+      "type": "object",
+      "properties": {
+        "username": { "type": "string", "description": "Display username (3-24 chars)" },
+        "usernameKey": { "type": "string", "description": "Lowercase unique username key matching document ID" },
+        "avatarColor": { "type": "string", "description": "Hex avatar color" },
+        "role": { "type": "string", "enum": ["owner", "moderator", "member"] },
+        "mutedUntil": { "type": ["number", "null"], "description": "Epoch ms until unmute, 0 for indefinite, or null" },
+        "banned": { "type": "boolean" },
+        "createdAt": { "type": "number", "description": "Account creation epoch ms" }
+      },
+      "required": ["username", "usernameKey", "avatarColor", "role", "mutedUntil", "banned", "createdAt"]
+    },
+    "ChatCredential": {
+      "title": "ChatCredential",
+      "description": "Salted PBKDF2-SHA256 credential verifier keyed by lowercase usernameKey (immutable after creation, never listable).",
+      "type": "object",
+      "properties": {
+        "usernameKey": { "type": "string" },
+        "passwordSalt": { "type": "string", "description": "Hex-encoded 16-byte salt" },
+        "passwordHash": { "type": "string", "description": "Hex-encoded 32-byte PBKDF2-SHA256 derived key" },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["usernameKey", "passwordSalt", "passwordHash", "createdAt"]
+    },
+    "ChatRoom": {
+      "title": "ChatRoom",
+      "description": "Public channel or 1:1 direct message room.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "topic": { "type": "string" },
+        "type": { "type": "string", "enum": ["channel", "dm"] },
+        "members": { "type": "array", "items": { "type": "string" } },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["id", "name", "topic", "type", "members", "createdBy", "createdAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Persisted chat message synced across all devices in real time.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "roomId": { "type": "string" },
+        "authorUsername": { "type": "string" },
+        "authorKey": { "type": "string" },
+        "authorColor": { "type": "string" },
+        "text": { "type": "string" },
+        "createdAt": { "type": "number" },
+        "editedAt": { "type": ["number", "null"] }
+      },
+      "required": ["id", "roomId", "authorUsername", "authorKey", "authorColor", "text", "createdAt"]
+    },
+    "ChatPresence": {
+      "title": "ChatPresence",
+      "description": "Per-window active session heartbeat marking a signed-in user online while their chat window is open.",
+      "type": "object",
+      "properties": {
+        "sessionId": { "type": "string" },
+        "usernameKey": { "type": "string" },
+        "username": { "type": "string" },
+        "lastSeenAt": { "type": "number" },
+        "typingRoomId": { "type": ["string", "null"] },
+        "typingUntil": { "type": ["number", "null"] }
+      },
+      "required": ["sessionId", "usernameKey", "username", "lastSeenAt"]
+    },
+    "ChatModerationConfig": {
+      "title": "ChatModerationConfig",
+      "description": "Room lock configuration (built-in Auto-Mod word/spam rules are immutable in application code).",
+      "type": "object",
+      "properties": {
+        "lockedRoomIds": { "type": "array", "items": { "type": "string" } },
+        "updatedAt": { "type": "number" }
+      },
+      "required": ["lockedRoomIds", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/chat_accounts/{usernameKey}": {
+      "schema": { "$ref": "#/entities/ChatAccount" },
+      "description": "Public member directory for Active/Inactive member list and DMs."
+    },
+    "/chat_credentials/{usernameKey}": {
+      "schema": { "$ref": "#/entities/ChatCredential" },
+      "description": "Immutable PBKDF2-SHA256 credential verifiers (exact get only, no list, no update/delete)."
+    },
+    "/chat_rooms/{roomId}": {
+      "schema": { "$ref": "#/entities/ChatRoom" },
+      "description": "Public chat channels and direct message rooms."
+    },
+    "/chat_messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Persistent cross-device chat messages with edit/delete support."
+    },
+    "/chat_presence/{sessionId}": {
+      "schema": { "$ref": "#/entities/ChatPresence" },
+      "description": "Live window presence heartbeats and typing indicators."
+    },
+    "/chat_meta/{docId}": {
+      "schema": { "$ref": "#/entities/ChatModerationConfig" },
+      "description": "Shared chat moderation room locks (docId: moderation)."
+    }
+  }
+}

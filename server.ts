@@ -93,7 +93,12 @@ import {
   isCookieExpired,
   summarizeCookieDomains,
 } from './src/utils/browserCookies';
-import { splitSrcsetCandidates } from './src/utils/browserNavigation';
+import {
+  splitSrcsetCandidates,
+  detectSearchEngineQuery,
+  isSearchEngineHomeUrl,
+  type SupportedSearchEngineName,
+} from './src/utils/browserNavigation';
 import {
   isBlockedAdOrTrackerUrl,
   resolveLinwizeUserAgent,
@@ -7947,7 +7952,82 @@ let activeLiveWebSearchFn:
     >)
   | null = null;
 
-function buildCleanGoogleSearchHtml(
+function buildSearchEngineCanonicalUrl(
+  engine: SupportedSearchEngineName,
+  query: string,
+  page: number
+): string {
+  const encodedQ = encodeURIComponent(query);
+  switch (engine) {
+    case 'DuckDuckGo':
+      return `https://duckduckgo.com/?q=${encodedQ}${page > 1 ? `&s=${(page - 1) * 10}` : ''}`;
+    case 'Bing':
+      return `https://www.bing.com/search?q=${encodedQ}${page > 1 ? `&first=${(page - 1) * 10 + 1}` : ''}`;
+    case 'Brave':
+      return `https://search.brave.com/search?q=${encodedQ}${page > 1 ? `&offset=${page - 1}` : ''}`;
+    case 'Yahoo':
+      return `https://search.yahoo.com/search?p=${encodedQ}${page > 1 ? `&b=${(page - 1) * 10 + 1}` : ''}`;
+    case 'Google':
+    default:
+      return `https://www.google.com/search?q=${encodedQ}${page > 1 ? `&start=${(page - 1) * 10}` : ''}`;
+  }
+}
+
+function buildSearchEngineBrandMeta(engine: SupportedSearchEngineName): {
+  homeUrl: string;
+  titleSuffix: string;
+  accent: string;
+  logoHtml: string;
+  searchBasePrefix: string;
+} {
+  switch (engine) {
+    case 'DuckDuckGo':
+      return {
+        homeUrl: 'https://duckduckgo.com/',
+        titleSuffix: 'DuckDuckGo',
+        accent: '#de5833',
+        logoHtml: '<span style="color:#de5833">DuckDuckGo</span>',
+        searchBasePrefix: 'https://duckduckgo.com/?q=',
+      };
+    case 'Bing':
+      return {
+        homeUrl: 'https://www.bing.com/',
+        titleSuffix: 'Bing',
+        accent: '#008373',
+        logoHtml: '<span style="color:#008373">Microsoft Bing</span>',
+        searchBasePrefix: 'https://www.bing.com/search?q=',
+      };
+    case 'Brave':
+      return {
+        homeUrl: 'https://search.brave.com/',
+        titleSuffix: 'Brave Search',
+        accent: '#fb542b',
+        logoHtml: '<span style="color:#fb542b">Brave</span> <span style="color:#202124;font-weight:500">Search</span>',
+        searchBasePrefix: 'https://search.brave.com/search?q=',
+      };
+    case 'Yahoo':
+      return {
+        homeUrl: 'https://search.yahoo.com/',
+        titleSuffix: 'Yahoo Search',
+        accent: '#6001d2',
+        logoHtml: '<span style="color:#6001d2">Yahoo!</span>',
+        searchBasePrefix: 'https://search.yahoo.com/search?p=',
+      };
+    case 'Google':
+    default:
+      return {
+        homeUrl: 'https://www.google.com/',
+        titleSuffix: 'Google Search',
+        accent: '#1a73e8',
+        logoHtml:
+          '<span style="color:#4285f4">G</span><span style="color:#ea4335">o</span><span style="color:#fbbc05">o</span><span style="color:#4285f4">g</span><span style="color:#34a853">l</span><span style="color:#ea4335">e</span>',
+        searchBasePrefix: 'https://www.google.com/search?q=',
+      };
+  }
+}
+
+function buildCleanSearchEngineHtml(
+  engine: SupportedSearchEngineName,
   query: string,
   results: Array<{
     title: string;
@@ -7960,7 +8040,9 @@ function buildCleanGoogleSearchHtml(
 ): string {
   const safeQuery = escapeHtml(query);
   const encodedQ = encodeURIComponent(query);
-  const canonicalUrl = `https://www.google.com/search?q=${encodedQ}${page > 1 ? `&start=${(page - 1) * 10}` : ''}`;
+  const brand = buildSearchEngineBrandMeta(engine);
+  const canonicalUrl = buildSearchEngineCanonicalUrl(engine, query, page);
+  const pageTitleText = `${query} - ${brand.titleSuffix}`;
   const cardsHtml =
     results.length > 0
       ? results
@@ -7990,34 +8072,32 @@ function buildCleanGoogleSearchHtml(
           .join('\n')
       : `<div class="g-empty">No web results matched <strong>${safeQuery}</strong>. Try different keywords or enter a website URL directly in the address bar.</div>`;
 
-  const prevHref =
-    page > 1
-      ? encodeStealthProxyUrl(`https://www.google.com/search?q=${encodedQ}&start=${(page - 2) * 10}`)
-      : '';
-  const nextHref = encodeStealthProxyUrl(`https://www.google.com/search?q=${encodedQ}&start=${page * 10}`);
+  const prevUrl = page > 1 ? buildSearchEngineCanonicalUrl(engine, query, page - 1) : '';
+  const nextUrl = buildSearchEngineCanonicalUrl(engine, query, page + 1);
+  const prevHref = prevUrl ? encodeStealthProxyUrl(prevUrl) : '';
+  const nextHref = encodeStealthProxyUrl(nextUrl);
 
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>${safeQuery} - Google Search</title>
+<title>${escapeHtml(pageTitleText)}</title>
 <style>
-  :root { color-scheme: light; }
+  :root { color-scheme: light; --accent: ${brand.accent}; }
   * { box-sizing: border-box; }
   body { margin: 0; font-family: Arial, 'Segoe UI', system-ui, -apple-system, sans-serif; background: #fff; color: #202124; }
   .g-header { position: sticky; top: 0; z-index: 10; background: #fff; border-bottom: 1px solid #ebebeb; padding: 18px 24px 0; }
   .g-top { display: flex; align-items: center; gap: 24px; max-width: 1080px; }
-  .g-logo { font-size: 26px; font-weight: 700; letter-spacing: -1px; text-decoration: none; user-select: none; white-space: nowrap; }
-  .g-logo span:nth-child(1){color:#4285f4}.g-logo span:nth-child(2){color:#ea4335}.g-logo span:nth-child(3){color:#fbbc05}.g-logo span:nth-child(4){color:#4285f4}.g-logo span:nth-child(5){color:#34a853}.g-logo span:nth-child(6){color:#ea4335}
+  .g-logo { font-size: 24px; font-weight: 700; letter-spacing: -0.6px; text-decoration: none; user-select: none; white-space: nowrap; }
   .g-form { flex: 1; max-width: 650px; display: flex; align-items: center; background: #fff; border: 1px solid #dfe1e5; border-radius: 24px; padding: 0 14px 0 18px; height: 44px; box-shadow: 0 1px 6px rgba(32,33,36,0.12); }
-  .g-form:focus-within { box-shadow: 0 1px 8px rgba(32,33,36,0.22); }
+  .g-form:focus-within { box-shadow: 0 1px 8px rgba(32,33,36,0.22); border-color: var(--accent); }
   .g-input { flex: 1; border: none; outline: none; font-size: 15px; color: #202124; background: transparent; }
-  .g-btn { border: none; background: transparent; color: #4285f4; font-weight: 600; font-size: 14px; cursor: pointer; padding: 6px 10px; border-radius: 16px; }
+  .g-btn { border: none; background: transparent; color: var(--accent); font-weight: 600; font-size: 14px; cursor: pointer; padding: 6px 10px; border-radius: 16px; }
   .g-btn:hover { background: #f1f3f4; }
   .g-tabs { display: flex; gap: 20px; margin-top: 14px; padding-left: 112px; font-size: 13.5px; color: #5f6368; }
   .g-tab { padding: 0 2px 10px; text-decoration: none; color: inherit; border-bottom: 3px solid transparent; }
-  .g-tab.active { color: #1a73e8; font-weight: 600; border-bottom-color: #1a73e8; }
+  .g-tab.active { color: var(--accent); font-weight: 600; border-bottom-color: var(--accent); }
   .g-main { max-width: 720px; margin: 18px 0 48px 136px; padding: 0 16px; }
   .g-meta { font-size: 12.5px; color: #70757a; margin-bottom: 16px; }
   .g-card { margin-bottom: 24px; }
@@ -8031,7 +8111,7 @@ function buildCleanGoogleSearchHtml(
   .g-snip { margin: 0; font-size: 13.5px; line-height: 1.55; color: #4d5156; }
   .g-empty { padding: 28px; border-radius: 12px; background: #f8f9fa; border: 1px solid #e8eaed; font-size: 14px; color: #3c4043; }
   .g-pager { display: flex; align-items: center; gap: 12px; margin-top: 28px; padding-top: 16px; border-top: 1px solid #ebebeb; }
-  .g-pager a { display: inline-flex; align-items: center; padding: 7px 16px; border-radius: 18px; border: 1px solid #dadce0; color: #1a73e8; text-decoration: none; font-size: 13px; font-weight: 500; }
+  .g-pager a { display: inline-flex; align-items: center; padding: 7px 16px; border-radius: 18px; border: 1px solid #dadce0; color: var(--accent); text-decoration: none; font-size: 13px; font-weight: 500; }
   .g-pager a:hover { background: #f1f3f4; }
   @media (max-width: 780px) { .g-tabs { padding-left: 0; } .g-main { margin-left: 0; } }
 </style>
@@ -8039,37 +8119,37 @@ function buildCleanGoogleSearchHtml(
 <body>
 <header class="g-header">
   <div class="g-top">
-    <a class="g-logo" href="${escapeHtml(encodeStealthProxyUrl('https://www.google.com/'))}"><span>G</span><span>o</span><span>o</span><span>g</span><span>l</span><span>e</span></a>
+    <a class="g-logo" href="${escapeHtml(encodeStealthProxyUrl(brand.homeUrl))}" data-real-href="${escapeHtml(brand.homeUrl)}">${brand.logoHtml}</a>
     <form class="g-form" id="gSearchForm">
-      <input class="g-input" id="gSearchInput" type="search" value="${safeQuery}" aria-label="Search Google" autocomplete="off" />
+      <input class="g-input" id="gSearchInput" type="search" value="${safeQuery}" aria-label="Search ${escapeHtml(engine)}" autocomplete="off" />
       <button class="g-btn" type="submit">Search</button>
     </form>
   </div>
   <nav class="g-tabs">
     <span class="g-tab active">All</span>
-    <a class="g-tab" href="${escapeHtml(encodeStealthProxyUrl(`https://www.bing.com/images/search?q=${encodedQ}`))}">Images</a>
-    <a class="g-tab" href="${escapeHtml(encodeStealthProxyUrl(`https://www.youtube.com/results?search_query=${encodedQ}`))}">Videos</a>
-    <a class="g-tab" href="${escapeHtml(encodeStealthProxyUrl(`https://duckduckgo.com/?q=${encodedQ}&ia=news`))}">News</a>
+    <a class="g-tab" href="${escapeHtml(encodeStealthProxyUrl(`https://www.bing.com/images/search?q=${encodedQ}`))}" data-real-href="${escapeHtml(`https://www.bing.com/images/search?q=${encodedQ}`)}">Images</a>
+    <a class="g-tab" href="${escapeHtml(encodeStealthProxyUrl(`https://www.youtube.com/results?search_query=${encodedQ}`))}" data-real-href="${escapeHtml(`https://www.youtube.com/results?search_query=${encodedQ}`)}">Videos</a>
+    <a class="g-tab" href="${escapeHtml(encodeStealthProxyUrl(`https://en.wikipedia.org/w/index.php?search=${encodedQ}`))}" data-real-href="${escapeHtml(`https://en.wikipedia.org/w/index.php?search=${encodedQ}`)}">Wiki</a>
   </nav>
 </header>
 <main class="g-main">
-  <div class="g-meta">Showing ${results.length} live results for <strong>${safeQuery}</strong> (Page ${page})</div>
+  <div class="g-meta">Showing ${results.length} live ${escapeHtml(brand.titleSuffix)} results for <strong>${safeQuery}</strong> (Page ${page})</div>
   ${cardsHtml}
   <div class="g-pager">
-    ${prevHref ? `<a href="${escapeHtml(prevHref)}">&larr; Previous</a>` : ''}
+    ${prevHref ? `<a href="${escapeHtml(prevHref)}" data-real-href="${escapeHtml(prevUrl)}">&larr; Previous</a>` : ''}
     <span style="font-size:12.5px;color:#5f6368">Page ${page}</span>
-    <a href="${escapeHtml(nextHref)}">Next &rarr;</a>
+    <a href="${escapeHtml(nextHref)}" data-real-href="${escapeHtml(nextUrl)}">Next &rarr;</a>
   </div>
 </main>
 <script>
 (function(){
-  var targetOrigin = window.location.origin;
   var canonical = ${JSON.stringify(canonicalUrl)};
-  var pageTitle = ${JSON.stringify(`${query} - Google Search`)};
+  var pageTitle = ${JSON.stringify(pageTitleText)};
+  var searchPrefix = ${JSON.stringify(brand.searchBasePrefix)};
   try {
     if (window.parent && window.parent !== window) {
-      window.parent.postMessage({ type: 'LINWIZE_PROXY_READY', url: canonical, title: pageTitle }, targetOrigin);
-      window.parent.postMessage({ type: 'LINWIZE_PROXY_TITLE', url: canonical, title: pageTitle }, targetOrigin);
+      window.parent.postMessage({ type: 'LINWIZE_PROXY_READY', url: canonical, title: pageTitle }, '*');
+      window.parent.postMessage({ type: 'LINWIZE_PROXY_TITLE', url: canonical, title: pageTitle }, '*');
     }
   } catch (e) {}
   var form = document.getElementById('gSearchForm');
@@ -8079,14 +8159,14 @@ function buildCleanGoogleSearchHtml(
       ev.preventDefault();
       var q = (input.value || '').trim();
       if (!q) return;
-      var nextUrl = 'https://www.google.com/search?q=' + encodeURIComponent(q);
+      var nextUrl = searchPrefix + encodeURIComponent(q);
       try {
         if (window.parent && window.parent !== window) {
-          window.parent.postMessage({ type: 'LINWIZE_PROXY_NAVIGATE', url: nextUrl }, targetOrigin);
+          window.parent.postMessage({ type: 'LINWIZE_PROXY_NAVIGATE', url: nextUrl }, '*');
           return;
         }
       } catch (e) {}
-      window.location.assign('/proxy/https/www.google.com/search?q=' + encodeURIComponent(q));
+      window.location.assign('/api/proxy?url=' + encodeURIComponent(nextUrl));
     });
   }
   document.addEventListener('click', function(ev) {
@@ -8095,11 +8175,71 @@ function buildCleanGoogleSearchHtml(
     var realHref = a.getAttribute('data-real-href');
     if (realHref && window.parent && window.parent !== window) {
       ev.preventDefault();
-      window.parent.postMessage({ type: 'LINWIZE_PROXY_NAVIGATE', url: realHref }, targetOrigin);
+      window.parent.postMessage({ type: 'LINWIZE_PROXY_NAVIGATE', url: realHref }, '*');
     }
   });
 })();
 </script>
+</body>
+</html>`;
+}
+
+function buildCleanSearchEngineHomeHtml(engine: SupportedSearchEngineName): string {
+  const brand = buildSearchEngineBrandMeta(engine);
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>${escapeHtml(brand.titleSuffix)}</title>
+<style>
+  :root { color-scheme: light; --accent: ${brand.accent}; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; font-family: Arial, 'Segoe UI', system-ui, -apple-system, sans-serif; background: #fff; color: #202124; padding: 24px; }
+  .logo { font-size: 52px; font-weight: 700; letter-spacing: -1px; margin-bottom: 28px; user-select: none; }
+  .form { width: 100%; max-width: 580px; display: flex; align-items: center; background: #fff; border: 1px solid #dfe1e5; border-radius: 28px; padding: 0 14px 0 22px; height: 48px; box-shadow: 0 2px 8px rgba(32,33,36,0.12); }
+  .form:focus-within { border-color: var(--accent); box-shadow: 0 2px 12px rgba(32,33,36,0.2); }
+  .input { flex: 1; border: none; outline: none; font-size: 16px; color: #202124; background: transparent; }
+  .btn { border: none; background: var(--accent); color: #fff; font-weight: 600; font-size: 14px; cursor: pointer; padding: 9px 18px; border-radius: 20px; }
+  .btn:hover { opacity: 0.92; }
+</style>
+</head>
+<body>
+  <div class="logo">${brand.logoHtml}</div>
+  <form class="form" id="homeSearchForm">
+    <input class="input" id="homeSearchInput" type="search" placeholder="Search the web with ${escapeHtml(engine)}..." autofocus autocomplete="off" />
+    <button class="btn" type="submit">Search</button>
+  </form>
+  <script>
+  (function(){
+    var canonical = ${JSON.stringify(brand.homeUrl)};
+    var title = ${JSON.stringify(brand.titleSuffix)};
+    var searchPrefix = ${JSON.stringify(brand.searchBasePrefix)};
+    try {
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage({ type: 'LINWIZE_PROXY_READY', url: canonical, title: title }, '*');
+        window.parent.postMessage({ type: 'LINWIZE_PROXY_TITLE', url: canonical, title: title }, '*');
+      }
+    } catch (e) {}
+    var form = document.getElementById('homeSearchForm');
+    var input = document.getElementById('homeSearchInput');
+    if (form && input) {
+      form.addEventListener('submit', function(ev) {
+        ev.preventDefault();
+        var q = (input.value || '').trim();
+        if (!q) return;
+        var nextUrl = searchPrefix + encodeURIComponent(q);
+        try {
+          if (window.parent && window.parent !== window) {
+            window.parent.postMessage({ type: 'LINWIZE_PROXY_NAVIGATE', url: nextUrl }, '*');
+            return;
+          }
+        } catch (e) {}
+        window.location.assign('/api/proxy?url=' + encodeURIComponent(nextUrl));
+      });
+    }
+  })();
+  </script>
 </body>
 </html>`;
 }
@@ -8451,78 +8591,42 @@ async function handleProxyRequest(
         ? Buffer.from(JSON.stringify(req.body))
         : undefined;
 
-    // Fast-path Google Search: serve live multi-engine results cleanly whenever Google triggers
-    // /sorry/index CAPTCHA (with a 5-minute cooldown so searches stay sub-second & CAPTCHA-free).
-    if (req.method === 'GET' && (isGoogleSearchUrl(finalUrl) || /google\.[^/]+\/sorry\//i.test(finalUrl))) {
+    // Fast-path Search Engines (Google, DuckDuckGo, Bing, Brave, Yahoo):
+    // Serve fast, CAPTCHA-free, 429-free live web results with clickable stealth proxy links so
+    // every search engine works reliably inside the browser viewport without bot-wall failures.
+    const detectedSearch = req.method === 'GET' ? detectSearchEngineQuery(finalUrl) : null;
+    if (
+      req.method === 'GET' &&
+      (detectedSearch || isGoogleSearchUrl(finalUrl) || /google\.[^/]+\/sorry\//i.test(finalUrl))
+    ) {
       clearTimeout(timeout);
-      let googleQuery = '';
-      let googlePage = 1;
-      try {
-        const parsedG = new URL(finalUrl);
-        if (parsedG.pathname.includes('/sorry/')) {
-          const cont = parsedG.searchParams.get('continue') || '';
-          if (cont) {
-            const innerU = new URL(cont);
-            googleQuery = (innerU.searchParams.get('q') || '').trim();
-            const st = parseInt(innerU.searchParams.get('start') || '0', 10);
-            if (Number.isFinite(st) && st > 0) googlePage = Math.floor(st / 10) + 1;
-          }
-        } else {
-          googleQuery = (parsedG.searchParams.get('q') || '').trim();
-          const st = parseInt(parsedG.searchParams.get('start') || '0', 10);
-          if (Number.isFinite(st) && st > 0) googlePage = Math.floor(st / 10) + 1;
-        }
-      } catch {}
+      const searchEngine: SupportedSearchEngineName = detectedSearch?.engine ?? 'Google';
+      let searchQuery = detectedSearch?.query ?? '';
+      let searchPage = detectedSearch?.page ?? 1;
 
-      let servedCleanGoogle = false;
-      const nowMs = Date.now();
-      const skipGoogleBridge = nowMs < googleSorryBlockedUntil || /\/sorry\//i.test(finalUrl);
-      if (!skipGoogleBridge && isGoogleSearchUrl(finalUrl)) {
-        const existingCookies = matchCookiesForUrl(
-          proxyCookieStore.values(),
-          finalUrl,
-          true
-        ).map((c) => ({
-          name: c.name,
-          value: c.value,
-          domain: c.domain,
-          path: c.path,
-        }));
-        const bridgeResult = await fetchViaChromiumBridge(finalUrl, {
-          seedCookies: existingCookies,
-          timeoutMs: 7_500,
-        });
-        const hitSorry =
-          !bridgeResult ||
-          !bridgeResult.html ||
-          bridgeResult.html.length <= 400 ||
-          /\/sorry\/|unusual traffic from your computer|g-recaptcha|captcha-form/i.test(
-            `${bridgeResult.finalUrl}\n${bridgeResult.html.slice(0, 6000)}`
-          );
-        if (!hitSorry && bridgeResult) {
-          storeChromiumBridgeCookies(bridgeResult.cookies);
-          res.removeHeader('X-Frame-Options');
-          res.removeHeader('Content-Security-Policy');
-          res.setHeader('Access-Control-Allow-Origin', '*');
-          try {
-            const u = new URL(bridgeResult.finalUrl);
-            res.append('Set-Cookie', buildOriginCookieHeader(u.origin, isHttpsRequest(req)));
-            lastProxiedOriginByClient.set(getProxyClientKey(req), { origin: u.origin, updatedAt: Date.now() });
-          } catch {}
-          res.status(200);
-          sendProxiedPayload(req, res, rewriteProxiedHtml(bridgeResult.html, bridgeResult.finalUrl), 'text/html; charset=utf-8');
-          servedCleanGoogle = true;
-        } else {
-          googleSorryBlockedUntil = Date.now() + 5 * 60 * 1000;
-        }
+      if (!searchQuery && searchEngine === 'Google') {
+        try {
+          const parsedG = new URL(finalUrl);
+          if (parsedG.pathname.includes('/sorry/')) {
+            const cont = parsedG.searchParams.get('continue') || '';
+            if (cont) {
+              const innerU = new URL(cont);
+              searchQuery = (innerU.searchParams.get('q') || '').trim();
+              const st = parseInt(innerU.searchParams.get('start') || '0', 10);
+              if (Number.isFinite(st) && st > 0) searchPage = Math.floor(st / 10) + 1;
+            }
+          } else {
+            searchQuery = (parsedG.searchParams.get('q') || '').trim();
+            const st = parseInt(parsedG.searchParams.get('start') || '0', 10);
+            if (Number.isFinite(st) && st > 0) searchPage = Math.floor(st / 10) + 1;
+          }
+        } catch {}
       }
 
-      if (servedCleanGoogle) return;
-
-      if (googleQuery) {
+      if (searchQuery) {
         const liveSearchFn = activeLiveWebSearchFn;
-        const liveResults = liveSearchFn ? await liveSearchFn(googleQuery, googlePage) : [];
-        const fallbackHtml = buildCleanGoogleSearchHtml(googleQuery, liveResults, googlePage);
+        const liveResults = liveSearchFn ? await liveSearchFn(searchQuery, searchPage) : [];
+        const fallbackHtml = buildCleanSearchEngineHtml(searchEngine, searchQuery, liveResults, searchPage);
         res.removeHeader('X-Frame-Options');
         res.removeHeader('Content-Security-Policy');
         res.setHeader('Access-Control-Allow-Origin', '*');
@@ -8542,6 +8646,18 @@ async function handleProxyRequest(
     );
 
     clearTimeout(timeout);
+
+    // If a search engine homepage (e.g. search.brave.com) responds with 403/429 bot-wall,
+    // serve a clean branded search homepage that submits searches through the live search engine path.
+    const detectedHomeEngine = req.method === 'GET' ? isSearchEngineHomeUrl(finalUrl) : null;
+    if (detectedHomeEngine && (response.status === 403 || response.status === 429 || response.status >= 500)) {
+      res.removeHeader('X-Frame-Options');
+      res.removeHeader('Content-Security-Policy');
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      res.status(200);
+      sendProxiedPayload(req, res, buildCleanSearchEngineHomeHtml(detectedHomeEngine), 'text/html; charset=utf-8');
+      return;
+    }
 
     res.removeHeader('X-Frame-Options');
     res.removeHeader('Content-Security-Policy');

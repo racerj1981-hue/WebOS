@@ -376,20 +376,83 @@ export const UnblockedWebReader: React.FC<UnblockedWebReaderProps> = ({
     setReaderError(null);
 
     if (isStaticHostingWithoutBackend()) {
-      setReaderData({
-        title: title || domain,
-        description: 'Static hosting mode (GitHub Pages) — Reader Mode extraction requires a live proxy backend.',
-        url: cleanUrl,
-        blocks: [
-          {
-            type: 'p',
-            text: `You are viewing ${domain} on static hosting without a connected server proxy. Switch back to Page View or open Wikipedia/YouTube embeds directly in Chrome.`,
-          },
-        ],
-        links: [{ label: `Open ${domain}`, url: cleanUrl }],
-      });
-      setReaderLoading(false);
-      return;
+      (async () => {
+        try {
+          const parsed = new URL(cleanUrl);
+          const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
+          // Direct CORS Wikipedia REST reader
+          if (host.endsWith('wikipedia.org') && parsed.pathname.includes('/wiki/')) {
+            const slug = parsed.pathname.split('/wiki/')[1]?.split('#')[0] || '';
+            if (slug) {
+              const r = await fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${slug}`);
+              if (r.ok) {
+                const d = await r.json();
+                if (!cancelled && d?.extract) {
+                  setReaderData({
+                    title: d.title || title || domain,
+                    description: d.description || 'Wikipedia',
+                    url: cleanUrl,
+                    blocks: [{ type: 'p', text: String(d.extract) }],
+                    links: [{ label: `Read full article on Wikipedia`, url: cleanUrl }],
+                  });
+                  setReaderLoading(false);
+                  return;
+                }
+              }
+            }
+          }
+          // Direct CORS GitHub repository reader
+          if (host === 'github.com') {
+            const parts = parsed.pathname.replace(/^\/+|\/+$/g, '').split('/');
+            if (parts.length >= 2) {
+              const r = await fetch(`https://api.github.com/repos/${encodeURIComponent(parts[0])}/${encodeURIComponent(parts[1])}`);
+              if (r.ok) {
+                const repo = await r.json();
+                if (!cancelled && repo?.full_name) {
+                  setReaderData({
+                    title: repo.full_name,
+                    description: repo.description || 'GitHub Repository',
+                    url: cleanUrl,
+                    blocks: [
+                      {
+                        type: 'p',
+                        text: `Stars: ${repo.stargazers_count ?? 0} · Forks: ${repo.forks_count ?? 0} · Language: ${repo.language || 'Various'}`,
+                      },
+                      ...(repo.homepage
+                        ? [{ type: 'p' as const, text: `Homepage: ${repo.homepage}` }]
+                        : []),
+                    ],
+                    links: [
+                      { label: `Open ${repo.full_name} on GitHub`, url: cleanUrl },
+                      ...(repo.homepage ? [{ label: 'Project Homepage', url: String(repo.homepage) }] : []),
+                    ],
+                  });
+                  setReaderLoading(false);
+                  return;
+                }
+              }
+            }
+          }
+        } catch {}
+        if (!cancelled) {
+          setReaderData({
+            title: title || domain,
+            description: 'Static hosting mode — connect a backend server in chrome://settings/proxy for full proxy Reader Mode.',
+            url: cleanUrl,
+            blocks: [
+              {
+                type: 'p',
+                text: `You are viewing ${domain} on static hosting without a connected server proxy. Use "Open in New Tab" or connect your server in chrome://settings/proxy to unlock full proxy browsing.`,
+              },
+            ],
+            links: [{ label: `Open ${domain}`, url: cleanUrl }],
+          });
+          setReaderLoading(false);
+        }
+      })();
+      return () => {
+        cancelled = true;
+      };
     }
 
     fetch(resolveStealthBackendUrl(`/api/reader?url=${encodeURIComponent(cleanUrl)}`))
@@ -759,7 +822,7 @@ export const UnblockedWebReader: React.FC<UnblockedWebReaderProps> = ({
                 if (resolvedEngine !== 'direct') {
                   iframeRef.current?.contentWindow?.postMessage(
                     { type: 'LINWIZE_UNLOCK_AUDIO' },
-                    window.location.origin
+                    '*'
                   );
                 }
               } catch {}

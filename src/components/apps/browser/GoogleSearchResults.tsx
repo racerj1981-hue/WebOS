@@ -956,8 +956,80 @@ export const GoogleSearchResults: React.FC<GoogleSearchResultsProps> = ({
       }
     };
 
+    const fetchDirectMultiEngineSearch = async () => {
+      const mergedLive: WebResult[] = [];
+      const seen = new Set<string>();
+      const pushUnique = (item: WebResult) => {
+        const key = item.url.toLowerCase().replace(/\/+$/, '');
+        if (!item.title || !item.url || seen.has(key)) return;
+        seen.add(key);
+        mergedLive.push(item);
+      };
+
+      const [wikiRes, hnRes, ghRes] = await Promise.allSettled([
+        fetchDirectWikiSearch(),
+        fetch(
+          `https://hn.algolia.com/api/v1/search?query=${encodeURIComponent(
+            searchTerm
+          )}&tags=story&hitsPerPage=8&page=${Math.max(0, pageNum - 1)}`
+        )
+          .then((r) => (r.ok ? r.json() : null))
+          .catch(() => null),
+        pageNum === 1
+          ? fetch(
+              `https://api.github.com/search/repositories?q=${encodeURIComponent(
+                searchTerm
+              )}&per_page=4`
+            )
+              .then((r) => (r.ok ? r.json() : null))
+              .catch(() => null)
+          : Promise.resolve(null),
+      ]);
+
+      if (hnRes.status === 'fulfilled' && Array.isArray(hnRes.value?.hits)) {
+        for (const hit of hnRes.value.hits) {
+          const rawUrl = typeof hit?.url === 'string' && /^https?:\/\//i.test(hit.url) ? hit.url : '';
+          const title = String(hit?.title || '').trim();
+          if (!rawUrl || !title) continue;
+          let displayUrl = rawUrl;
+          try {
+            const parsed = new URL(rawUrl);
+            displayUrl = `${parsed.hostname.replace(/^www\./, '')}${parsed.pathname !== '/' ? parsed.pathname.slice(0, 44) : ''}`;
+          } catch {}
+          pushUnique({
+            title,
+            url: rawUrl,
+            displayUrl,
+            snippet: `${hit.points ? `${hit.points} points · ` : ''}${hit.num_comments ? `${hit.num_comments} comments · ` : ''}Live web result indexed via Hacker News.`,
+          });
+        }
+      }
+
+      if (wikiRes.status === 'fulfilled' && Array.isArray(wikiRes.value?.results)) {
+        for (const item of wikiRes.value.results) {
+          pushUnique(item);
+        }
+      }
+
+      if (ghRes.status === 'fulfilled' && Array.isArray(ghRes.value?.items)) {
+        for (const repo of ghRes.value.items) {
+          const url = String(repo?.html_url || '');
+          const fullName = String(repo?.full_name || '');
+          if (!url || !fullName) continue;
+          pushUnique({
+            title: `${fullName} - GitHub`,
+            url,
+            displayUrl: `github.com/${fullName}`,
+            snippet: String(repo?.description || `Open-source repository ${fullName} on GitHub.`),
+          });
+        }
+      }
+
+      return { results: mergedLive };
+    };
+
     const searchPromise = staticMode
-      ? fetchDirectWikiSearch()
+      ? fetchDirectMultiEngineSearch()
       : fetch(
           resolveStealthBackendUrl(
             `/api/search?q=${encodeURIComponent(searchTerm)}&page=${encodeURIComponent(String(pageNum))}`
@@ -1086,19 +1158,29 @@ export const GoogleSearchResults: React.FC<GoogleSearchResultsProps> = ({
         isDark ? 'bg-[#202124] border-neutral-800' : 'bg-white border-neutral-200'
       }`}>
         <div className="flex items-center gap-4 max-w-5xl">
-          {/* Google Mini Logo */}
+          {/* Search Engine Mini Logo */}
           <button
             type="button"
-            onClick={() => onNavigate('https://www.google.com')}
+            onClick={() => onNavigate('chrome://newtab')}
             className="flex items-center text-2xl font-bold tracking-tight shrink-0 select-none cursor-pointer"
-            title="Google Home"
+            title={`${searchEngineName} Home`}
           >
-            <span className="text-[#4285F4]">G</span>
-            <span className="text-[#EA4335]">o</span>
-            <span className="text-[#FBBC05]">o</span>
-            <span className="text-[#4285F4]">g</span>
-            <span className="text-[#34A853]">l</span>
-            <span className="text-[#EA4335]">e</span>
+            {searchEngineName === 'DuckDuckGo' ? (
+              <span className="text-[#de5833] text-[20px]">DuckDuckGo</span>
+            ) : searchEngineName === 'Bing' ? (
+              <span className="text-[#00809d] dark:text-[#4cc2ff] text-[22px]">Bing</span>
+            ) : searchEngineName === 'Brave' ? (
+              <span className="text-[#fb542b] text-[21px]">Brave</span>
+            ) : (
+              <>
+                <span className="text-[#4285F4]">G</span>
+                <span className="text-[#EA4335]">o</span>
+                <span className="text-[#FBBC05]">o</span>
+                <span className="text-[#4285F4]">g</span>
+                <span className="text-[#34A853]">l</span>
+                <span className="text-[#EA4335]">e</span>
+              </>
+            )}
           </button>
 
           {/* Search Input Bar with Live Autocomplete */}

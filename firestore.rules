@@ -1,0 +1,216 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isValidUsernameKey(key) {
+      return key is string
+        && key.size() >= 3
+        && key.size() <= 24
+        && key.matches('^[a-z0-9][a-z0-9_-]*$');
+    }
+
+    function isValidDocId(id) {
+      return id is string
+        && id.size() >= 1
+        && id.size() <= 128
+        && id.matches('^[a-zA-Z0-9_:\\-]+$');
+    }
+
+    function isValidHexColor(color) {
+      return color is string
+        && color.size() == 7
+        && color.matches('^#[0-9a-fA-F]{6}$');
+    }
+
+    function isBootstrapAvailable() {
+      return !exists(/databases/$(database)/documents/chat_meta/moderation);
+    }
+
+    function isValidAccountCreate(usernameKey) {
+      let d = request.resource.data;
+      return isValidUsernameKey(usernameKey)
+        && d.keys().hasOnly(['username', 'usernameKey', 'avatarColor', 'role', 'mutedUntil', 'banned', 'createdAt'])
+        && d.username is string
+        && d.username.size() >= 3
+        && d.username.size() <= 24
+        && d.usernameKey == usernameKey
+        && isValidHexColor(d.avatarColor)
+        && (d.role == 'member' || (d.role == 'owner' && isBootstrapAvailable()))
+        && (d.mutedUntil == null || (d.mutedUntil is int && d.mutedUntil >= 0))
+        && d.banned is bool
+        && d.banned == false
+        && d.createdAt is int
+        && d.createdAt > 1600000000000;
+    }
+
+    function isValidAccountModerationUpdate() {
+      let d = request.resource.data;
+      let diff = d.diff(resource.data);
+      return diff.affectedKeys().hasOnly(['role', 'mutedUntil', 'banned'])
+        && d.role in ['moderator', 'member']
+        && resource.data.role != 'owner'
+        && (d.mutedUntil == null || (d.mutedUntil is int && d.mutedUntil >= 0))
+        && d.banned is bool;
+    }
+
+    function isValidCredentialCreate(usernameKey) {
+      let d = request.resource.data;
+      return isValidUsernameKey(usernameKey)
+        && d.keys().hasOnly(['usernameKey', 'passwordSalt', 'passwordHash', 'createdAt'])
+        && d.usernameKey == usernameKey
+        && d.passwordSalt is string
+        && d.passwordSalt.size() == 32
+        && d.passwordSalt.matches('^[0-9a-f]{32}$')
+        && d.passwordHash is string
+        && d.passwordHash.size() == 64
+        && d.passwordHash.matches('^[0-9a-f]{64}$')
+        && d.createdAt is int
+        && d.createdAt > 1600000000000;
+    }
+
+    function isValidRoomCreate(roomId) {
+      let d = request.resource.data;
+      return isValidDocId(roomId)
+        && d.keys().hasOnly(['id', 'name', 'topic', 'type', 'members', 'createdBy', 'createdAt'])
+        && d.id == roomId
+        && d.name is string
+        && d.name.size() >= 1
+        && d.name.size() <= 64
+        && d.topic is string
+        && d.topic.size() <= 140
+        && d.type in ['channel', 'dm']
+        && d.members is list
+        && (
+          (d.type == 'channel' && d.members.size() == 0)
+          || (d.type == 'dm' && d.members.size() == 2 && roomId.matches('^dm:[a-z0-9_-]+:[a-z0-9_-]+$'))
+        )
+        && d.createdBy is string
+        && d.createdBy.size() >= 2
+        && d.createdBy.size() <= 32
+        && d.createdAt is int
+        && d.createdAt > 1600000000000;
+    }
+
+    function isValidMessageCreate(messageId) {
+      let d = request.resource.data;
+      return isValidDocId(messageId)
+        && d.keys().hasOnly(['id', 'roomId', 'authorUsername', 'authorKey', 'authorColor', 'text', 'createdAt', 'editedAt'])
+        && d.keys().hasAll(['id', 'roomId', 'authorUsername', 'authorKey', 'authorColor', 'text', 'createdAt'])
+        && d.id == messageId
+        && isValidDocId(d.roomId)
+        && d.authorUsername is string
+        && d.authorUsername.size() >= 3
+        && d.authorUsername.size() <= 24
+        && isValidUsernameKey(d.authorKey)
+        && exists(/databases/$(database)/documents/chat_accounts/$(d.authorKey))
+        && get(/databases/$(database)/documents/chat_accounts/$(d.authorKey)).data.banned == false
+        && isValidHexColor(d.authorColor)
+        && d.text is string
+        && d.text.size() >= 1
+        && d.text.size() <= 1000
+        && d.createdAt is int
+        && d.createdAt > 1600000000000
+        && (!('editedAt' in d) || d.editedAt == null);
+    }
+
+    function isValidMessageEdit() {
+      let d = request.resource.data;
+      let diff = d.diff(resource.data);
+      return diff.affectedKeys().hasOnly(['text', 'editedAt'])
+        && d.text is string
+        && d.text.size() >= 1
+        && d.text.size() <= 1000
+        && d.editedAt is int
+        && d.editedAt >= resource.data.createdAt;
+    }
+
+    function isValidPresenceWrite(sessionId) {
+      let d = request.resource.data;
+      return isValidDocId(sessionId)
+        && d.keys().hasOnly(['sessionId', 'usernameKey', 'username', 'lastSeenAt', 'typingRoomId', 'typingUntil'])
+        && d.keys().hasAll(['sessionId', 'usernameKey', 'username', 'lastSeenAt'])
+        && d.sessionId == sessionId
+        && isValidUsernameKey(d.usernameKey)
+        && exists(/databases/$(database)/documents/chat_accounts/$(d.usernameKey))
+        && d.username is string
+        && d.username.size() >= 3
+        && d.username.size() <= 24
+        && d.lastSeenAt is int
+        && d.lastSeenAt > 1600000000000
+        && (!('typingRoomId' in d) || d.typingRoomId == null || isValidDocId(d.typingRoomId))
+        && (!('typingUntil' in d) || d.typingUntil == null || d.typingUntil is int);
+    }
+
+    function isValidModerationWrite(docId) {
+      let d = request.resource.data;
+      return docId == 'moderation'
+        && d.keys().hasOnly(['lockedRoomIds', 'updatedAt'])
+        && d.lockedRoomIds is list
+        && d.lockedRoomIds.size() <= 60
+        && d.updatedAt is int
+        && d.updatedAt > 1600000000000;
+    }
+
+    // Public member directory (never contains passwords or hashes)
+    match /chat_accounts/{usernameKey} {
+      allow get: if isValidUsernameKey(usernameKey);
+      allow list: if request.query.limit != null && request.query.limit <= 300;
+      allow create: if isValidAccountCreate(usernameKey);
+      allow update: if isValidAccountModerationUpdate();
+      allow delete: if false;
+    }
+
+    // Immutable PBKDF2-SHA256 credential verifiers (exact get only, no list, no overwrite/delete)
+    match /chat_credentials/{usernameKey} {
+      allow get: if isValidUsernameKey(usernameKey);
+      allow list: if false;
+      allow create: if isValidCredentialCreate(usernameKey);
+      allow update, delete: if false;
+    }
+
+    // Public channels & 1:1 DMs
+    match /chat_rooms/{roomId} {
+      allow get: if isValidDocId(roomId);
+      allow list: if request.query.limit != null && request.query.limit <= 100;
+      allow create: if isValidRoomCreate(roomId);
+      allow update, delete: if false;
+    }
+
+    // Persistent cross-device chat messages
+    match /chat_messages/{messageId} {
+      allow get: if isValidDocId(messageId);
+      allow list: if request.query.limit != null && request.query.limit <= 500;
+      allow create: if isValidMessageCreate(messageId);
+      allow update: if isValidMessageEdit();
+      allow delete: if isValidDocId(messageId);
+    }
+
+    // Live per-window presence heartbeats & typing indicators
+    match /chat_presence/{sessionId} {
+      allow get: if isValidDocId(sessionId);
+      allow list: if request.query.limit != null && request.query.limit <= 200;
+      allow create, update: if isValidPresenceWrite(sessionId);
+      allow delete: if isValidDocId(sessionId);
+    }
+
+    // Shared room lock moderation state (built-in Auto-Mod is hardcoded and immutable)
+    match /chat_meta/{docId} {
+      allow get: if docId == 'moderation';
+      allow list: if false;
+      allow create, update: if isValidModerationWrite(docId);
+      allow delete: if false;
+    }
+
+    // Connection probe doc (read-only)
+    match /test/{docId} {
+      allow get: if docId == 'connection';
+      allow list, write: if false;
+    }
+
+    // Default deny everything else
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
