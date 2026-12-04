@@ -435,22 +435,22 @@
 
 .win11-flyout-bottom {
   will-change: transform, opacity;
-  animation: win11-flyout-bottom 210ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: win11-flyout-bottom 220ms cubic-bezier(0.1, 0.9, 0.2, 1) both;
 }
 
 .win11-flyout-up {
   will-change: transform, opacity;
-  animation: win11-flyout-up 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: win11-flyout-up 210ms cubic-bezier(0.1, 0.9, 0.2, 1) both;
 }
 
 .win11-flyout-right {
   will-change: transform, opacity;
-  animation: win11-flyout-right 215ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: win11-flyout-right 225ms cubic-bezier(0.1, 0.9, 0.2, 1) both;
 }
 
 .win11-flyout-left {
   will-change: transform, opacity;
-  animation: win11-flyout-left 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: win11-flyout-left 225ms cubic-bezier(0.1, 0.9, 0.2, 1) both;
 }
 
 .win11-slide-in-right {
@@ -522,32 +522,32 @@
 
 .win11-menu-pop {
   will-change: transform, opacity;
-  animation: win11-menu-pop 145ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: win11-menu-pop 160ms cubic-bezier(0.1, 0.9, 0.2, 1) both;
 }
 
 .win11-topbar-drop {
   will-change: transform, opacity;
-  animation: win11-topbar-drop 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: win11-topbar-drop 195ms cubic-bezier(0.1, 0.9, 0.2, 1) both;
 }
 
 .win11-snap-preview {
   will-change: transform, opacity;
-  animation: win11-snap-preview 160ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: win11-snap-preview 175ms cubic-bezier(0.1, 0.9, 0.2, 1) both;
 }
 
 .win11-osd-pop {
   will-change: transform, opacity;
-  animation: win11-osd-pop 160ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: win11-osd-pop 175ms cubic-bezier(0.1, 0.9, 0.2, 1) both;
 }
 
 .win11-lock-curtain-up {
   will-change: transform, opacity;
-  animation: win11-lock-curtain-up 340ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: win11-lock-curtain-up 360ms cubic-bezier(0.1, 0.9, 0.2, 1) forwards;
 }
 
 .win11-fade-zoom {
   will-change: transform, opacity;
-  animation: win11-fade-zoom 210ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: win11-fade-zoom 240ms cubic-bezier(0.1, 0.9, 0.2, 1) both;
 }
 
 /* Authentic Windows 11 24H2 Fluent 2 Acrylic & Mica Surface Materials */
@@ -1594,10 +1594,90 @@ input[type="range"].win11-slider:active::-webkit-slider-thumb {
   transform: scale(0.985);
 }
 
+/* Authentic Windows 11 24H2 Power Animations (Shut Down, Restart, UEFI Boot, Sleep, Welcome) */
+@keyframes win11-power-curtain-in {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes win11-boot-logo-in {
+  0% {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes win11-sleep-dim-in {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes win11-sleep-wake-out {
+  0% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes win11-welcome-dissolve {
+  0% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.018);
+  }
+}
+
+.win11-power-curtain-in {
+  will-change: opacity;
+  animation: win11-power-curtain-in 320ms cubic-bezier(0.1, 0.9, 0.2, 1) both;
+}
+
+.win11-boot-logo-in {
+  will-change: transform, opacity;
+  animation: win11-boot-logo-in 380ms cubic-bezier(0.1, 0.9, 0.2, 1) both;
+}
+
+.win11-sleep-dim-in {
+  will-change: opacity;
+  animation: win11-sleep-dim-in 520ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+
+.win11-sleep-wake-out {
+  will-change: opacity;
+  animation: win11-sleep-wake-out 220ms cubic-bezier(0.1, 0.9, 0.2, 1) forwards;
+}
+
+.win11-welcome-dissolve {
+  will-change: transform, opacity;
+  animation: win11-welcome-dissolve 330ms cubic-bezier(0.1, 0.9, 0.2, 1) forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .win11-snap-ripple,
   .win11-snap-preview::after,
-  .win11-bloom-mote {
+  .win11-bloom-mote,
+  .win11-power-curtain-in,
+  .win11-boot-logo-in,
+  .win11-sleep-dim-in,
+  .win11-sleep-wake-out,
+  .win11-welcome-dissolve {
     animation: none !important;
   }
 }

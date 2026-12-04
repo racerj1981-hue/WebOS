@@ -70,6 +70,8 @@ import {
   offlineOpenOrCreateDm,
   offlineRegister,
   offlineSendMessage,
+  offlineSetPresenceOffline,
+  offlineSetPresenceOnline,
   offlineSetUserBan,
   offlineSetUserMute,
   offlineSetUserRole,
@@ -142,6 +144,9 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
 
   const wsRef = useRef<WebSocket | null>(null);
   const offlineChannelRef = useRef<ReturnType<typeof createOfflineBroadcastChannel> | null>(null);
+  const windowInstanceIdRef = useRef<string>(
+    `chatwin_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 9)}`
+  );
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const activeRoomIdRef = useRef<string>(activeRoomId);
   const typingTimerRef = useRef<number | null>(null);
@@ -160,14 +165,20 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
     setEditError(null);
   }, [activeRoomId]);
 
-  const applyServerState = (state: ChatStatePayload) => {
-    setUsers(state.users);
+  const applyServerState = (state: ChatStatePayload, assumeSelfOnline = false) => {
+    const normalizedUsers = assumeSelfOnline
+      ? state.users.map((u) =>
+          u.usernameKey === state.user.usernameKey ? { ...u, online: true } : u
+        )
+      : state.users;
+    const normalizedSelf = assumeSelfOnline ? { ...state.user, online: true } : state.user;
+    setUsers(normalizedUsers);
     setRooms(state.rooms);
     setMessagesByRoom(state.messagesByRoom);
     if (state.moderation) {
       setModeration(state.moderation);
     }
-    setSession((prev) => (prev ? { ...prev, user: state.user } : prev));
+    setSession((prev) => (prev ? { ...prev, user: normalizedSelf } : prev));
     setActiveRoomId((prev) =>
       state.rooms.some((r) => r.id === prev) ? prev : state.rooms[0]?.id || 'general'
     );
@@ -176,7 +187,8 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
   const sessionToken = session?.token || null;
   const sessionUserKey = session?.user.usernameKey || null;
 
-  // Real-time connection lifecycle (WebSocket for server mode; BroadcastChannel for static local mode)
+  // Real-time connection lifecycle (WebSocket for server mode; BroadcastChannel + window heartbeat for local mode)
+  // Presence is strictly Online iff logged in AND this Local Chat window is open; Offline when closed or signed out.
   useEffect(() => {
     if (!sessionToken || !sessionUserKey) {
       setWsConnected(false);
@@ -184,17 +196,17 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
     }
 
     if (transportMode === 'local') {
+      const windowId = windowInstanceIdRef.current;
       const refreshLocal = () => {
         const snapshot = offlineGetState(sessionUserKey);
         if (!snapshot) {
+          offlineSetPresenceOffline(windowId);
           setSession(null);
           setAuthError('Your account session is no longer active.');
           return;
         }
         applyServerState(snapshot);
       };
-      refreshLocal();
-      setWsConnected(true);
 
       const bc = createOfflineBroadcastChannel((payload) => {
         if (payload.type === 'sync') {
@@ -215,11 +227,34 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
         }
       });
       offlineChannelRef.current = bc;
+
+      // Mark this open Local Chat window online immediately and notify peer tabs
+      offlineSetPresenceOnline(windowId, sessionUserKey);
+      bc.post({ type: 'sync' });
+      refreshLocal();
+      setWsConnected(true);
+
+      const heartbeatTimer = window.setInterval(() => {
+        offlineSetPresenceOnline(windowId, sessionUserKey);
+        refreshLocal();
+      }, 4000);
+
+      const markWindowClosed = () => {
+        offlineSetPresenceOffline(windowId);
+        bc.post({ type: 'sync' });
+      };
+
       const onStorage = () => refreshLocal();
       window.addEventListener('storage', onStorage);
+      window.addEventListener('pagehide', markWindowClosed);
+      window.addEventListener('beforeunload', markWindowClosed);
 
       return () => {
+        window.clearInterval(heartbeatTimer);
         window.removeEventListener('storage', onStorage);
+        window.removeEventListener('pagehide', markWindowClosed);
+        window.removeEventListener('beforeunload', markWindowClosed);
+        markWindowClosed();
         bc.close();
         offlineChannelRef.current = null;
         setWsConnected(false);
@@ -230,14 +265,14 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
     let reconnectTimer: number | null = null;
     let reconnectAttempt = 0;
 
-    // Fetch initial HTTP state immediately as a fast baseline
+    // Fetch initial HTTP state immediately as a fast baseline (self is online because window is open & signed in)
     fetch(resolveBackendUrl('/api/local-chat/state'), {
       headers: { Authorization: `Bearer ${sessionToken}` },
     })
       .then((res) => (res.ok ? res.json() : null))
       .then((data: ChatStatePayload | null) => {
         if (!cancelled && data && Array.isArray(data.rooms)) {
-          applyServerState(data);
+          applyServerState(data, true);
         }
       })
       .catch(() => {});
@@ -394,14 +429,28 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
       };
     };
 
+    const closeOnPageUnload = () => {
+      cancelled = true;
+      if (wsRef.current) {
+        try {
+          wsRef.current.close(1000, 'Window closed');
+        } catch {}
+        wsRef.current = null;
+      }
+    };
+
+    window.addEventListener('pagehide', closeOnPageUnload);
+    window.addEventListener('beforeunload', closeOnPageUnload);
     connectWs();
 
     return () => {
       cancelled = true;
+      window.removeEventListener('pagehide', closeOnPageUnload);
+      window.removeEventListener('beforeunload', closeOnPageUnload);
       if (reconnectTimer) window.clearTimeout(reconnectTimer);
       if (wsRef.current) {
         try {
-          wsRef.current.close();
+          wsRef.current.close(1000, 'Window closed');
         } catch {}
         wsRef.current = null;
       }
@@ -506,9 +555,13 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
 
   const handleSignOut = async () => {
     const currentToken = session?.token;
+    if (transportMode === 'local') {
+      offlineSetPresenceOffline(windowInstanceIdRef.current);
+      offlineChannelRef.current?.post({ type: 'sync' });
+    }
     if (wsRef.current) {
       try {
-        wsRef.current.close();
+        wsRef.current.close(1000, 'Signed out');
       } catch {}
       wsRef.current = null;
     }
@@ -1410,11 +1463,7 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
                               </div>
                               <div className="text-[11px] opacity-65 leading-tight truncate">
                                 Online
-                                {u.role === 'owner'
-                                  ? ' · Owner'
-                                  : u.role === 'moderator'
-                                  ? ' · Mod'
-                                  : ''}
+                                {u.role === 'moderator' ? ' · Mod' : ''}
                                 {u.banned ? ' · Banned' : isUserMuted(u) ? ' · Muted' : ''}
                               </div>
                             </div>
@@ -1451,7 +1500,7 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
                         <button
                           type="button"
                           onClick={() => void handleOpenDm(u)}
-                          title={`Message ${u.username} (not signed in)`}
+                          title={`Message ${u.username} (offline)`}
                           className="w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-md text-left opacity-70 hover:opacity-100 hover:bg-black/[0.05] dark:hover:bg-white/[0.06] transition-all cursor-pointer"
                         >
                           <div className="flex items-center gap-2 min-w-0">
@@ -1474,12 +1523,8 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
                                 {u.username}
                               </div>
                               <div className="text-[11px] opacity-65 leading-tight truncate">
-                                Not signed in
-                                {u.role === 'owner'
-                                  ? ' · Owner'
-                                  : u.role === 'moderator'
-                                  ? ' · Mod'
-                                  : ''}
+                                Offline
+                                {u.role === 'moderator' ? ' · Mod' : ''}
                                 {u.banned ? ' · Banned' : isUserMuted(u) ? ' · Muted' : ''}
                               </div>
                             </div>
@@ -1515,11 +1560,7 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
                     {session.user.username}
                   </div>
                   <div className="text-[11px] opacity-60 leading-tight">
-                    {session.user.role === 'owner'
-                      ? 'Owner'
-                      : session.user.role === 'moderator'
-                      ? 'Moderator'
-                      : 'Member'}
+                    {session.user.role === 'moderator' ? 'Online · Mod' : 'Online'}
                     {isCurrentUserMuted ? ' · Muted' : ''}
                   </div>
                 </div>
@@ -1671,11 +1712,7 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
                   const isEditing = editingMessageId === msg.id;
                   const authorProfile = users.find((u) => u.usernameKey === msg.authorKey);
                   const authorRoleLabel =
-                    authorProfile?.role === 'owner'
-                      ? 'Owner'
-                      : authorProfile?.role === 'moderator'
-                      ? 'Mod'
-                      : null;
+                    authorProfile?.role === 'moderator' ? 'Mod' : null;
 
                   return (
                     <div

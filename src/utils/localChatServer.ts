@@ -1119,7 +1119,41 @@ export function createLocalChatService(options?: { persistPath?: string | null }
 
   const chatWss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 });
 
+  // Server-side heartbeat keeps presence strictly accurate if a browser tab closes abruptly
+  const heartbeatInterval = setInterval(() => {
+    let pruned = false;
+    for (const meta of Array.from(authedSockets)) {
+      const sock = meta.ws as WebSocket & { __chatAlive?: boolean };
+      if (sock.readyState !== WebSocket.OPEN || sock.__chatAlive === false) {
+        authedSockets.delete(meta);
+        pruned = true;
+        try {
+          sock.terminate();
+        } catch {}
+        continue;
+      }
+      sock.__chatAlive = false;
+      try {
+        sock.ping();
+      } catch {}
+    }
+    if (pruned) {
+      broadcastPresence();
+    }
+  }, 20_000);
+  heartbeatInterval.unref?.();
+
+  chatWss.on('close', () => {
+    clearInterval(heartbeatInterval);
+  });
+
   chatWss.on('connection', (ws: WebSocket) => {
+    const trackedWs = ws as WebSocket & { __chatAlive?: boolean };
+    trackedWs.__chatAlive = true;
+    ws.on('pong', () => {
+      trackedWs.__chatAlive = true;
+    });
+
     let authedMeta: AuthedSocketMeta | null = null;
     const authTimeout = setTimeout(() => {
       if (!authedMeta && ws.readyState === WebSocket.OPEN) {
@@ -1129,6 +1163,7 @@ export function createLocalChatService(options?: { persistPath?: string | null }
     }, 8000);
 
     ws.on('message', (raw) => {
+      trackedWs.__chatAlive = true;
       let evt: ChatWsClientEvent;
       try {
         evt = JSON.parse(String(raw)) as ChatWsClientEvent;

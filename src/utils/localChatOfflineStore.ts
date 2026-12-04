@@ -12,10 +12,12 @@ import {
   canEditMessage,
   canModerateTarget,
   checkBuiltInAutoMod,
+  computeOnlineUserKeysFromPresenceMap,
   DEFAULT_CHAT_ROOMS,
   DEFAULT_MODERATION_SETTINGS,
   isModeratorRole,
   isUserMuted,
+  LOCAL_CHAT_PRESENCE_TTL_MS,
   MAX_CHAT_ROOMS,
   MAX_MESSAGES_PER_ROOM,
   normalizeUsernameKey,
@@ -35,9 +37,11 @@ import {
   type ChatStatePayload,
   type ChatUserPublic,
   type ChatUserRole,
+  type LocalChatPresenceEntry,
 } from './localChatLogic';
 
 const STORAGE_KEY = 'win11_local_chat_static_store_v1';
+const PRESENCE_STORAGE_KEY = 'win11_local_chat_presence_v1';
 const BROADCAST_CHANNEL_NAME = 'win11_local_chat_bc_v1';
 
 interface LocalStoredAccount {
@@ -160,7 +164,64 @@ function writeStaticStore(store: LocalStaticStore) {
   } catch {}
 }
 
-function toPublicOfflineUser(acct: LocalStoredAccount, activeKey: string): ChatUserPublic {
+function readPresenceMap(): Record<string, LocalChatPresenceEntry> {
+  try {
+    const raw = localStorage.getItem(PRESENCE_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, LocalChatPresenceEntry>;
+    if (!parsed || typeof parsed !== 'object') return {};
+    return parsed;
+  } catch {
+    return {};
+  }
+}
+
+function writePresenceMap(map: Record<string, LocalChatPresenceEntry>) {
+  try {
+    localStorage.setItem(PRESENCE_STORAGE_KEY, JSON.stringify(map));
+  } catch {}
+}
+
+export function offlineSetPresenceOnline(windowId: string, usernameKey: string): void {
+  const key = normalizeUsernameKey(usernameKey);
+  if (!windowId || !key) return;
+  const now = Date.now();
+  const prev = readPresenceMap();
+  const next: Record<string, LocalChatPresenceEntry> = {};
+  for (const [id, entry] of Object.entries(prev)) {
+    if (
+      entry &&
+      typeof entry.lastSeenAt === 'number' &&
+      now - entry.lastSeenAt <= LOCAL_CHAT_PRESENCE_TTL_MS
+    ) {
+      next[id] = entry;
+    }
+  }
+  next[windowId] = { usernameKey: key, lastSeenAt: now };
+  writePresenceMap(next);
+}
+
+export function offlineSetPresenceOffline(windowId: string): void {
+  if (!windowId) return;
+  const prev = readPresenceMap();
+  if (!(windowId in prev)) return;
+  delete prev[windowId];
+  writePresenceMap(prev);
+}
+
+function getOfflineOnlineKeys(fallbackActiveKey?: string): Set<string> {
+  const onlineSet = computeOnlineUserKeysFromPresenceMap(
+    readPresenceMap(),
+    Date.now(),
+    LOCAL_CHAT_PRESENCE_TTL_MS
+  );
+  if (fallbackActiveKey) {
+    onlineSet.add(normalizeUsernameKey(fallbackActiveKey));
+  }
+  return onlineSet;
+}
+
+function toPublicOfflineUser(acct: LocalStoredAccount, onlineKeys: Set<string>): ChatUserPublic {
   const now = Date.now();
   const mutedUntil =
     acct.mutedUntil !== null && acct.mutedUntil > 0 && acct.mutedUntil <= now
@@ -171,7 +232,7 @@ function toPublicOfflineUser(acct: LocalStoredAccount, activeKey: string): ChatU
     usernameKey: acct.usernameKey,
     avatarColor: acct.avatarColor,
     createdAt: acct.createdAt,
-    online: acct.usernameKey === activeKey,
+    online: onlineKeys.has(acct.usernameKey),
     role: acct.role,
     mutedUntil,
     banned: acct.banned,
@@ -251,7 +312,7 @@ export async function offlineRegister(input: {
     ok: true,
     session: {
       token: `local_${bytesToHex(tokenBytes)}`,
-      user: toPublicOfflineUser(acct, acct.usernameKey),
+      user: toPublicOfflineUser(acct, getOfflineOnlineKeys(acct.usernameKey)),
     },
   };
 }
@@ -283,7 +344,7 @@ export async function offlineLogin(input: {
     ok: true,
     session: {
       token: `local_${bytesToHex(tokenBytes)}`,
-      user: toPublicOfflineUser(acct, acct.usernameKey),
+      user: toPublicOfflineUser(acct, getOfflineOnlineKeys(acct.usernameKey)),
     },
   };
 }
@@ -294,14 +355,15 @@ export function offlineGetState(usernameKey: string): ChatStatePayload | null {
   const acct = store.accounts.find((a) => a.usernameKey === key);
   if (!acct || acct.banned) return null;
 
-  const users: ChatUserPublic[] = store.accounts.map((a) => toPublicOfflineUser(a, key));
+  const onlineKeys = getOfflineOnlineKeys();
+  const users: ChatUserPublic[] = store.accounts.map((a) => toPublicOfflineUser(a, onlineKeys));
   const visibleRooms = store.rooms.filter((r) => canAccessRoom(r, key));
   const messagesByRoom: Record<string, ChatMessage[]> = {};
   for (const r of visibleRooms) {
     messagesByRoom[r.id] = [...(store.messagesByRoom[r.id] || [])];
   }
   return {
-    user: toPublicOfflineUser(acct, key),
+    user: toPublicOfflineUser(acct, onlineKeys),
     users,
     rooms: visibleRooms,
     messagesByRoom,

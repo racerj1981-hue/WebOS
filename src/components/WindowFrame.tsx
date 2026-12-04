@@ -728,7 +728,7 @@ export const WindowFrame: React.FC<WindowFrameProps> = React.memo(({
         className={`window-frame absolute flex flex-col select-none will-change-[transform,opacity] ${
           isDragging || isResizing || forceNoTransition || isClosing || openPhase !== 'idle' || minPhase !== 'idle'
             ? 'transition-none'
-            : 'transition-[top,left,width,height,border-radius] duration-150 ease-[cubic-bezier(0.1,0.9,0.2,1)]'
+            : 'transition-[top,left,width,height,border-radius,box-shadow,border-color,background-color] duration-180 ease-[cubic-bezier(0.1,0.9,0.2,1)]'
         } ${
           isClosing
             ? 'win11-window-close pointer-events-none'

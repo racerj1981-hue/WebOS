@@ -546,6 +546,39 @@ export function checkBuiltInAutoMod(
   return { ok: true };
 }
 
+export interface LocalChatPresenceEntry {
+  usernameKey: string;
+  lastSeenAt: number;
+}
+
+export const LOCAL_CHAT_PRESENCE_TTL_MS = 12_000;
+
+/**
+ * Computes the set of usernameKeys that currently have at least one open,
+ * signed-in Local Chat window with a fresh heartbeat within ttlMs.
+ */
+export function computeOnlineUserKeysFromPresenceMap(
+  entries: Record<string, LocalChatPresenceEntry> | null | undefined,
+  now = Date.now(),
+  ttlMs = LOCAL_CHAT_PRESENCE_TTL_MS
+): Set<string> {
+  const onlineKeys = new Set<string>();
+  if (!entries || typeof entries !== 'object') return onlineKeys;
+  for (const entry of Object.values(entries)) {
+    if (
+      entry &&
+      typeof entry.usernameKey === 'string' &&
+      typeof entry.lastSeenAt === 'number' &&
+      Number.isFinite(entry.lastSeenAt) &&
+      now - entry.lastSeenAt <= ttlMs
+    ) {
+      const key = normalizeUsernameKey(entry.usernameKey);
+      if (key) onlineKeys.add(key);
+    }
+  }
+  return onlineKeys;
+}
+
 export function partitionActiveInactiveUsers(users: ChatUserPublic[]): {
   activeUsers: ChatUserPublic[];
   inactiveUsers: ChatUserPublic[];

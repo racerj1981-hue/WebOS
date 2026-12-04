@@ -275,4 +275,23 @@ test('edit/delete permissions, role hierarchy, mute status, and blocked words fi
     inactiveUsers.map((u) => u.username),
     ['Sam']
   );
+
+  // computeOnlineUserKeysFromPresenceMap marks users online iff they have an open window with a fresh heartbeat
+  const now = 100_000;
+  const presenceMap = {
+    win_alex_1: { usernameKey: 'Alex', lastSeenAt: now - 2000 },
+    win_sam_1: { usernameKey: 'sam', lastSeenAt: now - 11_500 },
+    win_expired: { usernameKey: 'jordan', lastSeenAt: now - 15_000 },
+  };
+  const onlineKeys = logic.computeOnlineUserKeysFromPresenceMap(presenceMap, now, 12_000);
+  assert.equal(onlineKeys.has('alex'), true);
+  assert.equal(onlineKeys.has('sam'), true);
+  assert.equal(onlineKeys.has('jordan'), false);
+
+  // Removing Sam's window immediately flips Sam offline while Alex stays online
+  const afterClose = { win_alex_1: presenceMap.win_alex_1 };
+  const onlineAfterClose = logic.computeOnlineUserKeysFromPresenceMap(afterClose, now, 12_000);
+  assert.equal(onlineAfterClose.has('alex'), true);
+  assert.equal(onlineAfterClose.has('sam'), false);
 });
+

@@ -96,8 +96,7 @@ export const LocalChatModerationPanel: React.FC<LocalChatModerationPanelProps> =
       u.usernameKey
     );
     const muted = isUserMuted(u);
-    const roleLabel =
-      u.role === 'owner' ? 'Owner' : u.role === 'moderator' ? 'Mod' : 'Member';
+    const roleLabel = u.role === 'moderator' ? 'Mod' : 'Member';
 
     return (
       <div
@@ -130,7 +129,7 @@ export const LocalChatModerationPanel: React.FC<LocalChatModerationPanelProps> =
                 {isMe ? ' (you)' : ''}
               </div>
               <div className="text-[11px] opacity-65">
-                {u.online ? 'Active' : 'Not signed in'} · {roleLabel}
+                {u.online ? 'Active' : 'Offline'} · {roleLabel}
                 {u.banned ? ' · Banned' : muted ? ' · Muted' : ''}
               </div>
             </div>
@@ -303,7 +302,7 @@ export const LocalChatModerationPanel: React.FC<LocalChatModerationPanelProps> =
                 <div className="flex items-center justify-between text-[11.5px] font-semibold opacity-65">
                   <span className="flex items-center gap-1.5">
                     <span className="w-2 h-2 rounded-full bg-neutral-400 dark:bg-neutral-500" />
-                    Inactive (Not signed in)
+                    Inactive (Offline)
                   </span>
                   <span className="tabular-nums opacity-70">{inactiveUsers.length}</span>
                 </div>

@@ -1258,6 +1258,7 @@ export default function App() {
       <PowerScreen
         state={powerState}
         wallpaper={settings.wallpaper}
+        accountName={settings.accountName || 'User'}
         onTurnOn={() => {
           setPowerState('active');
           setIsLocked(false);
