@@ -1171,6 +1171,8 @@ export const GoogleSearchResults: React.FC<GoogleSearchResultsProps> = ({
               <span className="text-[#00809d] dark:text-[#4cc2ff] text-[22px]">Bing</span>
             ) : searchEngineName === 'Brave' ? (
               <span className="text-[#fb542b] text-[21px]">Brave</span>
+            ) : searchEngineName === 'Yahoo' ? (
+              <span className="text-[#6001d2] dark:text-[#b47cff] text-[22px]">Yahoo!</span>
             ) : (
               <>
                 <span className="text-[#4285F4]">G</span>

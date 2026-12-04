@@ -1430,41 +1430,17 @@ export const PhotosIcon: React.FC<IconProps> = ({ className = '', size = 32 }) =
   );
 };
 
-export const ClockIcon: React.FC<IconProps> = ({ className = '', size = 32 }) => {
-  const uid = React.useId().replace(/:/g, '');
-  return (
-    <svg width={size} height={size} viewBox="0 0 48 48" fill="none" className={`select-none ${className}`} aria-hidden="true">
-      <defs>
-        <linearGradient id={`clk-ring-${uid}`} x1="8" y1="8" x2="40" y2="42" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#60CDFF" />
-          <stop offset="52%" stopColor="#0078D4" />
-          <stop offset="100%" stopColor="#004D91" />
-        </linearGradient>
-        <linearGradient id={`clk-face-${uid}`} x1="12" y1="12" x2="36" y2="39" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#FFFFFF" />
-          <stop offset="72%" stopColor="#F1F5F9" />
-          <stop offset="100%" stopColor="#DCE6F2" />
-        </linearGradient>
-      </defs>
-      {/* Twin Fluent alarm bells */}
-      <path d="M9.5 13.5L15.2 7.8" stroke="#0078D4" strokeWidth="3.6" strokeLinecap="round" />
-      <path d="M38.5 13.5L32.8 7.8" stroke="#0078D4" strokeWidth="3.6" strokeLinecap="round" />
-      {/* Subtle feet & drop shadow */}
-      <circle cx="24" cy="26.5" r="17.2" fill="#002D5C" fillOpacity="0.18" />
-      <circle cx="24" cy="25" r="17.5" fill={`url(#clk-ring-${uid})`} />
-      <circle cx="24" cy="25" r="16.8" stroke="#FFFFFF" strokeOpacity="0.28" strokeWidth="0.9" />
-      <circle cx="24" cy="25" r="13.6" fill={`url(#clk-face-${uid})`} />
-      {/* Crisp 12/3/6/9 dial ticks */}
-      <line x1="24" y1="13.2" x2="24" y2="15" stroke="#94A3B8" strokeWidth="1.5" strokeLinecap="round" />
-      <line x1="24" y1="35" x2="24" y2="36.8" stroke="#94A3B8" strokeWidth="1.5" strokeLinecap="round" />
-      <line x1="12.2" y1="25" x2="14" y2="25" stroke="#94A3B8" strokeWidth="1.5" strokeLinecap="round" />
-      <line x1="34" y1="25" x2="35.8" y2="25" stroke="#94A3B8" strokeWidth="1.5" strokeLinecap="round" />
-      {/* Precision clock hands */}
-      <path d="M24 16V25L30.4 28.4" stroke="#1E293B" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" />
-      <circle cx="24" cy="25" r="2.4" fill="#0078D4" stroke="#FFFFFF" strokeWidth="0.8" />
-    </svg>
-  );
-};
+export const ClockIcon: React.FC<IconProps> = ({ className = '', size = 32 }) => (
+  <img
+    src={resolvePublicAssetUrl('/assets/aistudio/images__41_-Photoroom_67836f40.png')}
+    alt="Clock"
+    width={size}
+    height={size}
+    className={`object-contain select-none drop-shadow-xs ${className}`}
+    style={{ width: `${size}px`, height: `${size}px` }}
+    draggable={false}
+  />
+);
 
 export const ChatIcon: React.FC<IconProps> = ({ className = '', size = 32 }) => {
   const uid = React.useId().replace(/:/g, '');

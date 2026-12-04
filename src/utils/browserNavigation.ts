@@ -53,7 +53,7 @@ export interface ResolvedDestination {
   searchQuery?: string;
 }
 
-export type SearchEngineId = 'Google' | 'DuckDuckGo' | 'Bing' | 'Brave';
+export type SearchEngineId = 'Google' | 'DuckDuckGo' | 'Bing' | 'Brave' | 'Yahoo';
 
 export interface TabCloakPreset {
   id: 'off' | 'drive' | 'docs' | 'khan' | 'classroom';
@@ -197,13 +197,15 @@ export function buildSearchDestinationUrl(query: string, searchEngine: SearchEng
       return { url: `https://www.bing.com/search?q=${encoded}`, title: `${query} - Bing` };
     case 'Brave':
       return { url: `https://search.brave.com/search?q=${encoded}`, title: `${query} - Brave Search` };
+    case 'Yahoo':
+      return { url: `https://search.yahoo.com/search?p=${encoded}`, title: `${query} - Yahoo Search` };
     case 'DuckDuckGo':
     default:
       return { url: `https://duckduckgo.com/?q=${encoded}`, title: `${query} - DuckDuckGo` };
   }
 }
 
-export type SupportedSearchEngineName = SearchEngineId | 'Yahoo';
+export type SupportedSearchEngineName = SearchEngineId;
 
 export interface DetectedSearchEngineQuery {
   engine: SupportedSearchEngineName;
@@ -326,6 +328,7 @@ export function isSearchEngineHomeUrl(rawUrl: string): SearchEngineId | null {
     if (host === 'bing.com') return 'Bing';
     if (host === 'duckduckgo.com') return 'DuckDuckGo';
     if (host === 'search.brave.com') return 'Brave';
+    if (host === 'search.yahoo.com') return 'Yahoo';
   } catch {}
   return null;
 }

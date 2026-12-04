@@ -284,7 +284,8 @@ export function sanitizePersistedProfile(raw: unknown): Partial<ChromePersistedP
     obj.searchEngine === 'Google' ||
     obj.searchEngine === 'DuckDuckGo' ||
     obj.searchEngine === 'Bing' ||
-    obj.searchEngine === 'Brave'
+    obj.searchEngine === 'Brave' ||
+    obj.searchEngine === 'Yahoo'
   ) {
     result.searchEngine = obj.searchEngine;
   }

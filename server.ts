@@ -7059,12 +7059,12 @@ function buildUniversalSiteRecoveryHtml(
           return;
         }
       } catch (e) {}
-      if (engine === 'proxy') window.location.href = '/proxy/' + ${JSON.stringify(targetUrl.replace(/^(https?):\/\//i, '$1/'))};
-      else if (engine === 'mobile') window.location.href = '/proxy/' + ${JSON.stringify(targetUrl.replace(/^(https?):\/\//i, '$1/'))} + '?__lw_mobile=1';
-      else if (engine === 'archive') window.location.href = '/api/site-archive?url=' + encodeURIComponent(${JSON.stringify(targetUrl)});
+      if (engine === 'proxy') window.location.href = ${JSON.stringify(encodeStealthProxyUrl(targetUrl))};
+      else if (engine === 'mobile') window.location.href = ${JSON.stringify(encodeStealthProxyUrl(targetUrl, { mobile: true }))};
+      else if (engine === 'archive') window.location.href = '/s/arc?url=' + encodeURIComponent(${JSON.stringify(targetUrl)});
       else if (engine === 'direct' && ${canUseDirect ? 'true' : 'false'}) window.location.href = ${JSON.stringify(targetUrl)};
     }
-    fetch('/api/search?q=' + encodeURIComponent('site:' + ${JSON.stringify(hostname)}))
+    fetch('/s/q?q=' + encodeURIComponent('site:' + ${JSON.stringify(hostname)}))
       .then(function(r) { return r.ok ? r.json() : null; })
       .then(function(data) {
         var box = document.getElementById('live-site-results');
@@ -10193,7 +10193,7 @@ async function startServer() {
     }
   });
 
-  // 1g. Live Web Archive Snapshot Engine (Wayback Machine -> proxied full site)
+  // 1g. Live Web Archive Snapshot Engine (Wayback Machine -> live proxied fallback)
   app.get('/api/site-archive', async (req, res) => {
     const rawTarget = String(req.query.url || '').trim();
     if (!rawTarget) {
@@ -10208,17 +10208,47 @@ async function startServer() {
     }
     res.removeHeader('X-Frame-Options');
     res.removeHeader('Content-Security-Policy');
+    res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
+
+    const detectedSearch = detectSearchEngineQuery(finalUrl);
+    if (detectedSearch && detectedSearch.query) {
+      const liveResults = activeLiveWebSearchFn
+        ? await activeLiveWebSearchFn(detectedSearch.query, detectedSearch.page)
+        : [];
+      res
+        .status(200)
+        .send(buildCleanSearchEngineHtml(detectedSearch.engine, detectedSearch.query, liveResults, detectedSearch.page));
+      return;
+    }
+
     const wayback = await fetchWaybackSnapshotHtml(finalUrl);
     if (wayback) {
       res.status(200).send(rewriteProxiedHtml(wayback.html, finalUrl));
       return;
     }
-    const mirrorMd = await fetchThroughJinaMirror(finalUrl);
-    if (mirrorMd) {
-      res.status(200).send(rewriteProxiedHtml(markdownToStyledHtml(mirrorMd, finalUrl), finalUrl));
-      return;
-    }
+
+    // Fast live fallback when Wayback Machine has no snapshot or times out (avoids dead r.jina.ai stalls)
+    try {
+      const liveCtrl = new AbortController();
+      const liveTimer = setTimeout(() => liveCtrl.abort(), 7000);
+      const { response: liveRes, resolvedUrl } = await fetchWithCookieJar(
+        finalUrl,
+        'GET',
+        { ...BROWSER_HEADERS },
+        undefined,
+        liveCtrl.signal
+      );
+      clearTimeout(liveTimer);
+      if (liveRes.ok) {
+        const liveHtml = await liveRes.text();
+        if (liveHtml && liveHtml.length > 80 && !isBotChallenge(liveRes.status, liveHtml)) {
+          res.status(200).send(rewriteProxiedHtml(liveHtml, resolvedUrl || finalUrl));
+          return;
+        }
+      }
+    } catch {}
+
     res.status(200).send(
       rewriteProxiedHtml(
         buildUniversalSiteRecoveryHtml(
@@ -10229,6 +10259,66 @@ async function startServer() {
         finalUrl
       )
     );
+  });
+
+  // 1h. Clean Raw HTML Page Source Engine (returns actual unrewritten website HTML without injected proxy scripts)
+  app.get('/api/raw-source', async (req, res) => {
+    const rawTarget = String(req.query.url || '').trim();
+    if (!rawTarget) {
+      res.status(400).type('text/plain').send('<!-- Missing url parameter -->');
+      return;
+    }
+    let finalUrl = unwrapProxyUrl(rawTarget);
+    if (!/^https?:\/\//i.test(finalUrl)) finalUrl = 'https://' + finalUrl;
+    if (!isPublicHttpUrl(finalUrl)) {
+      res.status(403).type('text/plain').send('<!-- Blocked private or unsupported URL scheme -->');
+      return;
+    }
+    res.setHeader('Access-Control-Allow-Origin', '*');
+
+    const detectedSearch = detectSearchEngineQuery(finalUrl);
+    if (detectedSearch && detectedSearch.query) {
+      const liveResults = activeLiveWebSearchFn
+        ? await activeLiveWebSearchFn(detectedSearch.query, detectedSearch.page)
+        : [];
+      res
+        .status(200)
+        .type('text/plain; charset=utf-8')
+        .send(
+          buildCleanSearchEngineHtml(
+            detectedSearch.engine,
+            detectedSearch.query,
+            liveResults,
+            detectedSearch.page
+          )
+        );
+      return;
+    }
+
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 8500);
+      const { response: upstream } = await fetchWithCookieJar(
+        finalUrl,
+        'GET',
+        { ...BROWSER_HEADERS },
+        undefined,
+        controller.signal
+      );
+      clearTimeout(timer);
+      const rawText = await upstream.text();
+      res.status(200).type('text/plain; charset=utf-8').send(rawText.slice(0, 120000));
+    } catch (err: any) {
+      const wayback = await fetchWaybackSnapshotHtml(finalUrl);
+      if (wayback?.html) {
+        res.status(200).type('text/plain; charset=utf-8').send(wayback.html.slice(0, 120000));
+        return;
+      }
+      res
+        .status(200)
+        .type('text/plain; charset=utf-8')
+        .send(`<!-- Unable to fetch raw HTML source from ${finalUrl}: ${err?.message || 'network error'} -->`);
+    }
   });
 
   // 2. Real Structured Reader Mode Extractor
@@ -10249,80 +10339,51 @@ async function startServer() {
       return;
     }
 
+    res.setHeader('Access-Control-Allow-Origin', '*');
+
+    // Support Reader Mode cleanly on all search engine query URLs
+    const detectedSearch = detectSearchEngineQuery(finalUrl);
+    if (detectedSearch && detectedSearch.query) {
+      const liveResults = activeLiveWebSearchFn
+        ? await activeLiveWebSearchFn(detectedSearch.query, detectedSearch.page)
+        : [];
+      res.json({
+        title: `${detectedSearch.query} — ${detectedSearch.engine} Search`,
+        description: `Showing ${liveResults.length} live web results for "${detectedSearch.query}"`,
+        url: finalUrl,
+        blocks: liveResults.flatMap((r) => [
+          { type: 'h2' as const, text: r.title },
+          ...(r.snippet ? [{ type: 'p' as const, text: r.snippet }] : []),
+        ]),
+        links: liveResults.map((r) => ({ label: r.title, url: r.url })),
+      });
+      return;
+    }
+
     try {
       const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 9000);
-      const response = await fetch(finalUrl, {
-        signal: controller.signal,
-        redirect: 'follow',
-        headers: BROWSER_HEADERS,
-      });
+      const timeout = setTimeout(() => controller.abort(), 8500);
+      const { response } = await fetchWithCookieJar(
+        finalUrl,
+        'GET',
+        { ...BROWSER_HEADERS },
+        undefined,
+        controller.signal
+      );
       clearTimeout(timeout);
 
       const html = await response.text();
       if (isBotChallenge(response.status, html)) {
-        const mirrorMd = await fetchThroughJinaMirror(finalUrl);
-        if (mirrorMd) {
-          const lines = mirrorMd.split('\n').map((l) => l.trim()).filter(Boolean);
-          let title = cleanJinaTitle('', finalUrl);
-          const blocks: { type: 'h1' | 'h2' | 'p' | 'li'; text: string }[] = [];
-          const links: { label: string; url: string }[] = [];
-          const seenLinks = new Set<string>();
-
-          for (const line of lines) {
-            if (line.startsWith('Title:')) {
-              title = cleanJinaTitle(line.slice(6), finalUrl);
-              continue;
-            }
-            if (
-              line.startsWith('URL Source:') ||
-              line.startsWith('Markdown Content:') ||
-              /^[-*_]{3,}$/.test(line) ||
-              line === '*' ||
-              line === '-'
-            ) {
-              continue;
-            }
-            const stripped = stripMarkdownNoise(line);
-            if (!stripped) continue;
-
-            const linkMatches = [
-              ...stripped.matchAll(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)(?:\s+"[^"]*")?\)/g),
-            ];
-            for (const m of linkMatches) {
-              const label = m[1].replace(/\*\*/g, '').trim();
-              const href = m[2];
-              if (links.length < 18 && label.length > 1 && !seenLinks.has(href)) {
-                seenLinks.add(href);
-                links.push({ label: label.slice(0, 80), url: href });
-              }
-            }
-
-            const cleanText = stripped
-              .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)(?:\s+"[^"]*")?\)/g, '$1')
-              .replace(/\*\*([^*]+)\*\*/g, '$1')
-              .replace(/`([^`]+)`/g, '$1')
-              .trim();
-            if (!cleanText || cleanText === '*' || cleanText === '-') continue;
-            if (cleanText.startsWith('## ')) {
-              blocks.push({ type: 'h2', text: cleanText.slice(3).trim() });
-            } else if (cleanText.startsWith('# ')) {
-              const h1Text = cleanText.slice(2).trim();
-              if (h1Text) {
-                if (/^[a-z0-9.-]+\.[a-z]{2,}$/i.test(title)) {
-                  title = h1Text;
-                }
-                blocks.push({ type: 'h1', text: h1Text });
-              }
-            } else if (cleanText.startsWith('* ') || cleanText.startsWith('- ')) {
-              const itemText = cleanText.slice(2).trim();
-              if (itemText) blocks.push({ type: 'li', text: itemText });
-            } else if (cleanText.length > 20) {
-              blocks.push({ type: 'p', text: cleanText });
-            }
-          }
-
-          res.json({ title, url: finalUrl, blocks: blocks.slice(0, 45), links });
+        const wayback = await fetchWaybackSnapshotHtml(finalUrl);
+        if (wayback?.html) {
+          const wbExtracted = extractCleanReaderContent(wayback.html, finalUrl);
+          res.json({
+            title: wbExtracted.title,
+            description: wbExtracted.description || 'Extracted via Web Archive fallback',
+            url: finalUrl,
+            blocks: wbExtracted.blocks,
+            links: wbExtracted.links,
+          });
           return;
         }
       }
@@ -10336,6 +10397,18 @@ async function startServer() {
         links: extracted.links,
       });
     } catch (err: any) {
+      const wayback = await fetchWaybackSnapshotHtml(finalUrl);
+      if (wayback?.html) {
+        const wbExtracted = extractCleanReaderContent(wayback.html, finalUrl);
+        res.json({
+          title: wbExtracted.title,
+          description: wbExtracted.description,
+          url: finalUrl,
+          blocks: wbExtracted.blocks,
+          links: wbExtracted.links,
+        });
+        return;
+      }
       res.status(200).json({
         title: finalUrl,
         description: '',

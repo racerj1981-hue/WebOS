@@ -37,6 +37,7 @@ export const STEALTH_API_ROUTE_MAP: Record<string, string> = {
   '/s/fc': '/api/frame-check',
   '/s/ws': '/api/wiki-summary',
   '/s/arc': '/api/site-archive',
+  '/s/src': '/api/raw-source',
   '/s/tr': '/api/translate',
 };
 

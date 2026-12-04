@@ -202,15 +202,20 @@ export const UnblockedWebReader: React.FC<UnblockedWebReaderProps> = ({
     };
   }, [viewMode, cleanUrl, staticallyBlockedDirect, effectiveReload, staticNoBackend]);
 
+  const isDirectChecking =
+    !staticNoBackend &&
+    viewMode === 'direct' &&
+    !staticallyBlockedDirect &&
+    (directFrameCheck.url !== cleanUrl || directFrameCheck.status === 'checking' || directFrameCheck.status === 'idle');
+
   const directAutoProtected =
     !staticNoBackend &&
     viewMode === 'direct' &&
     (staticallyBlockedDirect ||
-      directFrameCheck.url !== cleanUrl ||
-      directFrameCheck.status !== 'allowed');
+      (directFrameCheck.url === cleanUrl && directFrameCheck.status === 'blocked'));
 
   const resolvedEngine: WebReaderViewMode = staticNoBackend
-    ? viewMode === 'reader' || viewMode === 'source'
+    ? viewMode === 'reader' || viewMode === 'source' || viewMode === 'archive'
       ? viewMode
       : 'direct'
     : viewMode === 'direct' && directAutoProtected
@@ -225,8 +230,13 @@ export const UnblockedWebReader: React.FC<UnblockedWebReaderProps> = ({
   const proxyEndpoint = staticNoBackend
     ? staticTarget?.url || cleanUrl
     : resolveBackendUrl(encodeStealthProxyUrl(cleanUrl));
+  const rawSourceEndpoint = staticNoBackend
+    ? cleanUrl
+    : resolveStealthBackendUrl(`/api/raw-source?url=${encodeURIComponent(cleanUrl)}`);
   const rawFrameUrl = staticNoBackend
-    ? staticTarget?.url || cleanUrl
+    ? resolvedEngine === 'archive'
+      ? `https://web.archive.org/web/${cleanUrl}`
+      : staticTarget?.url || cleanUrl
     : resolvedEngine === 'proxy'
     ? encodeStealthProxyUrl(cleanUrl)
     : resolvedEngine === 'mobile'
@@ -236,7 +246,7 @@ export const UnblockedWebReader: React.FC<UnblockedWebReaderProps> = ({
     : buildRenderEngineUrl(cleanUrl, resolvedEngine);
   const resolvedFrameUrl =
     !staticNoBackend && rawFrameUrl.startsWith('/') ? resolveBackendUrl(rawFrameUrl) : rawFrameUrl;
-  const navSyncKey = `${tabId}::${navVersion}::${effectiveReload}::${resolvedEngine}`;
+  const navSyncKey = `${tabId}::${navVersion}::${effectiveReload}::${resolvedEngine}::${isDirectChecking ? 'chk' : 'go'}`;
   const lockedSrcRef = useRef<{ key: string; src: string }>({
     key: navSyncKey,
     src: resolvedFrameUrl,
@@ -249,7 +259,7 @@ export const UnblockedWebReader: React.FC<UnblockedWebReaderProps> = ({
   useEffect(() => {
     setProxyLoading(!showStaticBlockedCard);
     setProxyError(null);
-  }, [tabId, navVersion, effectiveReload, resolvedEngine, showStaticBlockedCard]);
+  }, [tabId, navVersion, effectiveReload, resolvedEngine, showStaticBlockedCard, isDirectChecking]);
 
   useEffect(() => {
     onLoadingChange?.(isIframeViewMode && !showStaticBlockedCard && proxyLoading);
@@ -346,11 +356,11 @@ export const UnblockedWebReader: React.FC<UnblockedWebReaderProps> = ({
     if (viewMode !== 'source') return;
     let cancelled = false;
     setSourceLoading(true);
-    fetch(proxyEndpoint)
+    fetch(rawSourceEndpoint)
       .then((r) => r.text())
       .then((txt) => {
         if (!cancelled) {
-          setSourceCode(txt.slice(0, 60000));
+          setSourceCode(txt.slice(0, 120000));
           setSourceLoading(false);
         }
       })
@@ -367,7 +377,7 @@ export const UnblockedWebReader: React.FC<UnblockedWebReaderProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [viewMode, proxyEndpoint, effectiveReload]);
+  }, [viewMode, rawSourceEndpoint, effectiveReload]);
 
   useEffect(() => {
     if (viewMode !== 'reader') return;
@@ -838,35 +848,42 @@ export const UnblockedWebReader: React.FC<UnblockedWebReaderProps> = ({
                 : undefined
             }
           >
-            <iframe
-              key={`${tabId}-${navVersion}-${effectiveReload}-${resolvedEngine}-${forceStaticDirectFrame ? 'forced' : 'auto'}`}
-              ref={(el) => {
-                iframeRef.current = el;
-                iframeRefCallback?.(el);
-              }}
-              data-linwize-frame="true"
-              data-render-engine={resolvedEngine}
-              data-tab-id={tabId}
-              src={iframeSrc}
-              title={title || domain}
-              onLoad={() => {
-                setProxyLoading(false);
-                setProxyError(null);
-                if (resolvedEngine !== 'direct') {
-                  postAudioStateToIframe();
-                }
-                try {
-                  iframeRef.current?.focus();
-                } catch {}
-              }}
-              onError={() => {
-                setProxyLoading(false);
-                setProxyError('Failed to load website');
-              }}
-              className="w-full h-full border-none bg-white"
-              allow={PLAYABLE_IFRAME_ALLOW_POLICY}
-              referrerPolicy="strict-origin-when-cross-origin"
-            />
+            {isDirectChecking ? (
+              <div className="w-full h-full flex flex-col items-center justify-center gap-2.5 bg-white dark:bg-[#18191a] text-neutral-500 dark:text-neutral-400 text-xs">
+                <Loader2 size={20} className="animate-spin text-[#1a73e8]" />
+                <span>Checking Direct Frame compatibility for {domain}...</span>
+              </div>
+            ) : (
+              <iframe
+                key={`${tabId}-${navVersion}-${effectiveReload}-${resolvedEngine}-${forceStaticDirectFrame ? 'forced' : 'auto'}`}
+                ref={(el) => {
+                  iframeRef.current = el;
+                  iframeRefCallback?.(el);
+                }}
+                data-linwize-frame="true"
+                data-render-engine={resolvedEngine}
+                data-tab-id={tabId}
+                src={iframeSrc}
+                title={title || domain}
+                onLoad={() => {
+                  setProxyLoading(false);
+                  setProxyError(null);
+                  if (resolvedEngine !== 'direct') {
+                    postAudioStateToIframe();
+                  }
+                  try {
+                    iframeRef.current?.focus();
+                  } catch {}
+                }}
+                onError={() => {
+                  setProxyLoading(false);
+                  setProxyError('Failed to load website');
+                }}
+                className="w-full h-full border-none bg-white"
+                allow={PLAYABLE_IFRAME_ALLOW_POLICY}
+                referrerPolicy="strict-origin-when-cross-origin"
+              />
+            )}
           </div>
         </div>
       )}

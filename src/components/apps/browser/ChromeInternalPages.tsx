@@ -151,6 +151,7 @@ const SEARCH_ENGINE_OPTIONS: { id: SearchEngineId; label: string }[] = [
   { id: 'DuckDuckGo', label: 'DuckDuckGo' },
   { id: 'Bing', label: 'Microsoft Bing' },
   { id: 'Brave', label: 'Brave Search' },
+  { id: 'Yahoo', label: 'Yahoo Search' },
 ];
 
 export const ChromeInternalPages: React.FC<ChromeInternalPagesProps> = ({

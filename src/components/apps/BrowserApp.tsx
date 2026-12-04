@@ -5346,6 +5346,7 @@ export const BrowserApp: React.FC<{
                   onSearch={(q) => onNavForTab(q)}
                   onNavigate={onNavForTab}
                   searchEngineName={searchEngine}
+                  onChangeSearchEngine={setSearchEngine}
                   isDark={isDarkTheme}
                   isIncognito={isIncognito}
                   showBookmarksBar={showBookmarksBar}
