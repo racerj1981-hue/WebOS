@@ -34,13 +34,19 @@ import {
 import {
   isStaticHostingWithoutBackend,
   isTrustedProxyMessageOrigin,
+  normalizeBackendBaseUrl,
+  resetRuntimeBackendUnavailable,
   resolveBackendUrl,
   resolveFaviconUrl,
   resolveStealthBackendUrl,
   resolveStaticBrowserTarget,
   resolveStaticHostFrameStrategy,
+  resolveStaticSiteAppMode,
+  saveConfiguredBackendBaseUrl,
 } from '../../../utils/githubHosting';
 import { encodeStealthProxyUrl } from '../../../utils/stealthTransport';
+import { StaticYouTubeView } from './StaticYouTubeView';
+import { StaticGitHubView } from './StaticGitHubView';
 
 interface ReaderBlock {
   type: 'h1' | 'h2' | 'p' | 'li';
@@ -134,6 +140,9 @@ export const UnblockedWebReader: React.FC<UnblockedWebReaderProps> = ({
   const [localReloadCounter, setLocalReloadCounter] = useState<number>(0);
   const [forceStaticDirectFrame, setForceStaticDirectFrame] = useState<boolean>(false);
   const [dismissStaticBanner, setDismissStaticBanner] = useState<boolean>(false);
+  const [inlineBackendInput, setInlineBackendInput] = useState<string>('');
+  const [inlineBackendError, setInlineBackendError] = useState<string | null>(null);
+  const [showInlineBackendBox, setShowInlineBackendBox] = useState<boolean>(false);
   const iframeRef = useRef<HTMLIFrameElement>(null);
 
   const cleanUrl = strippedUrl.startsWith('http') ? strippedUrl : `https://${strippedUrl}`;
@@ -147,6 +156,7 @@ export const UnblockedWebReader: React.FC<UnblockedWebReaderProps> = ({
   useEffect(() => {
     setForceStaticDirectFrame(false);
     setDismissStaticBanner(false);
+    setInlineBackendError(null);
   }, [cleanUrl, navVersion]);
 
   const [directFrameCheck, setDirectFrameCheck] = useState<{
@@ -163,10 +173,20 @@ export const UnblockedWebReader: React.FC<UnblockedWebReaderProps> = ({
   const staticStrategy = staticNoBackend
     ? resolveStaticHostFrameStrategy(cleanUrl, isDirectFrameBlockedHost(cleanUrl))
     : null;
-  const showStaticBlockedCard =
+  const staticSiteAppMode =
     staticNoBackend &&
     viewMode !== 'reader' &&
     viewMode !== 'source' &&
+    viewMode !== 'archive' &&
+    !forceStaticDirectFrame
+      ? resolveStaticSiteAppMode(cleanUrl)
+      : null;
+  const showStaticBlockedCard =
+    staticNoBackend &&
+    !staticSiteAppMode &&
+    viewMode !== 'reader' &&
+    viewMode !== 'source' &&
+    viewMode !== 'archive' &&
     staticStrategy === 'frame-blocked' &&
     !forceStaticDirectFrame;
 
@@ -257,13 +277,21 @@ export const UnblockedWebReader: React.FC<UnblockedWebReaderProps> = ({
   const iframeSrc = lockedSrcRef.current.src;
 
   useEffect(() => {
-    setProxyLoading(!showStaticBlockedCard);
+    setProxyLoading(!showStaticBlockedCard && !staticSiteAppMode);
     setProxyError(null);
-  }, [tabId, navVersion, effectiveReload, resolvedEngine, showStaticBlockedCard, isDirectChecking]);
+  }, [
+    tabId,
+    navVersion,
+    effectiveReload,
+    resolvedEngine,
+    showStaticBlockedCard,
+    staticSiteAppMode,
+    isDirectChecking,
+  ]);
 
   useEffect(() => {
-    onLoadingChange?.(isIframeViewMode && !showStaticBlockedCard && proxyLoading);
-  }, [proxyLoading, isIframeViewMode, showStaticBlockedCard, onLoadingChange]);
+    onLoadingChange?.(isIframeViewMode && !showStaticBlockedCard && !staticSiteAppMode && proxyLoading);
+  }, [proxyLoading, isIframeViewMode, showStaticBlockedCard, staticSiteAppMode, onLoadingChange]);
 
   useEffect(() => {
     if (!isIframeViewMode) return;
@@ -614,8 +642,17 @@ export const UnblockedWebReader: React.FC<UnblockedWebReaderProps> = ({
         </div>
       )}
 
-      {/* VIEW MODE 1: FULL-BLEED CHROME WEB VIEWPORT (Proxy / Direct / Mobile / Archive) */}
-      {isIframeViewMode && showStaticBlockedCard && (
+      {/* VIEW MODE 1A: BUILT-IN STATIC INTERACTIVE VIEWS (YouTube & GitHub on GitHub Pages) */}
+      {isIframeViewMode && staticSiteAppMode === 'youtube-app' && (
+        <StaticYouTubeView url={cleanUrl} isDark={isDark} onNavigate={onNavigate} />
+      )}
+
+      {isIframeViewMode && staticSiteAppMode === 'github-app' && (
+        <StaticGitHubView url={cleanUrl} isDark={isDark} onNavigate={onNavigate} />
+      )}
+
+      {/* VIEW MODE 1B: STATIC HOST FALLBACK CARD FOR REMAINING X-FRAME-OPTIONS SITES */}
+      {isIframeViewMode && !staticSiteAppMode && showStaticBlockedCard && (
         <div
           data-testid="static-host-fallback-card"
           className={`flex-1 w-full overflow-y-auto flex items-center justify-center p-6 select-text ${
@@ -663,11 +700,12 @@ export const UnblockedWebReader: React.FC<UnblockedWebReaderProps> = ({
             >
               <strong className={isDark ? 'text-white' : 'text-[#202124]'}>{domain}</strong> blocks
               being embedded inside an iframe (<code className="text-[11px]">X-Frame-Options</code>{' '}
-              / <code className="text-[11px]">CSP</code>) when this app runs on static hosting
-              (such as GitHub Pages) without a connected server backend.
+              / <code className="text-[11px]">CSP</code>) on static GitHub Pages without a server
+              backend. Open it directly, view a Web Archive snapshot, or connect a Node backend
+              below to unlock full proxy browsing for every site.
             </div>
 
-            <div className="flex flex-wrap items-center gap-2.5">
+            <div className="flex flex-wrap items-center gap-2">
               <a
                 href={cleanUrl}
                 target="_blank"
@@ -680,6 +718,32 @@ export const UnblockedWebReader: React.FC<UnblockedWebReaderProps> = ({
 
               <button
                 type="button"
+                onClick={() => setViewMode('archive')}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-[12.5px] font-medium border transition cursor-pointer ${
+                  isDark
+                    ? 'border-white/[0.14] hover:bg-white/[0.08] text-[#e8eaed]'
+                    : 'border-black/[0.12] hover:bg-black/[0.04] text-[#202124]'
+                }`}
+              >
+                <Archive size={13} />
+                <span>Web Archive</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setViewMode('reader')}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-[12.5px] font-medium border transition cursor-pointer ${
+                  isDark
+                    ? 'border-white/[0.14] hover:bg-white/[0.08] text-[#e8eaed]'
+                    : 'border-black/[0.12] hover:bg-black/[0.04] text-[#202124]'
+                }`}
+              >
+                <BookOpen size={13} />
+                <span>Reader View</span>
+              </button>
+
+              <button
+                type="button"
                 onClick={() => onNavigate(`google://search?q=${encodeURIComponent(domain)}`)}
                 className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-[12.5px] font-medium border transition cursor-pointer ${
                   isDark
@@ -688,9 +752,71 @@ export const UnblockedWebReader: React.FC<UnblockedWebReaderProps> = ({
                 }`}
               >
                 <Search size={13} />
-                <span>Search {domain}</span>
+                <span>Search</span>
               </button>
             </div>
+
+            {showInlineBackendBox && (
+              <form
+                data-testid="inline-backend-connect-form"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const normalized = normalizeBackendBaseUrl(inlineBackendInput);
+                  if (!normalized) {
+                    setInlineBackendError(
+                      'Enter a valid https:// backend server URL (for example https://your-app.onrender.com).'
+                    );
+                    return;
+                  }
+                  setInlineBackendError(null);
+                  saveConfiguredBackendBaseUrl(normalized);
+                  resetRuntimeBackendUnavailable();
+                  setLocalReloadCounter((c) => c + 1);
+                }}
+                className={`rounded-xl p-3.5 border flex flex-col gap-2.5 ${
+                  isDark
+                    ? 'bg-[#202124] border-white/[0.1]'
+                    : 'bg-[#f8f9fa] border-black/[0.08]'
+                }`}
+              >
+                <label
+                  htmlFor="inline-backend-url-input"
+                  className="text-[12px] font-semibold"
+                >
+                  Connect Companion Backend Server
+                </label>
+                <p className={`text-[11.5px] leading-relaxed ${isDark ? 'text-[#9aa0a6]' : 'text-[#5f6368]'}`}>
+                  Deploy this repo&apos;s Node server (Render, Railway, or Cloud Run) and paste its
+                  URL here to enable the full Linwize proxy inside GitHub Pages:
+                </p>
+                <div className="flex items-center gap-2">
+                  <input
+                    id="inline-backend-url-input"
+                    type="url"
+                    value={inlineBackendInput}
+                    onChange={(e) => {
+                      setInlineBackendInput(e.target.value);
+                      if (inlineBackendError) setInlineBackendError(null);
+                    }}
+                    placeholder="https://your-webos-server.onrender.com"
+                    className={`flex-1 h-9 px-3 rounded-lg border text-[12.5px] outline-none ${
+                      isDark
+                        ? 'bg-[#292a2d] border-white/15 text-white focus:border-[#8ab4f8]'
+                        : 'bg-white border-black/15 text-[#202124] focus:border-[#1a73e8]'
+                    }`}
+                  />
+                  <button
+                    type="submit"
+                    className="h-9 px-3.5 rounded-lg bg-[#1a73e8] hover:bg-[#1765cc] text-white text-[12.5px] font-medium cursor-pointer shrink-0 transition"
+                  >
+                    Connect &amp; Reload
+                  </button>
+                </div>
+                {inlineBackendError && (
+                  <p className="text-[11.5px] text-red-500">{inlineBackendError}</p>
+                )}
+              </form>
+            )}
 
             <div
               className={`pt-3 border-t flex flex-wrap items-center justify-between gap-2 text-[11.5px] ${
@@ -704,20 +830,29 @@ export const UnblockedWebReader: React.FC<UnblockedWebReaderProps> = ({
               >
                 Try embedded frame anyway
               </button>
-              <button
-                type="button"
-                onClick={() => onNavigate('chrome://settings/proxy', 'Settings')}
-                className="inline-flex items-center gap-1 text-[#1a73e8] dark:text-[#8ab4f8] hover:underline font-medium cursor-pointer"
-              >
-                <Settings size={12} />
-                <span>Connect Backend Server</span>
-              </button>
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => setShowInlineBackendBox((v) => !v)}
+                  className="inline-flex items-center gap-1 text-[#1a73e8] dark:text-[#8ab4f8] hover:underline font-medium cursor-pointer"
+                >
+                  <Settings size={12} />
+                  <span>{showInlineBackendBox ? 'Hide Backend Setup' : 'Connect Backend Server'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('chrome://settings/proxy', 'Settings')}
+                  className="hover:underline cursor-pointer"
+                >
+                  Proxy Settings
+                </button>
+              </div>
             </div>
           </div>
         </div>
       )}
 
-      {isIframeViewMode && !showStaticBlockedCard && (
+      {isIframeViewMode && !staticSiteAppMode && !showStaticBlockedCard && (
         <div className="flex-1 w-full flex flex-col relative overflow-hidden bg-white dark:bg-neutral-900">
           {!hideToolbar && proxyLoading && (
             <div className="absolute top-0 left-0 right-0 h-[2px] bg-blue-500/20 overflow-hidden z-20">

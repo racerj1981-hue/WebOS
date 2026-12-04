@@ -82,8 +82,8 @@ export function normalizeBackendBaseUrl(raw?: string | null): string {
 
 /**
  * Reads an optional companion Node.js backend base URL from the `?backend=` query
- * parameter (strictly validated to http/https and saved to localStorage) or an
- * existing localStorage override. Does not require any Vite environment variables.
+ * parameter (strictly validated to http/https and saved to localStorage), an
+ * existing localStorage override, or the optional `VITE_BACKEND_URL` build variable.
  */
 export function getConfiguredBackendBaseUrl(): string {
   try {
@@ -105,6 +105,13 @@ export function getConfiguredBackendBaseUrl(): string {
     }
   } catch {
     // ignore storage/URL errors
+  }
+
+  try {
+    const envBackend = normalizeBackendBaseUrl((import.meta as any)?.env?.VITE_BACKEND_URL);
+    if (envBackend) return envBackend;
+  } catch {
+    // ignore env read errors
   }
 
   return '';
@@ -175,7 +182,19 @@ export function isStaticHostingWithoutBackend(
       ? normalizeBackendBaseUrl(backendOverride)
       : getConfiguredBackendBaseUrl();
   if (backend) return false;
-  if (hostname === undefined && runtimeBackendUnavailable) return true;
+  if (hostname === undefined) {
+    if (runtimeBackendUnavailable) return true;
+    try {
+      if (
+        typeof window !== 'undefined' &&
+        new URLSearchParams(window.location.search || '').get('staticMode') === '1'
+      ) {
+        return true;
+      }
+    } catch {
+      // ignore URL errors
+    }
+  }
   return isStaticHostingHostname(hostname);
 }
 
@@ -263,6 +282,80 @@ export function resolveStaticHostFrameStrategy(
   return 'direct-iframe';
 }
 
+export type StaticSiteAppMode = 'youtube-app' | 'github-app' | null;
+
+const GITHUB_RESERVED_ROOTS = new Set([
+  'search',
+  'explore',
+  'trending',
+  'topics',
+  'collections',
+  'events',
+  'sponsors',
+  'marketplace',
+  'login',
+  'signup',
+  'join',
+  'settings',
+  'notifications',
+  'issues',
+  'pulls',
+  'features',
+  'pricing',
+  'about',
+  'orgs',
+  'enterprise',
+  'security',
+  'team',
+  'customer-stories',
+]);
+
+export function isYouTubeHost(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl.trim());
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
+    return YOUTUBE_HOSTS.has(parsed.hostname.toLowerCase());
+  } catch {
+    return false;
+  }
+}
+
+export function isGitHubHost(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl.trim());
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
+    const host = parsed.hostname.toLowerCase();
+    return host === 'github.com' || host === 'www.github.com';
+  } catch {
+    return false;
+  }
+}
+
+export function parseGitHubRepoPath(rawUrl: string): { owner: string; repo: string } | null {
+  if (!isGitHubHost(rawUrl)) return null;
+  try {
+    const parsed = new URL(rawUrl.trim());
+    const parts = parsed.pathname.replace(/^\/+|\/+$/g, '').split('/').filter(Boolean);
+    if (parts.length < 2) return null;
+    const [owner, repo] = parts;
+    if (!owner || !repo) return null;
+    if (GITHUB_RESERVED_ROOTS.has(owner.toLowerCase())) return null;
+    return { owner, repo: repo.replace(/\.git$/i, '') };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Returns a built-in static-mode interactive web app renderer when running on
+ * static hosting (such as GitHub Pages) without a connected proxy backend.
+ */
+export function resolveStaticSiteAppMode(rawUrl: string): StaticSiteAppMode {
+  if (isYouTubeHost(rawUrl)) return 'youtube-app';
+  if (isGitHubHost(rawUrl)) return 'github-app';
+  return null;
+}
+
 /**
  * Resolves a site favicon URL. On static GitHub Pages without a backend, uses
  * Google's public S2 favicon service instead of a missing same-origin `/api/favicon`.
@@ -282,4 +375,5 @@ export function resolveFaviconUrl(
     backendBaseOverride
   );
 }
+
 

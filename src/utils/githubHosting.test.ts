@@ -18,6 +18,10 @@ import {
   markRuntimeBackendUnavailable,
   resetRuntimeBackendUnavailable,
   resolveStaticHostFrameStrategy,
+  isYouTubeHost,
+  isGitHubHost,
+  parseGitHubRepoPath,
+  resolveStaticSiteAppMode,
 } from './githubHosting';
 import { resolveBrowserDestination, sanitizeWikipediaHtml } from './browserNavigation';
 import { isDirectFrameBlockedHost } from './siteCompatibility';
@@ -186,3 +190,32 @@ test('sanitizeWikipediaHtml uses direct HTTPS Wikimedia URLs in static GitHub Pa
   const proxiedOut = sanitizeWikipediaHtml(raw, true);
   assert.ok(proxiedOut.includes('/proxy/https/upload.wikimedia.org/'));
 });
+
+test('resolveStaticSiteAppMode and GitHub repo parser route YouTube and GitHub to interactive static views', () => {
+  assert.equal(isYouTubeHost('https://www.youtube.com/'), true);
+  assert.equal(isYouTubeHost('https://youtu.be/jfKfPfyJRdk'), true);
+  assert.equal(isYouTubeHost('https://example.com/youtube.com'), false);
+
+  assert.equal(isGitHubHost('https://github.com/facebook/react'), true);
+  assert.equal(isGitHubHost('https://www.github.com/'), true);
+  assert.equal(isGitHubHost('https://evilgithub.com/'), false);
+
+  assert.deepEqual(parseGitHubRepoPath('https://github.com/facebook/react'), {
+    owner: 'facebook',
+    repo: 'react',
+  });
+  assert.deepEqual(parseGitHubRepoPath('https://github.com/openai/whisper.git'), {
+    owner: 'openai',
+    repo: 'whisper',
+  });
+  assert.equal(parseGitHubRepoPath('https://github.com/explore'), null);
+  assert.equal(parseGitHubRepoPath('https://github.com/search?q=windows'), null);
+  assert.equal(parseGitHubRepoPath('https://github.com/'), null);
+
+  assert.equal(resolveStaticSiteAppMode('https://www.youtube.com/'), 'youtube-app');
+  assert.equal(resolveStaticSiteAppMode('https://www.youtube.com/results?search_query=lofi'), 'youtube-app');
+  assert.equal(resolveStaticSiteAppMode('https://www.youtube.com/watch?v=jfKfPfyJRdk'), 'youtube-app');
+  assert.equal(resolveStaticSiteAppMode('https://github.com/facebook/react'), 'github-app');
+  assert.equal(resolveStaticSiteAppMode('https://poki.com/'), null);
+});
+
