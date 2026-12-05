@@ -81,39 +81,9 @@ export function normalizeBackendBaseUrl(raw?: string | null): string {
 }
 
 /**
- * Reads an optional companion Node.js backend base URL from the `?backend=` query
- * parameter (strictly validated to http/https and saved to localStorage), an
- * existing localStorage override, or the optional `VITE_BACKEND_URL` build variable.
+ * Returns an empty base URL so requests always target the active same-origin host.
  */
 export function getConfiguredBackendBaseUrl(): string {
-  try {
-    if (typeof window !== 'undefined') {
-      const params = new URLSearchParams(window.location.search || '');
-      const queryBackend = normalizeBackendBaseUrl(params.get('backend'));
-      if (queryBackend) {
-        try {
-          window.localStorage?.setItem(BACKEND_STORAGE_KEY, queryBackend);
-        } catch {
-          // ignore storage errors
-        }
-        return queryBackend;
-      }
-      if (window.localStorage) {
-        const stored = normalizeBackendBaseUrl(window.localStorage.getItem(BACKEND_STORAGE_KEY));
-        if (stored) return stored;
-      }
-    }
-  } catch {
-    // ignore storage/URL errors
-  }
-
-  try {
-    const envBackend = normalizeBackendBaseUrl((import.meta as any)?.env?.VITE_BACKEND_URL);
-    if (envBackend) return envBackend;
-  } catch {
-    // ignore env read errors
-  }
-
   return '';
 }
 

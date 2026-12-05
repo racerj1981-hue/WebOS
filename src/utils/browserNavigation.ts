@@ -657,6 +657,14 @@ export function resolveBrowserDestination(
     targetType = 'internal';
     targetTitle = 'Chrome URLs';
     clean = 'chrome://urls';
+  } else if (lower.startsWith('chrome://apps') || lower.startsWith('chrome://offline')) {
+    targetType = 'internal';
+    targetTitle = 'Zero-Backend Web Apps';
+    clean = 'chrome://apps';
+  } else if (lower.startsWith('chrome://playground') || lower.startsWith('chrome://sandbox')) {
+    targetType = 'internal';
+    targetTitle = 'Live Web Playground';
+    clean = 'chrome://playground';
   } else if (lower.startsWith('chrome://about')) {
     targetType = 'internal';
     targetTitle = 'About Chrome';

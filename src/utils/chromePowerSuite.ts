@@ -35,7 +35,6 @@ export interface ChromeCommandItem {
   category: 'Tab' | 'Workspace' | 'Action' | 'Bookmark';
   subtitle?: string;
   shortcut?: string;
-  proOnly?: boolean;
 }
 
 export const WORKSPACE_COLOR_PRESETS = [

@@ -51,11 +51,7 @@ import {
   type ChromeStartupMode,
   type SavedPasswordEntry,
 } from '../../../utils/chromeUpgrades';
-import {
-  getConfiguredBackendBaseUrl,
-  isStaticHostingWithoutBackend,
-  saveConfiguredBackendBaseUrl,
-} from '../../../utils/githubHosting';
+import { ZeroBackendAppsHub, ChromeLivePlayground } from './ZeroBackendStudio';
 
 export interface ChromeBookmarkEntry {
   id: string;
@@ -234,8 +230,6 @@ export const ChromeInternalPages: React.FC<ChromeInternalPagesProps> = ({
   const [newPwPass, setNewPwPass] = useState('');
   const [newPwNote, setNewPwNote] = useState('');
   const [copiedDiagnostics, setCopiedDiagnostics] = useState(false);
-  const [backendUrlInput, setBackendUrlInput] = useState(() => getConfiguredBackendBaseUrl());
-  const [backendSaveNotice, setBackendSaveNotice] = useState<string | null>(null);
 
   const pageRouteKey = lower.split('?')[0].replace(/\/+$/, '');
   useEffect(() => {
@@ -282,6 +276,14 @@ export const ChromeInternalPages: React.FC<ChromeInternalPagesProps> = ({
     : 'bg-white border-black/[0.08] text-neutral-800';
   const subtleText = isDark ? 'text-neutral-400' : 'text-neutral-500';
   const accentBlue = isDark ? 'text-[#8ab4f8]' : 'text-[#0b57d0]';
+
+  // 0. chrome://apps & chrome://playground (Zero-Backend Chrome Tools)
+  if (lower.startsWith('chrome://apps') || lower.startsWith('chrome://offline')) {
+    return <ZeroBackendAppsHub isDark={isDark} onNavigate={onNavigate} />;
+  }
+  if (lower.startsWith('chrome://playground') || lower.startsWith('chrome://sandbox')) {
+    return <ChromeLivePlayground isDark={isDark} />;
+  }
 
   // 1. chrome://history
   if (lower.startsWith('chrome://history')) {
@@ -1375,82 +1377,6 @@ export const ChromeInternalPages: React.FC<ChromeInternalPagesProps> = ({
             </div>
           ) : settingsSection === 'proxy' ? (
             <div className="flex flex-col gap-4">
-              <div className={`p-5 rounded-2xl border shadow-2xs flex flex-col gap-3 ${cardBg}`}>
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 font-semibold text-sm">
-                    <Link2 size={16} className={accentBlue} />
-                    <span>Companion Backend Server (GitHub Pages / Static Hosting)</span>
-                  </div>
-                  <span
-                    className={`text-[11px] font-medium ${
-                      isStaticHostingWithoutBackend()
-                        ? 'text-amber-600 dark:text-amber-400'
-                        : 'text-emerald-600 dark:text-emerald-400'
-                    }`}
-                  >
-                    {isStaticHostingWithoutBackend() ? 'Static Mode (No Backend)' : 'Backend Active'}
-                  </span>
-                </div>
-                <p className="text-xs opacity-75 leading-relaxed">
-                  GitHub Pages serves static files only. Enter the URL of your deployed Node.js
-                  backend server (for example <code className="text-[11px]">https://your-server.example.com</code>)
-                  to enable full embedded page rendering and live web search from static hosting.
-                </p>
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    const trimmed = backendUrlInput.trim();
-                    if (!trimmed) {
-                      saveConfiguredBackendBaseUrl('');
-                      setBackendSaveNotice('Cleared companion backend URL. Running in default host mode.');
-                      return;
-                    }
-                    const saved = saveConfiguredBackendBaseUrl(trimmed);
-                    if (!saved) {
-                      setBackendSaveNotice('Please enter a valid http:// or https:// server URL.');
-                      return;
-                    }
-                    setBackendUrlInput(saved);
-                    setBackendSaveNotice(`Connected to ${saved}. New tabs and searches will use this backend.`);
-                  }}
-                  className="flex flex-wrap items-center gap-2"
-                >
-                  <input
-                    type="url"
-                    aria-label="Companion Backend Server URL"
-                    value={backendUrlInput}
-                    onChange={(e) => {
-                      setBackendUrlInput(e.target.value);
-                      setBackendSaveNotice(null);
-                    }}
-                    placeholder="https://your-backend-server.example.com"
-                    className="flex-1 min-w-[220px] px-3 py-1.5 rounded-xl border border-black/15 dark:border-white/15 bg-white dark:bg-[#292a2d] text-xs outline-none focus:border-[#1a73e8]"
-                  />
-                  <button
-                    type="submit"
-                    className="px-3.5 py-1.5 rounded-xl bg-[#1a73e8] hover:bg-[#1765cc] text-white text-xs font-medium transition cursor-pointer"
-                  >
-                    Save
-                  </button>
-                  {backendUrlInput && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        saveConfiguredBackendBaseUrl('');
-                        setBackendUrlInput('');
-                        setBackendSaveNotice('Cleared companion backend URL.');
-                      }}
-                      className="px-3 py-1.5 rounded-xl border border-black/15 dark:border-white/15 hover:bg-black/5 dark:hover:bg-white/10 text-xs font-medium transition cursor-pointer"
-                    >
-                      Clear
-                    </button>
-                  )}
-                </form>
-                {backendSaveNotice && (
-                  <p className="text-[11.5px] text-[#1a73e8] dark:text-[#8ab4f8]">{backendSaveNotice}</p>
-                )}
-              </div>
-
               <div className={`p-5 rounded-2xl border shadow-2xs flex flex-col gap-4 ${cardBg}`}>
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 font-semibold text-sm">

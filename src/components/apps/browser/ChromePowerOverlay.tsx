@@ -9,8 +9,6 @@ import {
   Command,
   X,
   Plus,
-  Crown,
-  Lock,
   Layers,
   ShieldCheck,
   Gauge,
@@ -46,11 +44,10 @@ import {
 export const ChromeCommandPalette: React.FC<{
   isOpen: boolean;
   isDark: boolean;
-  isPro: boolean;
   items: ChromeCommandItem[];
   onSelect: (item: ChromeCommandItem) => void;
   onClose: () => void;
-}> = ({ isOpen, isDark, isPro, items, onSelect, onClose }) => {
+}> = ({ isOpen, isDark, items, onSelect, onClose }) => {
   const [query, setQuery] = useState('');
   const [selectedIdx, setSelectedIdx] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -152,12 +149,6 @@ export const ChromeCommandPalette: React.FC<{
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2">
                       <span className="text-xs font-medium truncate">{item.label}</span>
-                      {item.proOnly && !isPro && (
-                        <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-400 text-[9px] font-semibold">
-                          <Crown size={9} />
-                          PRO
-                        </span>
-                      )}
                     </div>
                     {item.subtitle && (
                       <div className="text-[10.5px] opacity-65 truncate">{item.subtitle}</div>
@@ -189,7 +180,6 @@ export const ChromeCommandPalette: React.FC<{
 
 export const ChromeVerticalTabsSidebar: React.FC<{
   isDark: boolean;
-  isPro: boolean;
   tabs: BrowserTabState[];
   activeTabId: string;
   workspaces: ChromeWorkspace[];
@@ -200,11 +190,9 @@ export const ChromeVerticalTabsSidebar: React.FC<{
   onSaveWorkspace: (name: string, colorHex: string) => void;
   onLoadWorkspace: (workspace: ChromeWorkspace) => void;
   onDeleteWorkspace: (workspaceId: string) => void;
-  onRequirePro: () => void;
   onCollapse: () => void;
 }> = ({
   isDark,
-  isPro,
   tabs,
   activeTabId,
   workspaces,
@@ -215,7 +203,6 @@ export const ChromeVerticalTabsSidebar: React.FC<{
   onSaveWorkspace,
   onLoadWorkspace,
   onDeleteWorkspace,
-  onRequirePro,
   onCollapse,
 }) => {
   const [creatingWs, setCreatingWs] = useState(false);
@@ -225,10 +212,6 @@ export const ChromeVerticalTabsSidebar: React.FC<{
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
     if (!wsName.trim()) return;
-    if (!isPro && workspaces.length >= 1) {
-      onRequirePro();
-      return;
-    }
     onSaveWorkspace(wsName.trim(), wsColor);
     setWsName('');
     setCreatingWs(false);
@@ -254,13 +237,7 @@ export const ChromeVerticalTabsSidebar: React.FC<{
             <button
               type="button"
               data-testid="chrome-save-workspace-btn"
-              onClick={() => {
-                if (!isPro && workspaces.length >= 1) {
-                  onRequirePro();
-                  return;
-                }
-                setCreatingWs((v) => !v);
-              }}
+              onClick={() => setCreatingWs((v) => !v)}
               title="Save current tabs as a Workspace"
               className="p-1 rounded-md hover:bg-black/10 dark:hover:bg-white/10 cursor-pointer"
             >
@@ -409,21 +386,17 @@ export const ChromeVerticalTabsSidebar: React.FC<{
 
 export const ChromeMediaSpeedPopover: React.FC<{
   isDark: boolean;
-  isPro: boolean;
   playbackRate: number;
   cinemaDimmer: boolean;
   onChangeSpeed: (rate: number) => void;
   onToggleCinema: () => void;
-  onRequirePro: () => void;
   onClose: () => void;
 }> = ({
   isDark,
-  isPro,
   playbackRate,
   cinemaDimmer,
   onChangeSpeed,
   onToggleCinema,
-  onRequirePro,
   onClose,
 }) => {
   return (
@@ -442,11 +415,6 @@ export const ChromeMediaSpeedPopover: React.FC<{
         <div className="flex items-center gap-2 text-xs font-semibold">
           <Gauge size={14} className="text-amber-500" />
           <span>Video Speed &amp; Cinema</span>
-          {!isPro && (
-            <span className="px-1.5 py-0.5 rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-400 text-[9px] font-bold">
-              PRO
-            </span>
-          )}
         </div>
         <button
           type="button"
@@ -466,20 +434,13 @@ export const ChromeMediaSpeedPopover: React.FC<{
         </div>
         <div className="grid grid-cols-4 gap-1">
           {MEDIA_SPEED_PRESETS.map((preset) => {
-            const locked = !isPro && preset !== 1;
             const active = Math.abs(playbackRate - preset) < 0.01;
             return (
               <button
                 key={preset}
                 type="button"
                 data-testid={`chrome-speed-${preset}`}
-                onClick={() => {
-                  if (locked) {
-                    onRequirePro();
-                    return;
-                  }
-                  onChangeSpeed(preset);
-                }}
+                onClick={() => onChangeSpeed(preset)}
                 className={`py-1 rounded-lg text-[11px] font-medium transition cursor-pointer flex items-center justify-center gap-0.5 ${
                   active
                     ? 'bg-[#1a73e8] text-white'
@@ -489,7 +450,6 @@ export const ChromeMediaSpeedPopover: React.FC<{
                 }`}
               >
                 <span>{preset}x</span>
-                {locked && <Lock size={9} className="opacity-65" />}
               </button>
             );
           })}
@@ -500,23 +460,14 @@ export const ChromeMediaSpeedPopover: React.FC<{
         <div className="flex items-center gap-2">
           <Monitor size={13} className="text-indigo-500" />
           <div>
-            <div className="text-xs font-medium flex items-center gap-1">
-              <span>Cinema Dimmer</span>
-              {!isPro && <Lock size={10} className="text-amber-500" />}
-            </div>
+            <div className="text-xs font-medium">Cinema Dimmer</div>
             <div className="text-[10px] opacity-65">Dims browser chrome while watching</div>
           </div>
         </div>
         <input
           type="checkbox"
           checked={cinemaDimmer}
-          onChange={() => {
-            if (!isPro) {
-              onRequirePro();
-              return;
-            }
-            onToggleCinema();
-          }}
+          onChange={() => onToggleCinema()}
           className="accent-[#1a73e8] w-4 h-4 cursor-pointer"
         />
       </label>
@@ -530,7 +481,6 @@ export const ChromeMediaSpeedPopover: React.FC<{
 
 export const ChromePerformanceHudBar: React.FC<{
   isDark: boolean;
-  isPro: boolean;
   engineLabel: string;
   blockedAdsCount: number;
   adBlockerEnabled: boolean;
@@ -541,11 +491,10 @@ export const ChromePerformanceHudBar: React.FC<{
   onToggleDevTools: () => void;
   onOpenCommandPalette: () => void;
   onCaptureSnapshot: () => void;
-  onOpenProModal: () => void;
+  onOpenZeroBackendHub: () => void;
   onClose: () => void;
 }> = ({
   isDark,
-  isPro,
   engineLabel,
   blockedAdsCount,
   adBlockerEnabled,
@@ -556,7 +505,7 @@ export const ChromePerformanceHudBar: React.FC<{
   onToggleDevTools,
   onOpenCommandPalette,
   onCaptureSnapshot,
-  onOpenProModal,
+  onOpenZeroBackendHub,
   onClose,
 }) => {
   return (
@@ -602,6 +551,17 @@ export const ChromePerformanceHudBar: React.FC<{
 
         <button
           type="button"
+          data-testid="chrome-hud-serverless-btn"
+          onClick={onOpenZeroBackendHub}
+          title="Open Zero-Backend Web Apps, Image Converter, Crypto Tools & Local File Viewer"
+          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded hover:bg-black/10 dark:hover:bg-white/10 text-[#1a73e8] dark:text-[#8ab4f8] font-medium cursor-pointer"
+        >
+          <Sparkles size={11} />
+          <span className="hidden sm:inline">Offline &amp; Apps</span>
+        </button>
+
+        <button
+          type="button"
           onClick={onCaptureSnapshot}
           title="Save page snapshot to Downloads"
           className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded hover:bg-black/10 dark:hover:bg-white/10 cursor-pointer"
@@ -628,19 +588,6 @@ export const ChromePerformanceHudBar: React.FC<{
         >
           <Terminal size={11} />
           <span className="hidden sm:inline">DevTools</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={onOpenProModal}
-          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold cursor-pointer ${
-            isPro
-              ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-              : 'bg-amber-500/15 text-amber-700 dark:text-amber-300 hover:bg-amber-500/25'
-          }`}
-        >
-          <Crown size={10} />
-          <span>{isPro ? 'PRO' : 'Upgrade'}</span>
         </button>
 
         <button

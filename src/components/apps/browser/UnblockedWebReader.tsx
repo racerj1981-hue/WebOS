@@ -34,15 +34,12 @@ import {
 import {
   isStaticHostingWithoutBackend,
   isTrustedProxyMessageOrigin,
-  normalizeBackendBaseUrl,
-  resetRuntimeBackendUnavailable,
   resolveBackendUrl,
   resolveFaviconUrl,
   resolveStealthBackendUrl,
   resolveStaticBrowserTarget,
   resolveStaticHostFrameStrategy,
   resolveStaticSiteAppMode,
-  saveConfiguredBackendBaseUrl,
 } from '../../../utils/githubHosting';
 import { encodeStealthProxyUrl } from '../../../utils/stealthTransport';
 import { StaticGitHubView } from './StaticGitHubView';
@@ -139,9 +136,6 @@ export const UnblockedWebReader: React.FC<UnblockedWebReaderProps> = ({
   const [localReloadCounter, setLocalReloadCounter] = useState<number>(0);
   const [forceStaticDirectFrame, setForceStaticDirectFrame] = useState<boolean>(false);
   const [dismissStaticBanner, setDismissStaticBanner] = useState<boolean>(false);
-  const [inlineBackendInput, setInlineBackendInput] = useState<string>('');
-  const [inlineBackendError, setInlineBackendError] = useState<string | null>(null);
-  const [showInlineBackendBox, setShowInlineBackendBox] = useState<boolean>(false);
   const iframeRef = useRef<HTMLIFrameElement>(null);
 
   const cleanUrl = strippedUrl.startsWith('http') ? strippedUrl : `https://${strippedUrl}`;
@@ -155,7 +149,6 @@ export const UnblockedWebReader: React.FC<UnblockedWebReaderProps> = ({
   useEffect(() => {
     setForceStaticDirectFrame(false);
     setDismissStaticBanner(false);
-    setInlineBackendError(null);
   }, [cleanUrl, navVersion]);
 
   const [directFrameCheck, setDirectFrameCheck] = useState<{
@@ -749,69 +742,20 @@ export const UnblockedWebReader: React.FC<UnblockedWebReaderProps> = ({
                 <Search size={13} />
                 <span>Search</span>
               </button>
-            </div>
 
-            {showInlineBackendBox && (
-              <form
-                data-testid="inline-backend-connect-form"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  const normalized = normalizeBackendBaseUrl(inlineBackendInput);
-                  if (!normalized) {
-                    setInlineBackendError(
-                      'Enter a valid https:// backend server URL (for example https://your-app.onrender.com).'
-                    );
-                    return;
-                  }
-                  setInlineBackendError(null);
-                  saveConfiguredBackendBaseUrl(normalized);
-                  resetRuntimeBackendUnavailable();
-                  setLocalReloadCounter((c) => c + 1);
-                }}
-                className={`rounded-xl p-3.5 border flex flex-col gap-2.5 ${
+              <button
+                type="button"
+                onClick={() => onNavigate('chrome://apps', 'Zero-Backend Web Apps')}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-[12.5px] font-medium border transition cursor-pointer ${
                   isDark
-                    ? 'bg-[#202124] border-white/[0.1]'
-                    : 'bg-[#f8f9fa] border-black/[0.08]'
+                    ? 'border-[#8ab4f8]/35 bg-[#8ab4f8]/10 hover:bg-[#8ab4f8]/20 text-[#8ab4f8]'
+                    : 'border-[#1a73e8]/30 bg-[#1a73e8]/10 hover:bg-[#1a73e8]/15 text-[#1a73e8]'
                 }`}
               >
-                <label
-                  htmlFor="inline-backend-url-input"
-                  className="text-[12px] font-semibold"
-                >
-                  Connect Companion Backend Server
-                </label>
-                <p className={`text-[11.5px] leading-relaxed ${isDark ? 'text-[#9aa0a6]' : 'text-[#5f6368]'}`}>
-                  Deploy this repo&apos;s Node server (Render, Railway, or Cloud Run) and paste its
-                  URL here to enable the full Linwize proxy inside GitHub Pages:
-                </p>
-                <div className="flex items-center gap-2">
-                  <input
-                    id="inline-backend-url-input"
-                    type="url"
-                    value={inlineBackendInput}
-                    onChange={(e) => {
-                      setInlineBackendInput(e.target.value);
-                      if (inlineBackendError) setInlineBackendError(null);
-                    }}
-                    placeholder="https://your-webos-server.onrender.com"
-                    className={`flex-1 h-9 px-3 rounded-lg border text-[12.5px] outline-none ${
-                      isDark
-                        ? 'bg-[#292a2d] border-white/15 text-white focus:border-[#8ab4f8]'
-                        : 'bg-white border-black/15 text-[#202124] focus:border-[#1a73e8]'
-                    }`}
-                  />
-                  <button
-                    type="submit"
-                    className="h-9 px-3.5 rounded-lg bg-[#1a73e8] hover:bg-[#1765cc] text-white text-[12.5px] font-medium cursor-pointer shrink-0 transition"
-                  >
-                    Connect &amp; Reload
-                  </button>
-                </div>
-                {inlineBackendError && (
-                  <p className="text-[11.5px] text-red-500">{inlineBackendError}</p>
-                )}
-              </form>
-            )}
+                <Zap size={13} />
+                <span>No-Backend Apps &amp; File Viewer</span>
+              </button>
+            </div>
 
             <div
               className={`pt-3 border-t flex flex-wrap items-center justify-between gap-2 text-[11.5px] ${
@@ -825,23 +769,13 @@ export const UnblockedWebReader: React.FC<UnblockedWebReaderProps> = ({
               >
                 Try embedded frame anyway
               </button>
-              <div className="flex items-center gap-3">
-                <button
-                  type="button"
-                  onClick={() => setShowInlineBackendBox((v) => !v)}
-                  className="inline-flex items-center gap-1 text-[#1a73e8] dark:text-[#8ab4f8] hover:underline font-medium cursor-pointer"
-                >
-                  <Settings size={12} />
-                  <span>{showInlineBackendBox ? 'Hide Backend Setup' : 'Connect Backend Server'}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onNavigate('chrome://settings/proxy', 'Settings')}
-                  className="hover:underline cursor-pointer"
-                >
-                  Proxy Settings
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() => onNavigate('chrome://settings/proxy', 'Settings')}
+                className="hover:underline cursor-pointer"
+              >
+                Proxy Settings
+              </button>
             </div>
           </div>
         </div>

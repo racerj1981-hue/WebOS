@@ -217,9 +217,6 @@ import {
   type ChromePageNote,
   type ChromeWorkspace,
 } from '../../utils/chromePowerSuite';
-import { useProBilling } from '../../utils/billingClient';
-import type { ProFeatureId } from '../../utils/monetization';
-import { ProUpgradeModal } from '../ProUpgradeModal';
 
 type Tab = BrowserTabState;
 
@@ -483,10 +480,7 @@ export const BrowserApp: React.FC<{
   const [sidePanelTab, setSidePanelTab] = useState<'bookmarks' | 'reading' | 'history' | 'notes'>('bookmarks');
   const [sidePanelFilter, setSidePanelFilter] = useState<string>('');
 
-  // Chrome Power Suite & WebOS Pro Billing State
-  const proBilling = useProBilling();
-  const [showProModal, setShowProModal] = useState<boolean>(false);
-  const [proHighlightFeature, setProHighlightFeature] = useState<ProFeatureId | null>(null);
+  // Chrome Power Suite State (100% Free & Unlocked)
   const [showCommandPalette, setShowCommandPalette] = useState<boolean>(false);
   const [verticalTabsMode, setVerticalTabsMode] = useState<boolean>(false);
   const [showPerformanceHud, setShowPerformanceHud] = useState<boolean>(true);
@@ -496,11 +490,6 @@ export const BrowserApp: React.FC<{
   const [workspaces, setWorkspaces] = useState<ChromeWorkspace[]>(() => loadSavedWorkspaces());
   const [activeWorkspaceId, setActiveWorkspaceId] = useState<string | null>(null);
   const [pageNotes, setPageNotes] = useState<ChromePageNote[]>(() => loadPageNotes());
-
-  const openProUpgradeFor = (feature?: ProFeatureId) => {
-    setProHighlightFeature(feature ?? null);
-    setShowProModal(true);
-  };
 
   // Menus & Modals
   const [showChromeMenu, setShowChromeMenu] = useState<boolean>(false);
@@ -1063,10 +1052,6 @@ export const BrowserApp: React.FC<{
   };
 
   const handleCapturePageSnapshot = () => {
-    if (!proBilling.canUse('page_capture_hud')) {
-      openProUpgradeFor('page_capture_hud');
-      return;
-    }
     const safeHost = (activeTab.title || 'webpage').replace(/[^a-z0-9-_]+/gi, '_').slice(0, 36);
     const fileName = `snapshot_${safeHost}_${Date.now().toString().slice(-4)}.html`;
     const htmlSummary = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${activeTab.title}</title></head><body><h1>${activeTab.title}</h1><p>Captured URL: <a href="${activeTab.url}">${activeTab.url}</a></p><p>Captured at: ${new Date().toISOString()}</p></body></html>`;
@@ -2603,10 +2588,6 @@ export const BrowserApp: React.FC<{
           onPointerDown={(e) => e.stopPropagation()}
           onClick={(e) => {
             e.stopPropagation();
-            if (!verticalTabsMode && !proBilling.canUse('unlimited_workspaces')) {
-              openProUpgradeFor('unlimited_workspaces');
-              return;
-            }
             setVerticalTabsMode((v) => !v);
           }}
           className={`mb-1 mr-1 w-7 h-7 rounded-full flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
@@ -2616,7 +2597,7 @@ export const BrowserApp: React.FC<{
               ? 'bg-white/[0.08] hover:bg-white/[0.16] text-neutral-200'
               : 'bg-[#a8c7fa]/35 hover:bg-[#a8c7fa]/65 text-[#041e49]'
           }`}
-          title="Vertical Tabs & Workspaces (Pro)"
+          title="Vertical Tabs & Workspaces"
           aria-label="Toggle Vertical Tabs and Workspaces"
         >
           <PanelLeft size={13} />
@@ -4376,10 +4357,7 @@ export const BrowserApp: React.FC<{
                     <div className="flex items-center gap-2 min-w-0">
                       <Moon size={14} className="text-indigo-500 shrink-0" />
                       <div className="min-w-0">
-                        <div className="text-xs font-medium flex items-center gap-1">
-                          <span>Dark Reader (Force Dark)</span>
-                          {!proBilling.isPro && <Lock size={10} className="text-amber-500" />}
-                        </div>
+                        <div className="text-xs font-medium">Dark Reader (Force Dark)</div>
                         <div className="text-[10px] opacity-65">Universal dark mode on light websites</div>
                       </div>
                     </div>
@@ -4387,13 +4365,7 @@ export const BrowserApp: React.FC<{
                       type="checkbox"
                       data-testid="linwize-dark-reader-toggle"
                       checked={forceDarkReader}
-                      onChange={(e) => {
-                        if (e.target.checked && !proBilling.canUse('dark_reader_pro')) {
-                          openProUpgradeFor('dark_reader_pro');
-                          return;
-                        }
-                        setForceDarkReader(e.target.checked);
-                      }}
+                      onChange={(e) => setForceDarkReader(e.target.checked)}
                       className="accent-[#1a73e8] w-4 h-4 cursor-pointer shrink-0"
                     />
                   </label>
@@ -4402,10 +4374,7 @@ export const BrowserApp: React.FC<{
                 {/* Stealth User-Agent Spoofer & Referer Privacy */}
                 <div className="flex flex-col gap-1.5 p-2.5 rounded-xl bg-black/[0.04] dark:bg-white/[0.05]">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-medium flex items-center gap-1">
-                      <span>Stealth User-Agent</span>
-                      {!proBilling.isPro && <Lock size={10} className="text-amber-500" />}
-                    </span>
+                    <span className="text-xs font-medium">Stealth User-Agent</span>
                     <label className="flex items-center gap-1.5 text-[10px] opacity-80 cursor-pointer">
                       <input
                         type="checkbox"
@@ -4422,10 +4391,6 @@ export const BrowserApp: React.FC<{
                     value={userAgentPreset}
                     onChange={(e) => {
                       const nextPreset = e.target.value as UserAgentPreset;
-                      if (nextPreset !== 'chrome-desktop' && !proBilling.canUse('stealth_ua_spoofer')) {
-                        openProUpgradeFor('stealth_ua_spoofer');
-                        return;
-                      }
                       void updateLinwizeEngineConfig({ userAgentPreset: nextPreset });
                     }}
                     className="w-full px-2.5 py-1.5 rounded-lg border border-neutral-300 dark:border-neutral-600 bg-white dark:bg-[#202124] text-xs outline-none focus:border-[#1a73e8]"
@@ -4856,40 +4821,14 @@ export const BrowserApp: React.FC<{
             {showMediaSpeedPopover && (
               <ChromeMediaSpeedPopover
                 isDark={isDarkTheme}
-                isPro={proBilling.isPro}
                 playbackRate={mediaPlaybackRate}
                 cinemaDimmer={cinemaDimmer}
                 onChangeSpeed={(rate) => applyPlaybackRateToActiveTab(rate)}
                 onToggleCinema={() => setCinemaDimmer((v) => !v)}
-                onRequirePro={() => {
-                  setShowMediaSpeedPopover(false);
-                  openProUpgradeFor('media_speed_booster');
-                }}
                 onClose={() => setShowMediaSpeedPopover(false)}
               />
             )}
           </div>
-
-          {/* WebOS Pro Upgrade / Active Crown Badge */}
-          <button
-            type="button"
-            data-testid="chrome-pro-upgrade-btn"
-            onClick={(e) => {
-              e.stopPropagation();
-              closeAllChromePopovers();
-              openProUpgradeFor();
-            }}
-            className={`h-6 px-2 mx-0.5 rounded-full text-[10px] font-semibold flex items-center gap-1 transition cursor-pointer ${
-              proBilling.isPro
-                ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30'
-                : 'bg-gradient-to-r from-amber-400 to-orange-500 text-white shadow-2xs hover:brightness-105'
-            }`}
-            title={proBilling.isPro ? 'WebOS Pro Active' : 'Upgrade to WebOS Pro'}
-            aria-label={proBilling.isPro ? 'WebOS Pro Active' : 'Upgrade to WebOS Pro'}
-          >
-            <Crown size={11} />
-            <span>{proBilling.isPro ? 'PRO' : 'Pro'}</span>
-          </button>
 
           {/* Clickable Chrome Profile Avatar or Authentic Chrome Incognito Pill */}
           <div className="relative">
@@ -5581,7 +5520,6 @@ export const BrowserApp: React.FC<{
         {verticalTabsMode && (
           <ChromeVerticalTabsSidebar
             isDark={isDarkTheme}
-            isPro={proBilling.isPro}
             tabs={tabs}
             activeTabId={activeTab.id}
             workspaces={workspaces}
@@ -5598,7 +5536,6 @@ export const BrowserApp: React.FC<{
             onSaveWorkspace={handleSaveCurrentWorkspace}
             onLoadWorkspace={handleLoadWorkspace}
             onDeleteWorkspace={handleDeleteWorkspace}
-            onRequirePro={() => openProUpgradeFor('unlimited_workspaces')}
             onCollapse={() => setVerticalTabsMode(false)}
           />
         )}
@@ -7155,7 +7092,6 @@ export const BrowserApp: React.FC<{
       {showPerformanceHud && (
         <ChromePerformanceHudBar
           isDark={isDarkTheme}
-          isPro={proBilling.isPro}
           engineLabel={
             activeViewMode === 'proxy'
               ? 'Stealth Proxy v5'
@@ -7181,7 +7117,7 @@ export const BrowserApp: React.FC<{
           onToggleDevTools={() => setShowDevTools((v) => !v)}
           onOpenCommandPalette={() => setShowCommandPalette(true)}
           onCaptureSnapshot={handleCapturePageSnapshot}
-          onOpenProModal={() => openProUpgradeFor()}
+          onOpenZeroBackendHub={() => navigateTo('chrome://apps', 'Zero-Backend Web Apps')}
           onClose={() => setShowPerformanceHud(false)}
         />
       )}
@@ -7190,14 +7126,24 @@ export const BrowserApp: React.FC<{
       <ChromeCommandPalette
         isOpen={showCommandPalette}
         isDark={isDarkTheme}
-        isPro={proBilling.isPro}
         items={[
+          {
+            id: 'act-serverless-apps',
+            label: 'Zero-Backend Web Apps, Image Converter & Offline Tools',
+            category: 'Action',
+            subtitle: 'Embeddable apps, Image Studio, JSON/Crypto toolkit, Markdown & YouTube embedder',
+          },
+          {
+            id: 'act-playground',
+            label: 'Open Live HTML / CSS / JS Playground',
+            category: 'Action',
+            subtitle: 'Code & preview web pages offline inside Chrome (chrome://playground)',
+          },
           {
             id: 'act-vertical-tabs',
             label: verticalTabsMode ? 'Switch to Horizontal Tabs' : 'Enable Vertical Tabs & Workspaces',
             category: 'Action',
-            subtitle: 'Sidebar tab strip with saved tab sessions',
-            proOnly: true,
+            subtitle: 'Sidebar tab strip with unlimited saved tab sessions',
           },
           {
             id: 'act-devtools',
@@ -7217,33 +7163,24 @@ export const BrowserApp: React.FC<{
             label: 'Open Video Speed & Cinema Controller',
             category: 'Action',
             subtitle: 'Adjust real YouTube & HTML5 video speed (0.5x – 3x)',
-            proOnly: true,
           },
           {
             id: 'act-capture',
             label: 'Capture Page Snapshot to Downloads',
             category: 'Action',
             subtitle: 'Export an HTML snapshot of the active tab',
-            proOnly: true,
           },
           {
             id: 'act-dark-reader',
             label: forceDarkReader ? 'Disable Force Dark Reader' : 'Enable Force Dark Reader',
             category: 'Action',
             subtitle: 'Force dark theme across bright websites',
-            proOnly: true,
           },
           {
             id: 'act-hud',
             label: showPerformanceHud ? 'Hide Performance Status HUD' : 'Show Performance Status HUD',
             category: 'Action',
             subtitle: 'Bottom bar with Shield, Zoom, Speed & DevTools',
-          },
-          {
-            id: 'act-pro',
-            label: proBilling.isPro ? 'Manage WebOS Pro Membership' : 'Upgrade to WebOS Pro',
-            category: 'Action',
-            subtitle: 'Unlock Chrome Shield Pro, Workspaces, Speed Booster & Themes',
           },
           ...tabs.map<ChromeCommandItem>((t) => ({
             id: `tab:${t.id}`,
@@ -7265,12 +7202,12 @@ export const BrowserApp: React.FC<{
           })),
         ]}
         onSelect={(item) => {
-          if (item.id === 'act-vertical-tabs') {
-            if (!verticalTabsMode && !proBilling.canUse('unlimited_workspaces')) {
-              openProUpgradeFor('unlimited_workspaces');
-            } else {
-              setVerticalTabsMode((v) => !v);
-            }
+          if (item.id === 'act-serverless-apps') {
+            navigateTo('chrome://apps', 'Zero-Backend Web Apps');
+          } else if (item.id === 'act-playground') {
+            navigateTo('chrome://playground', 'Live Web Playground');
+          } else if (item.id === 'act-vertical-tabs') {
+            setVerticalTabsMode((v) => !v);
           } else if (item.id === 'act-devtools') {
             setShowDevTools((v) => !v);
           } else if (item.id === 'act-notes') {
@@ -7281,15 +7218,9 @@ export const BrowserApp: React.FC<{
           } else if (item.id === 'act-capture') {
             handleCapturePageSnapshot();
           } else if (item.id === 'act-dark-reader') {
-            if (!forceDarkReader && !proBilling.canUse('dark_reader_pro')) {
-              openProUpgradeFor('dark_reader_pro');
-            } else {
-              setForceDarkReader((v) => !v);
-            }
+            setForceDarkReader((v) => !v);
           } else if (item.id === 'act-hud') {
             setShowPerformanceHud((v) => !v);
-          } else if (item.id === 'act-pro') {
-            openProUpgradeFor();
           } else if (item.id.startsWith('tab:')) {
             const tid = item.id.slice(4);
             const target = tabs.find((t) => t.id === tid);
@@ -7306,16 +7237,6 @@ export const BrowserApp: React.FC<{
           }
         }}
         onClose={() => setShowCommandPalette(false)}
-      />
-
-      {/* 17. WebOS Pro Paid Upgrade Modal (Stripe Checkout) */}
-      <ProUpgradeModal
-        isOpen={showProModal}
-        isDark={isDarkTheme}
-        entitlement={proBilling.entitlement}
-        billingConfig={proBilling.config}
-        highlightedFeature={proHighlightFeature}
-        onClose={() => setShowProModal(false)}
       />
     </div>
   );
