@@ -53,8 +53,8 @@ import {
 import {
   isBareYouTubeShortsUrl,
   extractShortsQueueFromLockups,
-  buildYouTubeShortsRedirectProxyPath,
   isShortsVideoPlaybackNoiseRequest,
+  isYouTubeNoiseModulePath,
 } from './src/utils/youtubeShorts';
 import {
   rewriteMetaRefreshTags,
@@ -3992,7 +3992,7 @@ function getCompactedProxyBridgeTail(): string {
       try { video.volume = Math.max(0, Math.min(1, systemVolume / 100)); } catch (e) {}
       video.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;background:#000;object-fit:' + (isShortsMode ? 'cover' : 'contain') + ';cursor:pointer;';
       video.addEventListener('error', function() {
-        if (mode === 'stream') renderEmbedPlayer(true);
+        if (mode === 'stream') renderEmbedPlayer(false);
       });
 
       // Build authentic YouTube HTML5 Video Player chrome (ytp-chrome-bottom)
@@ -4656,13 +4656,13 @@ function getCompactedProxyBridgeTail(): string {
               hls.on(window.Hls.Events.ERROR, function(_ev, data) {
                 if (data && data.fatal && mode === 'stream') {
                   try { hls.destroy(); } catch (e) {}
-                  renderEmbedPlayer(true);
+                  renderEmbedPlayer(false);
                 }
               });
               return;
             }
           } catch (e) {}
-          if (mode === 'stream') renderEmbedPlayer(true);
+          if (mode === 'stream') renderEmbedPlayer(false);
         };
         if (window.Hls) {
           attachHls();
@@ -4672,7 +4672,7 @@ function getCompactedProxyBridgeTail(): string {
           hlsScript.src = encodeStealthClient('https://cdn.jsdelivr.net/npm/hls.js@1/dist/hls.min.js');
           hlsScript.onload = attachHls;
           hlsScript.onerror = function() {
-            if (mode === 'stream') renderEmbedPlayer(true);
+            if (mode === 'stream') renderEmbedPlayer(false);
           };
           (document.head || document.documentElement).appendChild(hlsScript);
         }
@@ -4813,55 +4813,13 @@ function getCompactedProxyBridgeTail(): string {
       }
     }
 
-    // Mount 100% Linewize-safe YouTube playback: try cloaked stream player first (authentic
-    // YouTube HTML5 chrome + /s/vplay stream), falling back cleanly to cloaked /c/ embed player
-    // so youtube.com is never contacted directly on restricted networks.
-    var loadingBadge = document.createElement('div');
-    loadingBadge.setAttribute('data-linwize-media', 'true');
-    loadingBadge.style.cssText = 'position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,0.34);pointer-events:none;';
-    loadingBadge.innerHTML = '<div style="width:46px;height:46px;border-radius:50%;border:3px solid rgba(255,255,255,0.28);border-top-color:#fff;animation:linwizeYtSpin 0.8s linear infinite;"></div>';
-    if (!document.getElementById('linwize-yt-spin-kf')) {
-      var spinStyle = document.createElement('style');
-      spinStyle.id = 'linwize-yt-spin-kf';
-      spinStyle.textContent = '@keyframes linwizeYtSpin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }';
-      (document.head || document.documentElement).appendChild(spinStyle);
-    }
-    wrap.appendChild(loadingBadge);
+    // Mount the real official YouTube player directly from the user's browser first
+    // (avoids datacenter LOGIN_REQUIRED bot-checks and stalled custom HLS overlays).
+    // If embedding is disabled (error 101/150/152/153) or filtered on a restricted network,
+    // renderEmbedPlayer automatically falls back to /s/vinfo stream or cloaked /c/ embed.
     target.appendChild(wrap);
     mountedVideoId = videoId;
-
-    (function startStealthYouTubePlayback() {
-      var settled = false;
-      var ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-      var timer = setTimeout(function() {
-        if (settled || !wrap.isConnected || mountedVideoId !== videoId) return;
-        settled = true;
-        if (ctrl) { try { ctrl.abort(); } catch (e) {} }
-        renderEmbedPlayer(true);
-      }, 3600);
-      fetch(streamInfoUrl, ctrl ? { signal: ctrl.signal } : undefined)
-        .then(function(r) { return r.ok ? r.json() : null; })
-        .then(function(info) {
-          if (settled || !wrap.isConnected || mountedVideoId !== videoId) return;
-          settled = true;
-          clearTimeout(timer);
-          if (info && info.available && info.streamEndpoint) {
-            renderStreamVideo(info.streamEndpoint, false);
-          } else if (info && info.available && info.isHls && info.hlsEndpoint) {
-            renderStreamVideo(info.hlsEndpoint, true);
-          } else {
-            // Try official YouTube player from user's own browser IP (avoids datacenter LOGIN_REQUIRED),
-            // with automatic 3.5s fallback to cloaked /c/ embed if filtered by Linewize.
-            renderEmbedPlayer(false);
-          }
-        })
-        .catch(function() {
-          if (settled || !wrap.isConnected || mountedVideoId !== videoId) return;
-          settled = true;
-          clearTimeout(timer);
-          renderEmbedPlayer(false);
-        });
-    })();
+    renderEmbedPlayer(false);
 
     if (isShortsMode) {
       try {
@@ -8382,10 +8340,10 @@ async function handleProxyRequest(
           parsedTarget.pathname.startsWith('/pagead/') ||
           parsedTarget.pathname.startsWith('/generate_204') ||
           parsedTarget.pathname.startsWith('/ptracking') ||
-          parsedTarget.pathname.startsWith('/Md=')))
+          isYouTubeNoiseModulePath(parsedTarget.pathname)))
     ) {
       res.setHeader('Access-Control-Allow-Origin', '*');
-      if (parsedTarget.pathname.startsWith('/Md=')) {
+      if (isYouTubeNoiseModulePath(parsedTarget.pathname)) {
         res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
         res.status(200).send('/* noop */');
         return;
@@ -8419,7 +8377,7 @@ async function handleProxyRequest(
         }
         const shortsQueue = extractShortsQueueFromLockups(lockups, 12);
         const targetProxyPath = shortsQueue[0]
-          ? buildYouTubeShortsRedirectProxyPath(shortsQueue[0].videoId)
+          ? encodeStealthProxyUrl(`https://www.youtube.com/shorts/${shortsQueue[0].videoId}`)
           : null;
         if (targetProxyPath) {
           res.redirect(302, targetProxyPath);
@@ -9603,7 +9561,7 @@ async function startServer() {
   app.set('trust proxy', 1);
   app.use((req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Referrer-Policy', 'no-referrer');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     res.setHeader('X-DNS-Prefetch-Control', 'off');
     res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=()');
     const reqPath = req.path || '';
@@ -10083,7 +10041,7 @@ async function startServer() {
       }
 
       res.setHeader('Access-Control-Allow-Origin', '*');
-      res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+      res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
       res.status(upstream.status);
       res.setHeader('Content-Type', upstream.headers.get('content-type') || info.mimeType || 'video/mp4');
       res.setHeader('Accept-Ranges', upstream.headers.get('accept-ranges') || 'bytes');

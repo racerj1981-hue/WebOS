@@ -15,6 +15,8 @@ import {
   shouldMountYouTubeShortsPlayer,
   shouldShowFallbackShortsNav,
   isShortsVideoPlaybackNoiseRequest,
+  isYouTubeNoiseModulePath,
+  buildYouTubeDirectEmbedUrl,
 } from './youtubeShorts';
 
 describe('youtubeShorts utilities', () => {
@@ -305,5 +307,30 @@ describe('youtubeShorts utilities', () => {
       -1
     );
   });
+
+  it('detects YouTube /Md= closure module probes on root and /shorts sub-routes', () => {
+    assert.equal(isYouTubeNoiseModulePath('/Md=1/m=QlbBce'), true);
+    assert.equal(isYouTubeNoiseModulePath('/shorts/Md=1/m=QlbBce,De8mUc'), true);
+    assert.equal(isYouTubeNoiseModulePath('/watch/Md=1/m=abc'), true);
+    assert.equal(isYouTubeNoiseModulePath('/s/player/abc/base.js'), false);
+    assert.equal(isYouTubeNoiseModulePath('/youtubei/v1/browse'), false);
+  });
+
+  it('builds official YouTube direct embed URLs with clean parameters', () => {
+    assert.equal(
+      buildYouTubeDirectEmbedUrl('dQw4w9WgXcQ'),
+      'https://www.youtube.com/embed/dQw4w9WgXcQ?autoplay=1&controls=1&rel=0&playsinline=1&fs=1&modestbranding=1'
+    );
+    assert.equal(
+      buildYouTubeDirectEmbedUrl('dQw4w9WgXcQ', {
+        enableJsApi: true,
+        origin: 'https://webos-v4ud.onrender.com',
+        muted: true,
+      }),
+      'https://www.youtube.com/embed/dQw4w9WgXcQ?autoplay=1&controls=1&rel=0&playsinline=1&fs=1&modestbranding=1&enablejsapi=1&origin=https%3A%2F%2Fwebos-v4ud.onrender.com&mute=1'
+    );
+    assert.equal(buildYouTubeDirectEmbedUrl('invalid'), null);
+  });
 });
+
 

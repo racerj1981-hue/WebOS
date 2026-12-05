@@ -863,6 +863,33 @@ test('resolveCloakedRelativeAssetUrl maps GitHub Webpack chunks to github.github
   );
 });
 
+test('patchGameSdkJavaScript resolves CrazyGames domainData host lookup cleanly for Render/custom proxy domains', () => {
+  const sampleBundle =
+    'function r(e){let t=[{host:"www.crazygames.com",locale:"en-US"},{host:"www.crazygames.nl",locale:"nl-NL"}];if("localhost"===e)return t.find(x=>"en-US"===x.locale);let n=t.find(x=>x.host===e);return n||(console.error(`[domainData] missing host config ${e}`),t.find(x=>"en-US"===x.locale))}';
+  const patched = patchGameSdkJavaScript(
+    sampleBundle,
+    'https://builds.crazygames.com/portal-web/_next/static/chunks/pages/_app-31ab777189c2ab3d.js'
+  );
+  assert.notEqual(patched, sampleBundle);
+  const errors: string[] = [];
+  const lookup = new Function(
+    'console',
+    `${patched}; return r;`
+  )({
+    error: (...args: unknown[]) => errors.push(args.join(' ')),
+  }) as (host: string) => { host: string; locale: string };
+
+  assert.deepEqual(lookup('webos-v4ud.onrender.com'), {
+    host: 'www.crazygames.com',
+    locale: 'en-US',
+  });
+  assert.deepEqual(lookup('www.crazygames.nl'), {
+    host: 'www.crazygames.nl',
+    locale: 'nl-NL',
+  });
+  assert.equal(errors.length, 0);
+});
+
 test('resolveKnownUpstreamAssetOrigin routes YouTube asset/API paths unambiguously regardless of prior site', () => {
   assert.equal(
     resolveKnownUpstreamAssetOrigin('/s/player/05692067/www-player.css'),

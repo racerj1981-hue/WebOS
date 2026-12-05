@@ -1564,6 +1564,18 @@ export function patchGameSdkJavaScript(jsCode: string, upstreamUrl: string): str
         '["__linwize_never_local__"]'
       );
     }
+    if (
+      (host === 'crazygames.com' || host.endsWith('.crazygames.com')) &&
+      jsCode.includes('[domainData] missing host config')
+    ) {
+      return jsCode.replace(
+        /(["']localhost["']\s*===\s*([a-zA-Z_$][\w$]*)|([a-zA-Z_$][\w$]*)\s*===\s*["']localhost["'])/g,
+        (_m, _full: string, rhsVar?: string, lhsVar?: string) => {
+          const v = rhsVar || lhsVar || 'e';
+          return `("localhost"===${v}||!/crazygames/i.test(String(${v}||"")))`;
+        }
+      );
+    }
   } catch {
     return jsCode;
   }

@@ -301,3 +301,40 @@ export function isShortsVideoPlaybackNoiseRequest(
   }
 }
 
+/**
+ * Detects YouTube's internal closure-compiler `/Md=...` probe paths whether requested
+ * at root (`/Md=1/m=...`) or relative to a sub-route (`/shorts/Md=1/m=...`).
+ */
+export function isYouTubeNoiseModulePath(pathname: string): boolean {
+  const path = String(pathname || '');
+  return /(?:^|\/)Md=/.test(path);
+}
+
+/**
+ * Builds the real official YouTube embed player URL (`https://www.youtube.com/embed/<id>`)
+ * with clean playback parameters and optional JS API origin when same-origin top-framed.
+ */
+export function buildYouTubeDirectEmbedUrl(
+  videoId: string,
+  options?: { enableJsApi?: boolean; origin?: string; muted?: boolean }
+): string | null {
+  const clean = String(videoId || '').trim();
+  if (!isValidYouTubeVideoId(clean)) return null;
+  const params = new URLSearchParams({
+    autoplay: '1',
+    controls: '1',
+    rel: '0',
+    playsinline: '1',
+    fs: '1',
+    modestbranding: '1',
+  });
+  if (options?.enableJsApi && options?.origin) {
+    params.set('enablejsapi', '1');
+    params.set('origin', options.origin);
+  }
+  if (options?.muted) {
+    params.set('mute', '1');
+  }
+  return `https://www.youtube.com/embed/${encodeURIComponent(clean)}?${params.toString()}`;
+}
+

@@ -239,6 +239,7 @@ export const ZeroBackendAppsHub: React.FC<{
                   src={ytEmbed.embedUrl}
                   title="Official YouTube Video Player"
                   className="w-full h-full border-0"
+                  referrerPolicy="strict-origin-when-cross-origin"
                   allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
                   allowFullScreen
                 />
