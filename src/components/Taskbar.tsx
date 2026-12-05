@@ -709,18 +709,18 @@ export const Taskbar: React.FC<TaskbarProps> = ({
 
   const micaTaskbarBg = isFloatingTaskbar
     ? isDark
-      ? 'bg-[#202020] border border-[#353535] text-neutral-100 shadow-[0_12px_32px_rgba(0,0,0,0.48)]'
-      : 'bg-[#f3f3f3] border border-[#dcdcdc] text-neutral-900 shadow-[0_12px_30px_rgba(0,0,0,0.14)]'
+      ? 'win11-acrylic border border-white/[0.11] text-neutral-100 shadow-[0_14px_36px_rgba(0,0,0,0.52)]'
+      : 'win11-acrylic border border-black/[0.08] text-neutral-900 shadow-[0_12px_32px_rgba(0,0,0,0.14)]'
     : isDark
-    ? 'bg-[#202020] border-t border-[#323232] text-neutral-100'
-    : 'bg-[#f3f3f3] border-t border-[#e0e0e0] text-neutral-900';
+    ? 'win11-acrylic border-t border-white/[0.09] text-neutral-100'
+    : 'win11-acrylic border-t border-black/[0.075] text-neutral-900';
 
   const flyoutPopoverBg = isDark
-    ? 'bg-[#2c2c2c] border-[#3d3d3d] text-neutral-100 shadow-[0_16px_38px_rgba(0,0,0,0.56)]'
-    : 'bg-[#f9f9f9] border-[#dcdcdc] text-neutral-900 shadow-[0_14px_34px_rgba(0,0,0,0.16)]';
+    ? 'win11-acrylic border-white/[0.11] text-neutral-100 shadow-[0_18px_42px_rgba(0,0,0,0.62)]'
+    : 'win11-acrylic border-black/[0.09] text-neutral-900 shadow-[0_16px_38px_rgba(0,0,0,0.18)]';
 
   const activePillClass =
-    'bg-white hover:bg-[#fafafa] dark:bg-[#333333] dark:hover:bg-[#3d3d3d] border border-[#dcdcdc] border-b-[#cfcfcf] dark:border-[#424242] dark:border-t-[#4c4c4c] shadow-[0_1px_2px_rgba(0,0,0,0.04)] dark:shadow-none';
+    'bg-white/75 hover:bg-white/90 dark:bg-white/[0.095] dark:hover:bg-white/[0.135] border border-black/[0.065] border-b-black/[0.12] dark:border-white/[0.09] dark:border-t-white/[0.15] shadow-[0_1px_2px_rgba(0,0,0,0.045)] dark:shadow-none';
 
   const [isHovered, setIsHovered] = useState<boolean>(false);
   const isAnyFlyoutOpen =
@@ -1244,10 +1244,10 @@ export const Taskbar: React.FC<TaskbarProps> = ({
               data-testid="taskbar-search-pill"
               onClick={onToggleSearch}
               onMouseMove={handleFluentRevealMove}
-              className={`group win11-reveal h-[32px] w-9 md:w-[196px] md:pl-3 md:pr-2.5 mx-0.5 rounded-full flex items-center justify-center md:justify-between gap-2 border transition-[background-color,border-color,box-shadow] duration-120 cursor-pointer ${
+              className={`group win11-reveal h-[32px] w-9 md:w-[206px] md:pl-3 md:pr-2.5 mx-0.5 rounded-full flex items-center justify-center md:justify-between gap-2 border transition-[background-color,border-color,box-shadow] duration-120 cursor-pointer ${
                 isSearchOpen
-                  ? 'bg-white dark:bg-[#2f2f2f] border-[#bdbdbd] dark:border-[#525252] shadow-[0_1px_4px_rgba(0,0,0,0.08)]'
-                  : 'bg-[#fcfcfc] hover:bg-white dark:bg-[#2b2b2b] dark:hover:bg-[#353535] border-[#d6d6d6] border-b-[#c2c2c2] hover:border-[#c4c4c4] hover:shadow-[0_1px_4px_rgba(0,0,0,0.08)] dark:border-[#3e3e3e] dark:border-t-[#4c4c4c] dark:hover:border-[#525252] shadow-[0_1px_2px_rgba(0,0,0,0.03)] dark:shadow-none'
+                  ? 'bg-white/95 dark:bg-white/[0.13] border-black/[0.12] dark:border-white/[0.18] shadow-[0_1px_4px_rgba(0,0,0,0.08)]'
+                  : 'bg-white/75 hover:bg-white/92 dark:bg-white/[0.08] dark:hover:bg-white/[0.12] border-black/[0.08] border-b-black/[0.14] hover:border-black/[0.12] hover:shadow-[0_1px_4px_rgba(0,0,0,0.07)] dark:border-white/[0.09] dark:border-t-white/[0.16] dark:hover:border-white/[0.16] shadow-[0_1px_2px_rgba(0,0,0,0.03)] dark:shadow-none'
               }`}
               title="Search (Win+S)"
               aria-label="Search"
@@ -1366,10 +1366,10 @@ export const Taskbar: React.FC<TaskbarProps> = ({
                                 onAeroPeekWindowChange?.(null);
                                 onToggleMinimizeWindow(winItem.id);
                               }}
-                              className={`group/card w-[220px] rounded-[8px] border shadow-[0_16px_38px_rgba(0,0,0,0.28)] p-2.5 cursor-pointer transition-[background-color,border-color,box-shadow,transform] duration-120 hover:-translate-y-[1px] ${
+                              className={`group/card w-[220px] rounded-[8px] border win11-acrylic shadow-[0_16px_38px_rgba(0,0,0,0.28)] p-2.5 cursor-pointer transition-[background-color,border-color,box-shadow,transform] duration-120 hover:-translate-y-[1px] ${
                                 isDark
-                                  ? 'bg-[#2c2c2c] border-[#3d3d3d] text-neutral-100 hover:bg-[#343434] hover:border-[#525252]'
-                                  : 'bg-[#f9f9f9] border-[#d6d6d6] text-neutral-900 hover:bg-white hover:border-[#bdbdbd] hover:shadow-[0_18px_42px_rgba(0,0,0,0.22)]'
+                                  ? 'border-white/[0.11] text-neutral-100 hover:border-white/[0.20]'
+                                  : 'border-black/[0.09] text-neutral-900 hover:border-black/[0.16] hover:shadow-[0_18px_42px_rgba(0,0,0,0.22)]'
                               }`}
                             >
                               <div className="flex items-center justify-between gap-1.5 mb-2">
@@ -1528,10 +1528,10 @@ export const Taskbar: React.FC<TaskbarProps> = ({
                         </div>
                       ) : (
                         <div
-                          className={`px-2.5 py-1.5 rounded-[6px] border shadow-[0_6px_18px_rgba(0,0,0,0.18)] text-[11.5px] font-normal whitespace-nowrap pointer-events-none ${
+                          className={`px-2.5 py-1.5 rounded-[6px] border win11-acrylic shadow-[0_6px_18px_rgba(0,0,0,0.18)] text-[11.5px] font-normal whitespace-nowrap pointer-events-none ${
                             isDark
-                              ? 'bg-[#2c2c2c] border-[#3d3d3d] text-neutral-100'
-                              : 'bg-[#fafafa] border-[#dcdcdc] text-neutral-800'
+                              ? 'border-white/[0.11] text-neutral-100'
+                              : 'border-black/[0.09] text-neutral-800'
                           }`}
                         >
                           {displayAppTitle}

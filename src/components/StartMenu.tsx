@@ -514,13 +514,15 @@ export const StartMenu: React.FC<StartMenuProps> = ({
   };
 
   const micaBg = isDark
-    ? 'bg-[#202020] border-[#383838] text-neutral-100 shadow-[0_28px_68px_-12px_rgba(0,0,0,0.78),0_4px_16px_rgba(0,0,0,0.42)]'
-    : 'bg-[#f3f3f3] border-[#d6d6d6] text-neutral-900 shadow-[0_28px_64px_-12px_rgba(0,0,0,0.22),0_4px_14px_rgba(0,0,0,0.08)]';
+    ? 'win11-acrylic border-white/[0.11] text-neutral-100 shadow-[0_28px_68px_-12px_rgba(0,0,0,0.78),0_4px_16px_rgba(0,0,0,0.42)]'
+    : 'win11-acrylic border-black/[0.09] text-neutral-900 shadow-[0_28px_64px_-12px_rgba(0,0,0,0.22),0_4px_14px_rgba(0,0,0,0.08)]';
 
-  const bottomBg = isDark ? 'bg-[#1a1a1a] border-[#303030]' : 'bg-[#eaeaea] border-[#dcdcdc]';
+  const bottomBg = isDark
+    ? 'bg-black/[0.24] border-white/[0.07]'
+    : 'bg-black/[0.035] border-black/[0.065]';
   const popoverBg = isDark
-    ? 'bg-[#2c2c2c] border-[#3d3d3d] text-neutral-100'
-    : 'bg-[#f9f9f9] border-[#dcdcdc] text-neutral-900';
+    ? 'win11-acrylic border-white/[0.11] text-neutral-100'
+    : 'win11-acrylic border-black/[0.09] text-neutral-900';
 
   return (
     <div
@@ -544,7 +546,7 @@ export const StartMenu: React.FC<StartMenuProps> = ({
       >
       {/* Top Search Input (Authentic Windows 11 24H2 Pill Search Bar) */}
       <div className="px-8 pt-6 pb-4">
-        <div className="relative flex items-center bg-white dark:bg-[#1f1f1f] rounded-full border border-black/[0.09] border-b-black/[0.18] dark:border-white/[0.09] dark:border-b-white/[0.18] focus-within:border-b-[#0067c0] dark:focus-within:border-b-[#60cdff] shadow-[0_1px_2px_rgba(0,0,0,0.04)] win11-start-search px-4 h-[34px] transition-colors">
+        <div className="relative flex items-center bg-white/88 dark:bg-[#1f2026]/85 rounded-full border border-black/[0.09] border-b-black/[0.18] dark:border-white/[0.10] dark:border-b-white/[0.18] focus-within:border-b-[#0067c0] dark:focus-within:border-b-[#60cdff] shadow-[0_1px_2px_rgba(0,0,0,0.04)] win11-start-search px-4 h-[34px] transition-colors">
           <Search size={14} strokeWidth={2} className="-scale-x-100 text-neutral-600 dark:text-neutral-300 mr-2.5 shrink-0" />
           <input
             type="text"

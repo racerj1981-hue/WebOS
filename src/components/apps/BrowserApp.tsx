@@ -484,7 +484,7 @@ export const BrowserApp: React.FC<{
   // Chrome Power Suite State (100% Free & Unlocked)
   const [showCommandPalette, setShowCommandPalette] = useState<boolean>(false);
   const [verticalTabsMode, setVerticalTabsMode] = useState<boolean>(false);
-  const [showPerformanceHud, setShowPerformanceHud] = useState<boolean>(true);
+  const [showPerformanceHud, setShowPerformanceHud] = useState<boolean>(false);
   const [showMediaSpeedPopover, setShowMediaSpeedPopover] = useState<boolean>(false);
   const [mediaPlaybackRate, setMediaPlaybackRate] = useState<number>(1);
   const [cinemaDimmer, setCinemaDimmer] = useState<boolean>(false);
@@ -3496,8 +3496,8 @@ export const BrowserApp: React.FC<{
                     />
                   </div>
 
-                  {/* Universal Site Render Engine Switcher (Proxy / Direct / Mobile / Archive / Reader / Source) */}
-                  {isProxiedSite && (
+                  {/* Universal Site Render Engine Switcher (shown when non-default engine or menu open) */}
+                  {isProxiedSite && (activeViewMode !== 'proxy' || showEngineMenu) && (
                     <div className="relative shrink-0">
                       <button
                         type="button"
@@ -3608,31 +3608,14 @@ export const BrowserApp: React.FC<{
                     </div>
                   )}
 
-                  {/* Chrome Reading Mode Toggle inside Omnibox */}
-                  {isProxiedSite && (
-                    <button
-                      type="button"
-                      data-testid="chrome-reader-btn"
-                      onClick={() => setActiveViewMode(activeViewMode === 'reader' ? 'proxy' : 'reader')}
-                      className={`p-1 rounded-full transition shrink-0 cursor-pointer ${
-                        activeViewMode === 'reader'
-                          ? 'bg-[#1a73e8]/15 text-[#1a73e8] dark:text-[#8ab4f8]'
-                          : 'hover:bg-black/5 dark:hover:bg-white/10 text-neutral-500 dark:text-neutral-400'
-                      }`}
-                      title={activeViewMode === 'reader' ? 'Exit Reading mode' : 'Enter Reading mode'}
-                      aria-label="Toggle reading mode"
-                    >
-                      <BookOpen size={13} />
-                    </button>
-                  )}
-
-                  {/* Chrome Live Google Translate Button + Popover inside Omnibox */}
+                  {/* Chrome Live Google Translate Button + Popover (shown when active/open) */}
                   {isProxiedSite && activeViewMode === 'proxy' && (() => {
                     const trState: TranslateTabState = translateByTab[activeTab.id] || {
                       status: 'idle',
                       targetLang: 'es',
                       count: 0,
                     };
+                    if (!showTranslatePopover && trState.status !== 'translated') return null;
                     return (
                       <div className="relative shrink-0">
                         <button
@@ -3667,7 +3650,7 @@ export const BrowserApp: React.FC<{
                     );
                   })()}
 
-                  {/* Chrome Password Autofill / Save Key inside Omnibox */}
+                  {/* Chrome Password Autofill / Save Key inside Omnibox (only when site has saved/pending credentials) */}
                   {isProxiedSite && (() => {
                     const matchingPws = savedPasswords.filter(
                       (p) =>
@@ -3676,6 +3659,7 @@ export const BrowserApp: React.FC<{
                           activeOriginKey.toLowerCase().includes(p.site.toLowerCase().replace(/^www\./, '')))
                     );
                     const hasHighlight = Boolean(pendingPasswordCapture) || matchingPws.length > 0;
+                    if (!hasHighlight && !showAutofillPopover) return null;
                     return (
                       <div className="relative shrink-0">
                         <button
@@ -3719,75 +3703,24 @@ export const BrowserApp: React.FC<{
                     );
                   })()}
 
-                  {/* 1-Click Install Website as Native Windows 11 App */}
-                  {isProxiedSite && /^https?:\/\//i.test(activeTab.url) && (
-                    <button
-                      type="button"
-                      data-testid="chrome-install-app-btn"
-                      onClick={() => {
-                        let host = 'Web App';
-                        try {
-                          host = new URL(activeTab.url).hostname.replace(/^www\./i, '');
-                        } catch {}
-                        const cleanTitle =
-                          (activeTab.title && activeTab.title !== 'New Tab'
-                            ? activeTab.title.split(/\s[-|·—]\s/)[0].trim()
-                            : '') ||
-                          host.split('.')[0].replace(/^\w/, (c) => c.toUpperCase());
-                        const pkg = parseDownloadedPackage(
-                          `${cleanTitle}Setup.exe`,
-                          '',
-                          activeTab.url,
-                          activeTab.url
-                        );
-                        const installed = installCustomApp(
-                          {
-                            ...pkg,
-                            appName: cleanTitle,
-                            launchUrl: activeTab.url,
-                            sourceUrl: activeTab.url,
-                            faviconUrl:
-                              activeTab.favicon ||
-                              resolveFaviconUrl(host),
-                          },
-                          { showOnDesktop: true }
-                        );
-                        setJustInstalledAppName(installed.name);
-                        window.setTimeout(() => setJustInstalledAppName(null), 2600);
-                        onLaunchCustomApp?.(installed);
-                      }}
-                      className="p-1 rounded-full hover:bg-black/5 dark:hover:bg-white/10 text-neutral-500 dark:text-neutral-400 hover:text-[#1a73e8] dark:hover:text-[#8ab4f8] transition shrink-0 cursor-pointer"
-                      title={`Install ${activeTab.title || 'this site'} as a Windows 11 app`}
-                      aria-label="Install as Windows 11 app"
-                    >
-                      <MonitorDown size={13.5} />
-                    </button>
-                  )}
-
-                  {/* Share & QR Code Popover Button inside Omnibox */}
-                  {activeTab.type !== 'home' && (
+                  {/* Share & QR Code Popover (triggered from Chrome 3-dot menu > Save and share) */}
+                  {activeTab.type !== 'home' && showSharePopover && (
                     <div className="relative shrink-0">
                       <button
                         type="button"
                         data-testid="chrome-share-btn"
                         onClick={(e) => {
                           e.stopPropagation();
-                          const next = !showSharePopover;
-                          closeAllChromePopovers();
-                          setShowSharePopover(next);
+                          setShowSharePopover(false);
                         }}
-                        className={`p-1 rounded-full transition shrink-0 cursor-pointer ${
-                          showSharePopover
-                            ? 'bg-[#1a73e8]/15 text-[#1a73e8] dark:text-[#8ab4f8]'
-                            : 'hover:bg-black/5 dark:hover:bg-white/10 text-neutral-500 dark:text-neutral-400'
-                        }`}
+                        className="p-1 rounded-full transition shrink-0 cursor-pointer bg-[#1a73e8]/15 text-[#1a73e8] dark:text-[#8ab4f8]"
                         title="Share this page & create QR code"
                         aria-label="Share this page"
                       >
                         <Share2 size={13} />
                       </button>
 
-                      {showSharePopover && (() => {
+                      {(() => {
                         const qrMatrix = encodeQrMatrix(activeTab.url);
                         const qrSize = qrMatrix.length;
                         const quiet = 2;
@@ -4488,47 +4421,27 @@ export const BrowserApp: React.FC<{
             )}
           </div>
 
-          {/* Split-Screen Dual Pane Toggle */}
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              if (splitTabId) {
+          {/* Split-Screen Dual Pane Toggle (shown only when split-screen is active) */}
+          {splitTabId && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
                 setSplitTabId(null);
-              } else {
-                const other = tabs.find((t) => t.id !== activeTab.id);
-                if (other) {
-                  setSplitTabId(other.id);
-                } else {
-                  const id = 'tab-split-' + Date.now();
-                  const newTab: Tab = {
-                    id,
-                    title: 'New Tab',
-                    url: 'chrome://newtab',
-                    type: 'home',
-                    historyStack: ['chrome://newtab'],
-                    historyIndex: 0,
-                  };
-                  setTabs((prev) => [...prev, newTab]);
-                  setSplitTabId(id);
-                }
-              }
-            }}
-            className={`w-7 h-7 rounded-full flex items-center justify-center transition cursor-pointer ${
-              splitTabId
-                ? 'bg-[#1a73e8]/15 text-[#1a73e8] dark:text-[#8ab4f8]'
-                : 'hover:bg-black/[0.06] dark:hover:bg-white/[0.1]'
-            }`}
-            title={splitTabId ? 'Exit split-screen view' : 'Split-screen view'}
-            aria-label="Toggle split-screen view"
-          >
-            <Columns2 size={15} />
-          </button>
+              }}
+              className="w-7 h-7 rounded-full flex items-center justify-center transition cursor-pointer bg-[#1a73e8]/15 text-[#1a73e8] dark:text-[#8ab4f8]"
+              title="Exit split-screen view"
+              aria-label="Exit split-screen view"
+            >
+              <Columns2 size={15} />
+            </button>
+          )}
 
-          {/* Global Media Controls Hub (Chrome Toolbar Music Note) */}
+          {/* Global Media Controls Hub (Chrome Toolbar Music Note — shown when audio is playing, like real Chrome) */}
           {(() => {
             const mediaTabs = tabs.filter((t) => t.type === 'web' || t.isAudible || t.isMuted);
             const audibleCount = tabs.filter((t) => t.isAudible && !t.isMuted).length;
+            if (audibleCount === 0 && !showMediaHubPopover) return null;
             return (
               <div className="relative">
                 <button
@@ -4785,55 +4698,37 @@ export const BrowserApp: React.FC<{
             )}
           </div>
 
-          {/* Command Palette Trigger (Ctrl+K) */}
-          <button
-            type="button"
-            data-testid="chrome-command-palette-btn"
-            onClick={(e) => {
-              e.stopPropagation();
-              closeAllChromePopovers();
-              setShowCommandPalette(true);
-            }}
-            className="w-7 h-7 rounded-full flex items-center justify-center hover:bg-black/[0.06] dark:hover:bg-white/[0.1] transition cursor-pointer"
-            title="Chrome Command Palette (Ctrl+K)"
-            aria-label="Open Command Palette"
-          >
-            <Command size={14} />
-          </button>
-
-          {/* Video Speed & Cinema Controller Trigger */}
-          <div className="relative">
-            <button
-              type="button"
-              data-testid="chrome-speed-controller-btn"
-              onClick={(e) => {
-                e.stopPropagation();
-                const next = !showMediaSpeedPopover;
-                closeAllChromePopovers();
-                setShowMediaSpeedPopover(next);
-              }}
-              className={`h-7 px-1.5 rounded-full flex items-center justify-center gap-0.5 text-[10px] font-semibold transition cursor-pointer ${
-                mediaPlaybackRate !== 1 || cinemaDimmer
-                  ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
-                  : 'hover:bg-black/[0.06] dark:hover:bg-white/[0.1]'
-              }`}
-              title="Video Speed & Cinema Controller (YouTube & HTML5 Video)"
-              aria-label="Video Speed Controller"
-            >
-              <Gauge size={13} />
-              {mediaPlaybackRate !== 1 && <span>{mediaPlaybackRate}x</span>}
-            </button>
-            {showMediaSpeedPopover && (
-              <ChromeMediaSpeedPopover
-                isDark={isDarkTheme}
-                playbackRate={mediaPlaybackRate}
-                cinemaDimmer={cinemaDimmer}
-                onChangeSpeed={(rate) => applyPlaybackRateToActiveTab(rate)}
-                onToggleCinema={() => setCinemaDimmer((v) => !v)}
-                onClose={() => setShowMediaSpeedPopover(false)}
-              />
-            )}
-          </div>
+          {/* Video Speed & Cinema Controller Indicator (shown only when speed != 1x, cinema dimmer on, or popover open) */}
+          {(mediaPlaybackRate !== 1 || cinemaDimmer || showMediaSpeedPopover) && (
+            <div className="relative">
+              <button
+                type="button"
+                data-testid="chrome-speed-controller-btn"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  const next = !showMediaSpeedPopover;
+                  closeAllChromePopovers();
+                  setShowMediaSpeedPopover(next);
+                }}
+                className="h-7 px-1.5 rounded-full flex items-center justify-center gap-0.5 text-[10px] font-semibold transition cursor-pointer bg-amber-500/15 text-amber-600 dark:text-amber-400"
+                title="Video Speed & Cinema Controller (YouTube & HTML5 Video)"
+                aria-label="Video Speed Controller"
+              >
+                <Gauge size={13} />
+                {mediaPlaybackRate !== 1 && <span>{mediaPlaybackRate}x</span>}
+              </button>
+              {showMediaSpeedPopover && (
+                <ChromeMediaSpeedPopover
+                  isDark={isDarkTheme}
+                  playbackRate={mediaPlaybackRate}
+                  cinemaDimmer={cinemaDimmer}
+                  onChangeSpeed={(rate) => applyPlaybackRateToActiveTab(rate)}
+                  onToggleCinema={() => setCinemaDimmer((v) => !v)}
+                  onClose={() => setShowMediaSpeedPopover(false)}
+                />
+              )}
+            </div>
+          )}
 
           {/* Clickable Chrome Profile Avatar or Authentic Chrome Incognito Pill */}
           <div className="relative">

@@ -338,3 +338,54 @@ export function buildYouTubeDirectEmbedUrl(
   return `https://www.youtube.com/embed/${encodeURIComponent(clean)}?${params.toString()}`;
 }
 
+/**
+ * Distinguishes silent background Google auth/session probe URLs (which can safely
+ * return an empty stub inside a proxy frame) from interactive Google/YouTube
+ * Sign-In navigations (which often include `passive=true` alongside `ec=` or
+ * `action_handle_signin=true` and must be forwarded upstream so users can sign in).
+ */
+export function isPassiveGoogleAuthProbeUrl(rawUrl: string): boolean {
+  if (!rawUrl || typeof rawUrl !== 'string') return false;
+  try {
+    const parsed = new URL(rawUrl);
+    const host = parsed.hostname.toLowerCase();
+    const path = parsed.pathname;
+
+    if (host === 'accounts.youtube.com' && path.startsWith('/accounts/CheckConnection')) {
+      return true;
+    }
+
+    if (host === 'accounts.google.com') {
+      if (
+        path.startsWith('/_/bscframe') ||
+        path.startsWith('/gsi/status') ||
+        path.startsWith('/gsi/log')
+      ) {
+        return true;
+      }
+
+      if (path.startsWith('/ServiceLogin') && parsed.searchParams.get('passive') === 'true') {
+        const continueParam = (parsed.searchParams.get('continue') || '').toLowerCase();
+        if (
+          continueParam.includes('feature=passive') ||
+          continueParam.includes('passive_login') ||
+          continueParam.includes('checkconnection')
+        ) {
+          return true;
+        }
+        if (
+          parsed.searchParams.has('ec') ||
+          continueParam.includes('action_handle_signin=true')
+        ) {
+          return false;
+        }
+        return continueParam.trim().length === 0;
+      }
+    }
+
+    return false;
+  } catch {
+    return false;
+  }
+}
+

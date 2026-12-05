@@ -17,6 +17,7 @@ import {
   isShortsVideoPlaybackNoiseRequest,
   isYouTubeNoiseModulePath,
   buildYouTubeDirectEmbedUrl,
+  isPassiveGoogleAuthProbeUrl,
 } from './youtubeShorts';
 
 describe('youtubeShorts utilities', () => {
@@ -330,6 +331,27 @@ describe('youtubeShorts utilities', () => {
       'https://www.youtube.com/embed/dQw4w9WgXcQ?autoplay=1&controls=1&rel=0&playsinline=1&fs=1&modestbranding=1&enablejsapi=1&origin=https%3A%2F%2Fwebos-v4ud.onrender.com&mute=1'
     );
     assert.equal(buildYouTubeDirectEmbedUrl('invalid'), null);
+  });
+
+  it('allows interactive YouTube Sign-In URLs while catching silent passive Google auth probes', () => {
+    const ytSignInUrl =
+      'https://accounts.google.com/ServiceLogin?service=youtube&uilel=3&passive=true&continue=https%3A%2F%2Fwww.youtube.com%2Fsignin%3Faction_handle_signin%3Dtrue%26app%3Ddesktop%26hl%3Den%26next%3Dhttps%253A%252F%252Fwww.youtube.com%252F&hl=en&ec=65620';
+    assert.equal(isPassiveGoogleAuthProbeUrl(ytSignInUrl), false);
+    assert.equal(
+      isPassiveGoogleAuthProbeUrl('https://accounts.google.com/v3/signin/identifier?service=youtube&flowName=GlifWebSignIn'),
+      false
+    );
+    assert.equal(isPassiveGoogleAuthProbeUrl('https://accounts.google.com/_/bscframe'), true);
+    assert.equal(isPassiveGoogleAuthProbeUrl('https://accounts.google.com/gsi/status?client_id=123'), true);
+    assert.equal(isPassiveGoogleAuthProbeUrl('https://accounts.google.com/gsi/log'), true);
+    assert.equal(isPassiveGoogleAuthProbeUrl('https://accounts.youtube.com/accounts/CheckConnection?pmpo=https%3A%2F%2Fwww.youtube.com'), true);
+    assert.equal(
+      isPassiveGoogleAuthProbeUrl(
+        'https://accounts.google.com/ServiceLogin?service=youtube&passive=true&continue=https%3A%2F%2Fwww.youtube.com%2Fsignin%3Ffeature%3Dpassive'
+      ),
+      true
+    );
+    assert.equal(isPassiveGoogleAuthProbeUrl('https://accounts.google.com/ServiceLogin?passive=true'), true);
   });
 });
 

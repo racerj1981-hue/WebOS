@@ -646,83 +646,19 @@ export const VSCodeIcon: React.FC<IconProps> = ({ className = '', size = 32 }) =
   </svg>
 );
 
-export const PaintIcon: React.FC<IconProps> = ({ className = '', size = 32 }) => {
-  const uid = React.useId().replace(/:/g, '');
-  return (
-    <svg width={size} height={size} viewBox="0 0 48 48" fill="none" className={`select-none ${className}`} aria-hidden="true">
-      <defs>
-        <linearGradient id={`pnt-pal-${uid}`} x1="6" y1="8" x2="39" y2="41" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#FFFFFF" />
-          <stop offset="58%" stopColor="#EDF4FB" />
-          <stop offset="100%" stopColor="#C8D9EC" />
-        </linearGradient>
-        <linearGradient id={`pnt-handle-${uid}`} x1="27" y1="6" x2="43" y2="23" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#60CDFF" />
-          <stop offset="55%" stopColor="#0078D4" />
-          <stop offset="100%" stopColor="#00529B" />
-        </linearGradient>
-        <linearGradient id={`pnt-ferrule-${uid}`} x1="24" y1="17" x2="31" y2="25" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#F8FAFC" />
-          <stop offset="100%" stopColor="#94A3B8" />
-        </linearGradient>
-        <radialGradient id={`pnt-red-${uid}`} cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(13.4 19.6) scale(5)">
-          <stop offset="0%" stopColor="#FF7A7A" />
-          <stop offset="60%" stopColor="#EF4444" />
-          <stop offset="100%" stopColor="#B91C1C" />
-        </radialGradient>
-        <radialGradient id={`pnt-amb-${uid}`} cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(19.9 13.3) scale(5)">
-          <stop offset="0%" stopColor="#FDE047" />
-          <stop offset="60%" stopColor="#F59E0B" />
-          <stop offset="100%" stopColor="#C2410C" />
-        </radialGradient>
-        <radialGradient id={`pnt-grn-${uid}`} cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(28.3 14.2) scale(5)">
-          <stop offset="0%" stopColor="#6EE7B7" />
-          <stop offset="60%" stopColor="#10B981" />
-          <stop offset="100%" stopColor="#047857" />
-        </radialGradient>
-        <radialGradient id={`pnt-pur-${uid}`} cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(13.9 29.3) scale(5)">
-          <stop offset="0%" stopColor="#C4B5FD" />
-          <stop offset="60%" stopColor="#8B5CF6" />
-          <stop offset="100%" stopColor="#5B21B6" />
-        </radialGradient>
-      </defs>
-      {/* Subtle 3D elevation drop shadow */}
-      <path
-        d="M23.5 9.5C13.3 9.5 5.5 17.1 5.5 26.5C5.5 35.5 12.8 42 20.8 42C23.5 42 25 40.2 25 38.3C25 36.6 24.4 35.3 26 34.3C27.6 33.3 30.8 34.2 34 33.1C38.8 31.5 42 27.7 42 22.7C42 15 33.8 9.5 23.5 9.5Z"
-        fill="#0F172A"
-        fillOpacity="0.16"
-      />
-      {/* Sculpted 3D Ceramic Windows 11 Paint Palette */}
-      <path
-        d="M23.5 8C13.3 8 5.5 15.6 5.5 25C5.5 34 12.8 40.5 20.8 40.5C23.5 40.5 25 38.7 25 36.8C25 35.1 24.4 33.8 26 32.8C27.6 31.8 30.8 32.7 34 31.6C38.8 30 42 26.2 42 21.2C42 13.5 33.8 8 23.5 8Z"
-        fill={`url(#pnt-pal-${uid})`}
-        stroke="#94A3B8"
-        strokeOpacity="0.55"
-        strokeWidth="1"
-      />
-      {/* Glossy 3D Acrylic Paint Dabs with specular catchlights */}
-      <circle cx="14.5" cy="21" r="3.7" fill={`url(#pnt-red-${uid})`} />
-      <circle cx="13.4" cy="19.8" r="1.1" fill="#FFFFFF" fillOpacity="0.55" />
-      <circle cx="21" cy="14.5" r="3.6" fill={`url(#pnt-amb-${uid})`} />
-      <circle cx="19.9" cy="13.3" r="1.05" fill="#FFFFFF" fillOpacity="0.58" />
-      <circle cx="29.5" cy="15.5" r="3.5" fill={`url(#pnt-grn-${uid})`} />
-      <circle cx="28.4" cy="14.4" r="1.0" fill="#FFFFFF" fillOpacity="0.55" />
-      <circle cx="15" cy="30.5" r="3.4" fill={`url(#pnt-pur-${uid})`} />
-      <circle cx="14" cy="29.4" r="1.0" fill="#FFFFFF" fillOpacity="0.55" />
-      {/* Iconic angled Fluent Paintbrush */}
-      <path
-        d="M41.8 6.8C43.1 8.1 43.1 10.2 41.8 11.5L31.4 21.9L26.7 17.2L37.1 6.8C38.4 5.5 40.5 5.5 41.8 6.8Z"
-        fill={`url(#pnt-handle-${uid})`}
-      />
-      <path d="M26.7 17.2L31.4 21.9L28.6 24.7L23.9 20L26.7 17.2Z" fill={`url(#pnt-ferrule-${uid})`} />
-      <path
-        d="M23.9 20L28.6 24.7C27.2 27.8 24.4 29.1 21.2 28.6C22.2 25.8 22.3 22.6 23.9 20Z"
-        fill="#0EA5E9"
-      />
-      <path d="M23.4 25.6C24.2 24.7 25.4 24.2 26.2 24.6" stroke="#BAE6FD" strokeWidth="1" strokeLinecap="round" />
-    </svg>
-  );
-};
+export const PaintIcon: React.FC<IconProps> = ({ className = '', size = 32 }) => (
+  <img
+    src={resolvePublicAssetUrl('/assets/aistudio/images__42__d1daf715.png')}
+    alt="Paint"
+    width={size}
+    height={size}
+    className={`object-contain select-none drop-shadow-xs ${className}`}
+    style={{ width: `${size}px`, height: `${size}px` }}
+    loading="eager"
+    decoding="sync"
+    draggable={false}
+  />
+);
 
 export const SolitaireIcon: React.FC<IconProps> = ({ className = '', size = 32 }) => (
   <svg width={size} height={size} viewBox="0 0 48 48" fill="none" className={`select-none ${className}`} aria-hidden="true">

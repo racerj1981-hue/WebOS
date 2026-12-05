@@ -143,11 +143,11 @@ export const CalendarFlyout: React.FC<CalendarFlyoutProps> = ({
   };
 
   const cardAcrylicBg = isDark
-    ? 'bg-[#242424] border-[#383838] text-neutral-100 shadow-[0_24px_56px_-12px_rgba(0,0,0,0.72)]'
-    : 'bg-[#f3f3f3] border-[#dcdcdc] text-neutral-900 shadow-[0_22px_52px_-12px_rgba(0,0,0,0.20)]';
+    ? 'win11-acrylic border-white/[0.11] text-neutral-100 shadow-[0_24px_56px_-12px_rgba(0,0,0,0.72)]'
+    : 'win11-acrylic border-black/[0.09] text-neutral-900 shadow-[0_22px_52px_-12px_rgba(0,0,0,0.20)]';
 
-  const headerSolidBg = isDark ? 'bg-[#1c1c1c] border-[#333333]' : 'bg-[#e8e8e8] border-[#dcdcdc]';
-  const footerSolidBg = isDark ? 'bg-[#1c1c1c] border-[#333333]' : 'bg-[#e8e8e8] border-[#dcdcdc]';
+  const headerSolidBg = isDark ? 'bg-black/[0.22] border-white/[0.07]' : 'bg-black/[0.03] border-black/[0.065]';
+  const footerSolidBg = isDark ? 'bg-black/[0.22] border-white/[0.07]' : 'bg-black/[0.03] border-black/[0.065]';
   const accentFill = isDark ? '#60CDFF' : 'var(--win-accent)';
   const accentTextClass = isDark ? 'text-[#111111]' : 'text-white';
 

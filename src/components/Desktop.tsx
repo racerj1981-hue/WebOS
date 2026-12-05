@@ -1807,7 +1807,7 @@ export const Desktop: React.FC<DesktopProps> = ({
           data-desktop-context-menu="true"
           onClick={(e) => e.stopPropagation()}
           onMouseLeave={() => setActiveDesktopSubmenu(null)}
-          className="fixed w-[236px] p-1 rounded-[8px] border border-[#dcdcdc] dark:border-[#3d3d3d] bg-[#f9f9f9] dark:bg-[#2c2c2c] shadow-[0_16px_40px_rgba(0,0,0,0.20)] dark:shadow-[0_20px_48px_rgba(0,0,0,0.58)] z-50 text-[12.5px] flex flex-col gap-0.5 win11-menu-pop text-neutral-900 dark:text-neutral-100"
+          className="fixed w-[236px] p-1 rounded-[8px] border border-black/[0.09] dark:border-white/[0.11] win11-acrylic shadow-[0_16px_40px_rgba(0,0,0,0.20)] dark:shadow-[0_20px_48px_rgba(0,0,0,0.58)] z-50 text-[12.5px] flex flex-col gap-0.5 win11-menu-pop text-neutral-900 dark:text-neutral-100"
           style={{
             top: Math.min(contextMenu.y, window.innerHeight - 280),
             left: Math.min(contextMenu.x, window.innerWidth - 252),
@@ -1836,7 +1836,7 @@ export const Desktop: React.FC<DesktopProps> = ({
               <div
                 className={`absolute top-0 ${
                   contextMenu.x > window.innerWidth - 440 ? 'right-full mr-1' : 'left-full ml-1'
-                } w-52 p-1 rounded-[8px] border border-[#dcdcdc] dark:border-[#3d3d3d] bg-[#f9f9f9] dark:bg-[#2b2b2b] shadow-[0_14px_34px_rgba(0,0,0,0.22)] flex flex-col gap-0.5 z-50 win11-menu-pop`}
+                } w-52 p-1 rounded-[8px] border border-black/[0.09] dark:border-white/[0.11] win11-acrylic shadow-[0_14px_34px_rgba(0,0,0,0.22)] flex flex-col gap-0.5 z-50 win11-menu-pop`}
               >
                 {(['large', 'medium', 'small'] as const).map((sz) => (
                   <button

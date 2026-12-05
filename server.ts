@@ -55,6 +55,7 @@ import {
   extractShortsQueueFromLockups,
   isShortsVideoPlaybackNoiseRequest,
   isYouTubeNoiseModulePath,
+  isPassiveGoogleAuthProbeUrl,
 } from './src/utils/youtubeShorts';
 import {
   rewriteMetaRefreshTags,
@@ -2017,34 +2018,10 @@ function getCompactedProxyBridgeTail(): string {
     }, false);
   } catch (e) {}
 
-  // Hook TrustedTypes createPolicy so dynamic TrustedScriptURLs (e.g. /s/player/.../base.js) get proxied cleanly
-  try {
-    if (window.trustedTypes && typeof window.trustedTypes.createPolicy === 'function') {
-      var origCreatePolicy = window.trustedTypes.createPolicy.bind(window.trustedTypes);
-      window.trustedTypes.createPolicy = function(policyName, policyRules) {
-        if (policyRules && typeof policyRules === 'object') {
-          var wrappedRules = {};
-          for (var k in policyRules) {
-            if (Object.prototype.hasOwnProperty.call(policyRules, k)) {
-              wrappedRules[k] = policyRules[k];
-            }
-          }
-          if (typeof policyRules.createScriptURL === 'function') {
-            var origCSURL = policyRules.createScriptURL;
-            wrappedRules.createScriptURL = function(input) {
-              var rawScript = extractUrlLike(input);
-              var proxied = rawScript ? toProxiedEndpoint(rawScript) : input;
-              var args = Array.prototype.slice.call(arguments);
-              args[0] = proxied;
-              return origCSURL.apply(this, args);
-            };
-          }
-          return origCreatePolicy(policyName, wrappedRules);
-        }
-        return origCreatePolicy(policyName, policyRules);
-      };
-    }
-  } catch (e) {}
+  // Preserve real upstream URLs inside TrustedScriptURL objects so YouTube/Google WIZ
+  // module loaders (which slice TrustedScriptURL.toString() around "_/js/" to derive
+  // lazy bundle URLs like m=late,app) compute valid paths; actual DOM sinks (script.src,
+  // setAttribute, Worker, iframe.src) unwrap and proxy TrustedScriptURL values right at assignment.
 
   function isSilencedTelemetryEndpoint(rawUrl) {
     if (!rawUrl || typeof rawUrl !== 'string') return false;
@@ -2553,17 +2530,23 @@ function getCompactedProxyBridgeTail(): string {
         if (isNestedIframe && (lowerName === 'sandbox' || lowerName === 'csp' || lowerName === 'credentialless')) {
           return;
         }
-        if (typeof value === 'string') {
+        var attrStrVal =
+          typeof value === 'string'
+            ? value
+            : value && typeof value === 'object'
+              ? extractUrlLike(value)
+              : null;
+        if (typeof attrStrVal === 'string') {
           if (lowerName === 'target' && (this.tagName === 'A' || this.tagName === 'FORM')) {
-            var lowTarget = value.trim().toLowerCase();
+            var lowTarget = attrStrVal.trim().toLowerCase();
             if (lowTarget === '_top' || lowTarget === '_parent') {
               value = '_self';
             }
           } else if (isNestedIframe && lowerName === 'allow') {
             value = ${JSON.stringify(PLAYABLE_IFRAME_ALLOW_POLICY)};
           } else if (isNestedIframe && lowerName === 'srcdoc') {
-            value = rewriteFragmentUrls(value);
-          } else if (lowerName === 'loading' && value.toLowerCase() === 'lazy') {
+            value = rewriteFragmentUrls(attrStrVal);
+          } else if (lowerName === 'loading' && attrStrVal.toLowerCase() === 'lazy') {
             value = 'eager';
           } else if (
             lowerName === 'src' ||
@@ -2583,18 +2566,18 @@ function getCompactedProxyBridgeTail(): string {
               lowerName === 'data-background-image' ||
               lowerName === 'data-image' ||
               lowerName === 'data-hi-res-src') &&
-              /^(?:https?:)?\\/\\/|^(?:\\/|\\.\\/|\\.\\.\\/)/i.test(value.trim()))
+              /^(?:https?:)?\\/\\/|^(?:\\/|\\.\\/|\\.\\.\\/)/i.test(attrStrVal.trim()))
           ) {
-            value = toProxiedEndpoint(value);
+            value = toProxiedEndpoint(attrStrVal);
             if (isNestedIframe && lowerName === 'src') {
               try {
                 origSetAttribute.call(this, 'allow', ${JSON.stringify(PLAYABLE_IFRAME_ALLOW_POLICY)});
               } catch (e) {}
             }
           } else if (lowerName === 'srcset' || lowerName === 'data-srcset' || lowerName === 'data-lazy_srcset' || lowerName === 'imagesrcset') {
-            value = rewriteSrcsetValue(value);
-          } else if (lowerName === 'style' && (value.indexOf('url(') !== -1 || value.indexOf('image-set(') !== -1)) {
-            value = rewriteStyleUrlValue(value);
+            value = rewriteSrcsetValue(attrStrVal);
+          } else if (lowerName === 'style' && (attrStrVal.indexOf('url(') !== -1 || attrStrVal.indexOf('image-set(') !== -1)) {
+            value = rewriteStyleUrlValue(attrStrVal);
           }
         }
       }
@@ -2622,11 +2605,17 @@ function getCompactedProxyBridgeTail(): string {
             }
           : desc.get,
         set: function(val) {
+          var rawPropVal =
+            typeof val === 'string'
+              ? val
+              : val && typeof val === 'object'
+                ? extractUrlLike(val)
+                : null;
           if (
-            typeof val === 'string' &&
+            typeof rawPropVal === 'string' &&
             !(this.hasAttribute && (this.hasAttribute('data-linwize-embed') || this.hasAttribute('data-linwize-embed-child')))
           ) {
-            val = mapper(val);
+            val = mapper(rawPropVal);
           }
           return desc.set.call(this, val);
         }
@@ -2655,11 +2644,17 @@ function getCompactedProxyBridgeTail(): string {
         enumerable: iframeDesc.enumerable,
         get: iframeDesc.get,
         set: function(val) {
+          var rawIframeVal =
+            typeof val === 'string'
+              ? val
+              : val && typeof val === 'object'
+                ? extractUrlLike(val)
+                : null;
           if (
-            typeof val === 'string' &&
+            typeof rawIframeVal === 'string' &&
             !(this.hasAttribute && (this.hasAttribute('data-linwize-embed') || this.hasAttribute('data-linwize-embed-child')))
           ) {
-            val = toProxiedEndpoint(val);
+            val = toProxiedEndpoint(rawIframeVal);
             try {
               if (this.hasAttribute && this.hasAttribute('sandbox')) {
                 this.removeAttribute('sandbox');
@@ -8434,14 +8429,7 @@ async function handleProxyRequest(
       }
     }
 
-    if (
-      (parsedTarget.hostname === 'accounts.google.com' &&
-        (parsedTarget.pathname.startsWith('/_/bscframe') ||
-          parsedTarget.pathname.startsWith('/gsi/status') ||
-          parsedTarget.pathname.startsWith('/gsi/log') ||
-          (parsedTarget.pathname.startsWith('/ServiceLogin') && parsedTarget.searchParams.get('passive') === 'true'))) ||
-      (parsedTarget.hostname === 'accounts.youtube.com' && parsedTarget.pathname.startsWith('/accounts/CheckConnection'))
-    ) {
+    if (isPassiveGoogleAuthProbeUrl(finalUrl)) {
       res.setHeader('Access-Control-Allow-Origin', '*');
       if (parsedTarget.pathname.startsWith('/gsi/')) {
         res.status(200).json({});

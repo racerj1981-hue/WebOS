@@ -655,11 +655,11 @@ export const WindowFrame: React.FC<WindowFrameProps> = React.memo(({
 
   const micaBg = isDark
     ? effectiveActive
-      ? 'bg-[#202020] text-neutral-100'
-      : 'bg-[#1c1c1c] text-neutral-400'
+      ? 'win11-mica-window text-neutral-100'
+      : 'bg-[#1d1d1f]/95 text-neutral-400'
     : effectiveActive
-    ? 'bg-[#f3f3f3] text-neutral-900'
-    : 'bg-[#eaeaea] text-neutral-600';
+    ? 'win11-mica-window text-neutral-900'
+    : 'bg-[#ededef]/95 text-neutral-600';
 
   const isFullyHidden = win.isMinimized && minPhase === 'minimized' && !isClosing;
   const openCloseMotion = computeWindowOpenCloseMotion(win.isMaximized);
