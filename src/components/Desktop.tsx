@@ -1271,8 +1271,8 @@ export const Desktop: React.FC<DesktopProps> = ({
     }
   };
 
-  const sizeClass = iconSize === 'small' ? 'w-[76px] h-[78px] text-[10px]' : iconSize === 'large' ? 'w-[98px] h-[104px] text-xs' : 'w-[84px] h-[90px] text-[11px]';
-  const iconPixel = iconSize === 'small' ? 32 : iconSize === 'large' ? 52 : 42;
+  const sizeClass = iconSize === 'small' ? 'w-[76px] h-[78px] text-[11px]' : iconSize === 'large' ? 'w-[98px] h-[104px] text-[12.5px]' : 'w-[82px] h-[88px] text-[12px]';
+  const iconPixel = iconSize === 'small' ? 32 : iconSize === 'large' ? 52 : 44;
   const shortcutArrowSize = iconSize === 'small' ? 11 : iconSize === 'large' ? 15 : 13;
   const desktopPerfFlags = resolvePerformanceFlags(settings);
   useEffect(() => {
@@ -1455,7 +1455,7 @@ export const Desktop: React.FC<DesktopProps> = ({
                     className="w-full h-[20px] px-1 py-0 text-[11px] leading-[18px] text-center bg-white dark:bg-[#1e1e1e] text-neutral-900 dark:text-white rounded-[3px] border border-[var(--win-accent)] outline-none shadow-sm box-border"
                   />
                 ) : (
-                  <span className="text-white [text-shadow:0_1px_2px_rgba(0,0,0,0.92),0_0_4px_rgba(0,0,0,0.62),0_1px_1px_rgba(0,0,0,0.75)] leading-[14px] font-normal tracking-[-0.005em] line-clamp-2 px-0.5 pointer-events-none">
+                  <span className="text-white [text-shadow:0_1px_2px_rgba(0,0,0,0.92),0_0_4px_rgba(0,0,0,0.58),0_1px_1px_rgba(0,0,0,0.72)] leading-[15px] font-normal tracking-[-0.005em] line-clamp-2 px-0.5 pointer-events-none">
                     {displayName}
                   </span>
                 )}
@@ -1671,7 +1671,7 @@ export const Desktop: React.FC<DesktopProps> = ({
           ) : (
             <div
               data-top-snap-peek="true"
-              className="w-40 h-5 rounded-b-[10px] border-x border-b border-black/[0.12] dark:border-white/[0.14] bg-[#f4f4f4]/90 dark:bg-[#242424]/90 win11-acrylic shadow-md flex items-center justify-center pointer-events-none"
+              className="w-40 h-5 rounded-b-[10px] border-x border-b border-[#d6d6d6] dark:border-[#3d3d3d] bg-[#f3f3f3] dark:bg-[#242424] win11-acrylic shadow-md flex items-center justify-center pointer-events-none"
             >
               <span className="w-8 h-1 rounded-full bg-neutral-400/70 dark:bg-neutral-500/70" />
             </div>
@@ -1722,13 +1722,13 @@ export const Desktop: React.FC<DesktopProps> = ({
                   type="button"
                   data-snap-assist-card={cand.id}
                   onClick={() => onSnapAssistPick?.(cand.id, snapAssist.targetZone)}
-                  className="group rounded-[8px] border border-black/[0.1] dark:border-white/[0.12] bg-white/85 dark:bg-[#2a2a2a]/88 hover:border-[var(--win-accent)] hover:ring-2 hover:ring-[var(--win-accent)]/40 shadow-md p-2.5 text-left flex flex-col gap-2 transition-all duration-100 cursor-pointer"
+                  className="group rounded-[8px] border border-[#dcdcdc] dark:border-[#3d3d3d] bg-white dark:bg-[#2b2b2b] hover:border-[var(--win-accent)] hover:ring-2 hover:ring-[var(--win-accent)]/40 shadow-md p-2.5 text-left flex flex-col gap-2 transition-all duration-100 cursor-pointer"
                 >
                   <div className="flex items-center gap-2 min-w-0">
                     {renderAppIcon(cand.iconName || cand.appId, 16)}
                     <span className="text-[12px] font-medium truncate">{cand.title}</span>
                   </div>
-                  <div className="h-24 rounded-[5px] border border-black/[0.07] dark:border-white/[0.08] bg-neutral-100/90 dark:bg-[#1a1a1a]/90 flex flex-col items-center justify-center gap-1.5">
+                  <div className="h-24 rounded-[5px] border border-[#e5e5e5] dark:border-[#3a3a3a] bg-[#f5f5f5] dark:bg-[#1e1e1e] flex flex-col items-center justify-center gap-1.5">
                     {renderAppIcon(cand.iconName || cand.appId, 30)}
                     <span className="text-[10.5px] text-neutral-500 dark:text-neutral-400 group-hover:text-[var(--win-accent)]">
                       Click to snap here
@@ -1836,7 +1836,7 @@ export const Desktop: React.FC<DesktopProps> = ({
               <div
                 className={`absolute top-0 ${
                   contextMenu.x > window.innerWidth - 440 ? 'right-full mr-1' : 'left-full ml-1'
-                } w-52 p-1 rounded-[8px] border border-black/[0.09] dark:border-white/[0.11] win11-acrylic shadow-[0_14px_34px_rgba(0,0,0,0.22)] flex flex-col gap-0.5 z-50 win11-menu-pop`}
+                } w-52 p-1 rounded-[8px] border border-[#d6d6d6] dark:border-[#3d3d3d] win11-acrylic shadow-[0_14px_34px_rgba(0,0,0,0.22)] flex flex-col gap-0.5 z-50 win11-menu-pop`}
               >
                 {(['large', 'medium', 'small'] as const).map((sz) => (
                   <button

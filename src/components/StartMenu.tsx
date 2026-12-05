@@ -514,15 +514,15 @@ export const StartMenu: React.FC<StartMenuProps> = ({
   };
 
   const micaBg = isDark
-    ? 'win11-acrylic border-white/[0.11] text-neutral-100 shadow-[0_28px_68px_-12px_rgba(0,0,0,0.78),0_4px_16px_rgba(0,0,0,0.42)]'
-    : 'win11-acrylic border-black/[0.09] text-neutral-900 shadow-[0_28px_64px_-12px_rgba(0,0,0,0.22),0_4px_14px_rgba(0,0,0,0.08)]';
+    ? 'win11-acrylic border-[#383838] text-neutral-100 shadow-[0_28px_68px_-12px_rgba(0,0,0,0.78),0_4px_16px_rgba(0,0,0,0.42)]'
+    : 'win11-acrylic border-[#d6d6d6] text-neutral-900 shadow-[0_28px_64px_-12px_rgba(0,0,0,0.22),0_4px_14px_rgba(0,0,0,0.08)]';
 
   const bottomBg = isDark
-    ? 'bg-black/[0.24] border-white/[0.07]'
-    : 'bg-black/[0.035] border-black/[0.065]';
+    ? 'win11-flyout-footer bg-black/[0.24] border-white/[0.07]'
+    : 'win11-flyout-footer bg-black/[0.035] border-black/[0.065]';
   const popoverBg = isDark
-    ? 'win11-acrylic border-white/[0.11] text-neutral-100'
-    : 'win11-acrylic border-black/[0.09] text-neutral-900';
+    ? 'win11-acrylic border-[#383838] text-neutral-100'
+    : 'win11-acrylic border-[#d6d6d6] text-neutral-900';
 
   return (
     <div
@@ -546,7 +546,7 @@ export const StartMenu: React.FC<StartMenuProps> = ({
       >
       {/* Top Search Input (Authentic Windows 11 24H2 Pill Search Bar) */}
       <div className="px-8 pt-6 pb-4">
-        <div className="relative flex items-center bg-white/88 dark:bg-[#1f2026]/85 rounded-full border border-black/[0.09] border-b-black/[0.18] dark:border-white/[0.10] dark:border-b-white/[0.18] focus-within:border-b-[#0067c0] dark:focus-within:border-b-[#60cdff] shadow-[0_1px_2px_rgba(0,0,0,0.04)] win11-start-search px-4 h-[34px] transition-colors">
+        <div className="relative flex items-center bg-white dark:bg-[#1c1c1c] rounded-full border border-[#d6d6d6] border-b-[#a8a8a8] dark:border-[#3c3c3c] dark:border-b-[#5a5a5a] focus-within:border-b-[#0067c0] dark:focus-within:border-b-[#60cdff] shadow-[0_1px_2px_rgba(0,0,0,0.04)] win11-start-search px-4 h-[34px] transition-colors">
           <Search size={14} strokeWidth={2} className="-scale-x-100 text-neutral-600 dark:text-neutral-300 mr-2.5 shrink-0" />
           <input
             type="text"
@@ -594,7 +594,7 @@ export const StartMenu: React.FC<StartMenuProps> = ({
                 type="button"
                 data-testid="start-all-apps-btn"
                 onClick={() => setViewMode('all')}
-                className="flex items-center gap-1 px-2.5 py-[3px] rounded-[4px] bg-white/95 dark:bg-[#2d2d2d] border border-black/[0.08] border-b-black/[0.16] dark:border-white/[0.08] hover:bg-white dark:hover:bg-[#353535] active:scale-[0.98] shadow-[0_1px_1px_rgba(0,0,0,0.04)] text-[11.5px] font-medium text-neutral-800 dark:text-neutral-100 transition cursor-pointer"
+                className="flex items-center gap-1 px-2.5 py-[3px] rounded-[4px] bg-white dark:bg-[#2d2d2d] border border-[#dcdcdc] border-b-[#c2c2c2] dark:border-[#3c3c3c] dark:border-t-[#484848] hover:bg-[#f9f9f9] dark:hover:bg-[#353535] active:scale-[0.98] shadow-[0_1px_1px_rgba(0,0,0,0.04)] text-[11.5px] font-medium text-neutral-800 dark:text-neutral-100 transition cursor-pointer"
               >
                 <span>All</span>
                 <ChevronRight size={12} strokeWidth={2} />
@@ -947,7 +947,7 @@ export const StartMenu: React.FC<StartMenuProps> = ({
                       {renderAppIcon(app.icon, 32)}
                     </div>
                     <span
-                      className={`w-full text-[11px] leading-[14px] text-neutral-800 dark:text-neutral-200 line-clamp-2 break-words pointer-events-none ${
+                      className={`w-full text-[11.5px] leading-[14.5px] text-neutral-900 dark:text-neutral-100 line-clamp-2 break-words pointer-events-none ${
                         isPlaceholderSlot ? 'opacity-0' : ''
                       }`}
                     >
@@ -994,7 +994,7 @@ export const StartMenu: React.FC<StartMenuProps> = ({
                     onLaunchApp('explorer');
                     onClose();
                   }}
-                  className="flex items-center gap-1 px-2.5 py-[3px] rounded-[4px] bg-white/95 dark:bg-[#2d2d2d] border border-black/[0.08] border-b-black/[0.16] dark:border-white/[0.08] hover:bg-white dark:hover:bg-[#353535] active:scale-[0.98] shadow-[0_1px_1px_rgba(0,0,0,0.04)] text-[11.5px] font-medium text-neutral-800 dark:text-neutral-100 transition cursor-pointer"
+                  className="flex items-center gap-1 px-2.5 py-[3px] rounded-[4px] bg-white dark:bg-[#2d2d2d] border border-[#dcdcdc] border-b-[#c2c2c2] dark:border-[#3c3c3c] dark:border-t-[#484848] hover:bg-[#f9f9f9] dark:hover:bg-[#353535] active:scale-[0.98] shadow-[0_1px_1px_rgba(0,0,0,0.04)] text-[11.5px] font-medium text-neutral-800 dark:text-neutral-100 transition cursor-pointer"
                 >
                   <span>More</span>
                   <ChevronRight size={12} strokeWidth={2} />

@@ -19,6 +19,7 @@ import {
   Win11ChevronUpIcon,
   Win11WifiIcon,
   Win11SpeakerIcon,
+  Win11BatteryIcon,
   Win11NotificationBellIcon,
   SearchHighlightsIcon,
 } from './Win11Icons';
@@ -709,18 +710,18 @@ export const Taskbar: React.FC<TaskbarProps> = ({
 
   const micaTaskbarBg = isFloatingTaskbar
     ? isDark
-      ? 'win11-acrylic border border-white/[0.11] text-neutral-100 shadow-[0_14px_36px_rgba(0,0,0,0.52)]'
-      : 'win11-acrylic border border-black/[0.08] text-neutral-900 shadow-[0_12px_32px_rgba(0,0,0,0.14)]'
+      ? 'win11-acrylic win11-taskbar-surface border border-white/[0.11] text-neutral-100 shadow-[0_14px_36px_rgba(0,0,0,0.52)]'
+      : 'win11-acrylic win11-taskbar-surface border border-black/[0.08] text-neutral-900 shadow-[0_12px_32px_rgba(0,0,0,0.14)]'
     : isDark
-    ? 'win11-acrylic border-t border-white/[0.09] text-neutral-100'
-    : 'win11-acrylic border-t border-black/[0.075] text-neutral-900';
+    ? 'win11-acrylic win11-taskbar-surface border-t border-white/[0.09] text-neutral-100'
+    : 'win11-acrylic win11-taskbar-surface border-t border-black/[0.075] text-neutral-900';
 
   const flyoutPopoverBg = isDark
-    ? 'win11-acrylic border-white/[0.11] text-neutral-100 shadow-[0_18px_42px_rgba(0,0,0,0.62)]'
-    : 'win11-acrylic border-black/[0.09] text-neutral-900 shadow-[0_16px_38px_rgba(0,0,0,0.18)]';
+    ? 'win11-acrylic border-[#383838] text-neutral-100 shadow-[0_18px_42px_rgba(0,0,0,0.62)]'
+    : 'win11-acrylic border-[#d6d6d6] text-neutral-900 shadow-[0_16px_38px_rgba(0,0,0,0.18)]';
 
   const activePillClass =
-    'bg-white/75 hover:bg-white/90 dark:bg-white/[0.095] dark:hover:bg-white/[0.135] border border-black/[0.065] border-b-black/[0.12] dark:border-white/[0.09] dark:border-t-white/[0.15] shadow-[0_1px_2px_rgba(0,0,0,0.045)] dark:shadow-none';
+    'win11-solid-active-plate bg-white/80 hover:bg-white/95 dark:bg-white/[0.095] dark:hover:bg-white/[0.135] border border-black/[0.075] border-b-black/[0.13] dark:border-white/[0.09] dark:border-t-white/[0.15] shadow-[0_1px_2px_rgba(0,0,0,0.045)] dark:shadow-none';
 
   const [isHovered, setIsHovered] = useState<boolean>(false);
   const isAnyFlyoutOpen =
@@ -1244,21 +1245,21 @@ export const Taskbar: React.FC<TaskbarProps> = ({
               data-testid="taskbar-search-pill"
               onClick={onToggleSearch}
               onMouseMove={handleFluentRevealMove}
-              className={`group win11-reveal h-[32px] w-9 md:w-[206px] md:pl-3 md:pr-2.5 mx-0.5 rounded-full flex items-center justify-center md:justify-between gap-2 border transition-[background-color,border-color,box-shadow] duration-120 cursor-pointer ${
+              className={`group win11-reveal win11-solid-search-pill h-[32px] w-9 md:w-[216px] md:pl-3 md:pr-2.5 mx-0.5 rounded-full flex items-center justify-center md:justify-between gap-2 border transition-[background-color,border-color,box-shadow] duration-120 cursor-pointer ${
                 isSearchOpen
-                  ? 'bg-white/95 dark:bg-white/[0.13] border-black/[0.12] dark:border-white/[0.18] shadow-[0_1px_4px_rgba(0,0,0,0.08)]'
-                  : 'bg-white/75 hover:bg-white/92 dark:bg-white/[0.08] dark:hover:bg-white/[0.12] border-black/[0.08] border-b-black/[0.14] hover:border-black/[0.12] hover:shadow-[0_1px_4px_rgba(0,0,0,0.07)] dark:border-white/[0.09] dark:border-t-white/[0.16] dark:hover:border-white/[0.16] shadow-[0_1px_2px_rgba(0,0,0,0.03)] dark:shadow-none'
+                  ? 'bg-white dark:bg-[#323232] border-black/[0.14] dark:border-white/[0.18] shadow-[0_1px_4px_rgba(0,0,0,0.08)]'
+                  : 'bg-white/85 hover:bg-white dark:bg-white/[0.08] dark:hover:bg-white/[0.12] border-black/[0.09] border-b-black/[0.15] hover:border-black/[0.13] hover:shadow-[0_1px_4px_rgba(0,0,0,0.07)] dark:border-white/[0.09] dark:border-t-white/[0.16] dark:hover:border-white/[0.16] shadow-[0_1px_2px_rgba(0,0,0,0.03)] dark:shadow-none'
               }`}
               title="Search (Win+S)"
               aria-label="Search"
             >
-              <span className="flex items-center gap-2 min-w-0">
+              <span className="flex items-center gap-2.5 min-w-0">
                 <Search
                   size={15}
                   strokeWidth={1.75}
                   className="-scale-x-100 text-neutral-800 dark:text-neutral-100 shrink-0 transition-transform duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-x-[-1.05] group-hover:scale-y-[1.05] group-active:scale-x-[-0.9] group-active:scale-y-[0.9]"
                 />
-                <span className="hidden md:inline text-[13px] font-normal text-neutral-700 dark:text-neutral-200 tracking-[-0.005em] truncate">
+                <span className="hidden md:inline text-[13px] font-normal text-neutral-600 dark:text-neutral-200 tracking-[-0.005em] truncate">
                   Search
                 </span>
               </span>
@@ -1836,7 +1837,7 @@ export const Taskbar: React.FC<TaskbarProps> = ({
                 onVolumeChange(nextVol);
               }
             }}
-            className={`h-10 flex items-center gap-[12px] px-2.5 rounded-[4px] win11-taskbar-hover cursor-default ${
+            className={`h-10 flex items-center gap-[10px] px-2.5 rounded-[4px] win11-taskbar-hover cursor-default ${
               isQuickSettingsOpen ? activePillClass : ''
             }`}
             title={`${
@@ -1845,14 +1846,15 @@ export const Taskbar: React.FC<TaskbarProps> = ({
                 : settings.wifiEnabled === false
                 ? 'Wi-Fi: Disconnected'
                 : 'Wi-Fi: Connected'
-            }\nSpeakers: ${Math.round(settings.volume)}% (Scroll to adjust)`}
+            }\nSpeakers: ${Math.round(settings.volume)}% (Scroll to adjust)\nBattery: 96% remaining`}
           >
             <Win11WifiIcon
-              size={17}
+              size={16}
               connected={settings.wifiEnabled !== false}
               airplaneMode={Boolean(settings.airplaneMode)}
             />
-            <Win11SpeakerIcon size={17} volume={settings.volume} />
+            <Win11SpeakerIcon size={16} volume={settings.volume} />
+            <Win11BatteryIcon size={17} level={96} />
           </button>
 
           {/* Date, Time & Conditional Windows 11 Notification Indicator */}

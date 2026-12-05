@@ -352,7 +352,7 @@ export const QuickSettings: React.FC<QuickSettingsProps> = ({
       {activeMediaSession && (
         <div
           data-testid="qs-media-card"
-          className="rounded-[8px] border border-[#dcdcdc] dark:border-[#383838] bg-[#f3f3f3]/92 dark:bg-[#242424]/92 win11-acrylic px-4 py-3 shadow-[0_18px_42px_rgba(0,0,0,0.18),inset_0_1px_0_rgba(255,255,255,0.65)] dark:shadow-[0_20px_48px_rgba(0,0,0,0.62),inset_0_1px_0_rgba(255,255,255,0.08)]"
+          className="rounded-[8px] border border-[#d6d6d6] dark:border-[#383838] bg-[#f3f3f3] dark:bg-[#242424] win11-acrylic px-4 py-3 shadow-[0_18px_42px_rgba(0,0,0,0.18)] dark:shadow-[0_20px_48px_rgba(0,0,0,0.62)]"
         >
           <div className="flex items-center justify-between gap-2 mb-2">
             <div className="flex items-center gap-1.5 text-[11px] font-medium text-neutral-600 dark:text-neutral-400 truncate">
@@ -409,7 +409,7 @@ export const QuickSettings: React.FC<QuickSettingsProps> = ({
       {/* Main Windows 11 Quick Settings Acrylic Panel */}
       <div
         data-testid="qs-main-panel"
-        className="rounded-[8px] border border-[#dcdcdc] dark:border-[#383838] bg-[#f3f3f3]/94 dark:bg-[#242424]/94 win11-acrylic shadow-[0_24px_56px_rgba(0,0,0,0.20),0_4px_14px_rgba(0,0,0,0.08),inset_0_1px_0_rgba(255,255,255,0.68)] dark:shadow-[0_26px_60px_rgba(0,0,0,0.68),inset_0_1px_0_rgba(255,255,255,0.08)] overflow-hidden"
+        className="rounded-[8px] border border-[#d6d6d6] dark:border-[#383838] bg-[#f3f3f3] dark:bg-[#242424] win11-acrylic shadow-[0_24px_56px_rgba(0,0,0,0.20),0_4px_14px_rgba(0,0,0,0.08)] dark:shadow-[0_26px_60px_rgba(0,0,0,0.68)] overflow-hidden"
       >
       {subPanel === 'main' ? (
         <>

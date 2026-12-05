@@ -116,6 +116,12 @@ export default function App() {
             localStorage.setItem('win11_official_bloom_v1', '1');
             localStorage.setItem('win11_settings_v1', JSON.stringify(merged));
           }
+          if (localStorage.getItem('win11_solid_default_v1') !== '1') {
+            merged.transparencyEnabled = false;
+            merged.reduceBlur = true;
+            localStorage.setItem('win11_solid_default_v1', '1');
+            localStorage.setItem('win11_settings_v1', JSON.stringify(merged));
+          }
           return merged;
         }
       } catch {}
