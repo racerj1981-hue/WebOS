@@ -45,6 +45,38 @@ const REVERSE_STEALTH_API_MAP: Record<string, string> = Object.fromEntries(
   Object.entries(STEALTH_API_ROUTE_MAP).map(([stealth, api]) => [api, stealth])
 );
 
+/**
+ * Returns true ONLY for exact internal Linewize stealth API endpoints (`/s/vinfo`,
+ * `/s/vplay`, `/s/cfg`, etc.) and NEVER for upstream site paths like YouTube's
+ * `/s/player/...` or `/s/desktop/...`.
+ */
+export function isStealthApiPath(rawUrlOrPath: string): boolean {
+  if (!rawUrlOrPath || typeof rawUrlOrPath !== 'string') return false;
+  const trimmed = rawUrlOrPath.trim();
+  if (!trimmed) return false;
+  let pathname = trimmed;
+  if (/^https?:\/\//i.test(trimmed)) {
+    try {
+      pathname = new URL(trimmed).pathname;
+    } catch {
+      return false;
+    }
+  } else {
+    const qIdx = trimmed.indexOf('?');
+    const hIdx = trimmed.indexOf('#');
+    const endIdx =
+      qIdx !== -1 && hIdx !== -1
+        ? Math.min(qIdx, hIdx)
+        : qIdx !== -1
+          ? qIdx
+          : hIdx !== -1
+            ? hIdx
+            : trimmed.length;
+    pathname = trimmed.slice(0, endIdx);
+  }
+  return Object.prototype.hasOwnProperty.call(STEALTH_API_ROUTE_MAP, pathname);
+}
+
 function bytesToBase64Url(bytes: Uint8Array): string {
   if (typeof Buffer !== 'undefined') {
     return Buffer.from(bytes)

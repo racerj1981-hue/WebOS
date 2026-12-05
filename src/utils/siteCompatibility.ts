@@ -731,10 +731,17 @@ export function sanitizeProxyQueryOriginLeak(
   }
 }
 
+function isAlreadyProxiedOrInternalSpecifier(spec: string): boolean {
+  if (!spec || spec === '/' || spec === './' || spec === '../') return true;
+  if (spec.startsWith('/c/') || spec.startsWith('/proxy/') || spec.startsWith('/api/')) return true;
+  return false;
+}
+
 /**
- * Safely rewrites unambiguous absolute HTTP(S) ES module specifiers (`import ... from "https://..."`,
- * `export ... from "https://..."`, bare `import "https://..."`, and dynamic `import("https://...")`)
- * through the Linwize proxy in strictly O(N) linear time (zero regex backtracking on multi-MB minified bundles).
+ * Safely rewrites unambiguous absolute (`https://...`, `//...`), relative (`./...`, `../...`),
+ * and root-relative (`/...`) ES module specifiers (`import ... from "..."`, `export ... from "..."`,
+ * bare `import "..."`, and dynamic `import("...")`) through the Linwize proxy in strictly O(N)
+ * linear time (zero regex backtracking on multi-MB minified bundles).
  */
 export function rewriteJsModuleImports(
   code: string,
@@ -744,35 +751,51 @@ export function rewriteJsModuleImports(
   if (!code || (!code.includes('import') && !code.includes('export'))) {
     return code;
   }
-  if (!code.includes('http://') && !code.includes('https://') && !code.includes('//')) {
+  if (!code.includes('"') && !code.includes("'")) {
     return code;
   }
 
-  // 1. Anchor directly on `from "https://..."` / `from '//...'` and check preceding clause (O(N), zero backtracking)
+  // 1. Anchor directly on `from "..."` / `from '...'` and validate preceding import/export clause (O(N), zero backtracking)
   let out = code.replace(
-    /\bfrom\s*(["'])((?:https?:)?\/\/[^"'\s]+)\1/g,
+    /\bfrom\s*(["'])((?:https?:\/\/|\/\/|\.\.?\/|\/)[^"'\s]+)\1/g,
     (match, quote: string, spec: string, offset: number, full: string) => {
+      if (isAlreadyProxiedOrInternalSpecifier(spec)) return match;
       const lookbackStart = Math.max(0, offset - 260);
       const snippet = full.slice(lookbackStart, offset);
-      // Trim back to the last statement boundary (`;` or newline)
-      const boundaryIdx = Math.max(snippet.lastIndexOf(';'), snippet.lastIndexOf('\n'), snippet.lastIndexOf('\r'));
-      const clause = boundaryIdx !== -1 ? snippet.slice(boundaryIdx + 1) : snippet;
-      if (!/(?:^|[{])\s*(?:import|export)\b/.test(clause)) {
+      // Locate the closest statement-starting `import` or `export` keyword in the lookback window
+      const stmtRegex = /(?:^|[;}\n\r])\s*(?:import|export)\b/g;
+      let lastStmtIdx = -1;
+      let m: RegExpExecArray | null;
+      while ((m = stmtRegex.exec(snippet)) !== null) {
+        lastStmtIdx = m.index;
+      }
+      if (lastStmtIdx === -1) {
         return match;
       }
-      return `from ${quote}${toProxyPathFn(spec, scriptUrl)}${quote}`;
+      const clause = snippet.slice(lastStmtIdx);
+      // Valid import/export-from clauses never contain assignments, calls, colons, or quotes
+      if (/[=()[\]:"'`]/.test(clause)) {
+        return match;
+      }
+      const rewritten = toProxyPathFn(spec, scriptUrl);
+      return rewritten === spec ? match : `from ${quote}${rewritten}${quote}`;
     }
   );
 
-  // 2. Bare side-effect imports: `import "https://..."` and dynamic `import("https://...")`
+  // 2. Bare side-effect imports: `import "./chunk.js"` / `import"./chunk.js"` and dynamic `import("./chunk.js")`
   out = out.replace(
-    /\bimport(\s*\(\s*|\s+)(["'])((?:https?:)?\/\/[^"'\s]+)\2/g,
+    /\bimport(\s*\(\s*|\s*)(["'])((?:https?:\/\/|\/\/|\.\.?\/|\/)[^"'\s]+)\2/g,
     (match, sep: string, quote: string, spec: string, offset: number, full: string) => {
-      // Avoid matching property access like `foo.import("https://...")`
-      if (offset > 0 && full.charAt(offset - 1) === '.') {
-        return match;
+      if (isAlreadyProxiedOrInternalSpecifier(spec)) return match;
+      // Avoid matching property access like `foo.import(...)` or text inside string literals
+      if (offset > 0) {
+        const prevCh = full.charAt(offset - 1);
+        if (prevCh === '.' || prevCh === '"' || prevCh === "'" || prevCh === '`' || prevCh === '\\') {
+          return match;
+        }
       }
-      return `import${sep}${quote}${toProxyPathFn(spec, scriptUrl)}${quote}`;
+      const rewritten = toProxyPathFn(spec, scriptUrl);
+      return rewritten === spec ? match : `import${sep}${quote}${rewritten}${quote}`;
     }
   );
 
@@ -1911,6 +1934,114 @@ export function shouldPreserveProxyResponseUrl(rawUrl: string): boolean {
     lower.includes('manifest.googlevideo.com') ||
     /\.m3u8(?:[?#]|$)/i.test(rawUrl)
   );
+}
+
+const GITHUB_STATIC_ASSET_FILENAME_RE =
+  /^[a-zA-Z0-9._-]+\.(?:js|mjs|css|wasm|map|woff2?|ttf|otf|png|jpg|jpeg|webp|avif|gif|svg|ico|glb|gltf|mp4|webm)$/i;
+
+const GITHUB_HASHED_ASSET_BASENAME_RE =
+  /^[a-zA-Z0-9._-]+[.-][0-9a-f]{8,20}(?:\.module)?\.(?:js|mjs|css|wasm|map|woff2?|ttf|otf|png|jpg|jpeg|webp|avif|gif|svg|glb|gltf|mp4|webm)$/i;
+
+const GITHUB_ROOT_RESERVED_FILES = new Set([
+  'favicon.ico',
+  'robots.txt',
+  'manifest.json',
+  'sitemap.xml',
+  'humans.txt',
+  'opensearch.xml',
+  'security.txt',
+]);
+
+/**
+ * Rewrites Webpack/ESM-generated GitHub asset URLs (`https://github.com/<asset>.css|js|webp|glb`
+ * or `https://github.com/<owner>/<hashed-chunk>.module.css`) to their authoritative CDN location
+ * (`https://github.githubassets.com/assets/<asset>`) while leaving real GitHub pages, repositories,
+ * blob/raw file views, and standard root files untouched.
+ */
+export function normalizeGitHubAssetUrl(rawUrl: string): string {
+  if (!rawUrl || typeof rawUrl !== 'string') return rawUrl;
+  try {
+    const parsed = new URL(rawUrl);
+    const host = parsed.hostname.toLowerCase();
+    if (host !== 'github.com' && host !== 'www.github.com') return rawUrl;
+    const cleanPath = parsed.pathname.replace(/^\/+/, '');
+    if (!cleanPath || GITHUB_ROOT_RESERVED_FILES.has(cleanPath.toLowerCase())) {
+      return rawUrl;
+    }
+    if (!cleanPath.includes('/') && GITHUB_STATIC_ASSET_FILENAME_RE.test(cleanPath)) {
+      return `https://github.githubassets.com/assets/${cleanPath}${parsed.search}${parsed.hash}`;
+    }
+    if (cleanPath.startsWith('assets/') && GITHUB_STATIC_ASSET_FILENAME_RE.test(cleanPath.slice(7))) {
+      return `https://github.githubassets.com/${cleanPath}${parsed.search}${parsed.hash}`;
+    }
+    // Relative Webpack chunk resolved on a repo page (e.g. github.com/react/38963.fbb08df8fa516c61.module.css)
+    const segments = cleanPath.split('/');
+    if (segments.length === 2 && GITHUB_HASHED_ASSET_BASENAME_RE.test(segments[1])) {
+      return `https://github.githubassets.com/assets/${segments[1]}${parsed.search}${parsed.hash}`;
+    }
+    return rawUrl;
+  } catch {
+    return rawUrl;
+  }
+}
+
+/**
+ * Resolves a relative asset path requested under `/c/<pathPart>` (when `<pathPart>` is not
+ * an encoded stealth URL token) against the upstream `refererBase`.
+ *
+ * Specifically handles GitHub's Webpack/ESM dynamic chunks: when GitHub loads a bundle from
+ * `https://github.githubassets.com/assets/...` via `/c/<token>`, Webpack auto-detects `publicPath`
+ * as `/c/` and requests sibling chunks like `/c/wp-runtime-d3fffc1c0e1303a7.js` with `Referer`
+ * set to the `https://github.com/...` page URL instead of `github.githubassets.com/assets/`.
+ */
+export function resolveCloakedRelativeAssetUrl(
+  pathPart: string,
+  extraQuery: string,
+  refererBase: string
+): string | null {
+  const cleanPath = String(pathPart || '').replace(/^\/+/, '');
+  if (!cleanPath || !refererBase) return null;
+  try {
+    const refUrl = new URL(refererBase);
+    const refHost = refUrl.hostname.toLowerCase();
+    if (
+      (refHost === 'github.com' || refHost === 'www.github.com') &&
+      !GITHUB_ROOT_RESERVED_FILES.has(cleanPath.toLowerCase())
+    ) {
+      if (!cleanPath.includes('/') && GITHUB_STATIC_ASSET_FILENAME_RE.test(cleanPath)) {
+        return `https://github.githubassets.com/assets/${cleanPath}${extraQuery || ''}`;
+      }
+      if (cleanPath.startsWith('assets/') && GITHUB_STATIC_ASSET_FILENAME_RE.test(cleanPath.slice(7))) {
+        return `https://github.githubassets.com/${cleanPath}${extraQuery || ''}`;
+      }
+    }
+    const resolved = new URL(`${cleanPath}${extraQuery || ''}`, refUrl.toString()).toString();
+    return normalizeGitHubAssetUrl(resolved);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Maps unambiguous upstream root-relative asset/API paths (such as YouTube's `/s/player/...`,
+ * `/s/desktop/...`, `/s/search/...`, `/youtubei/...`, `/yts/...`, `/generate_204`) directly
+ * to their authoritative upstream origin so they NEVER get misrouted to a previously visited
+ * site (e.g. GitHub) or fall through to `dist/index.html` in production (`NODE_ENV=production`).
+ */
+export function resolveKnownUpstreamAssetOrigin(reqPath: string): string | null {
+  if (!reqPath || typeof reqPath !== 'string') return null;
+  if (
+    reqPath.startsWith('/s/player/') ||
+    reqPath.startsWith('/s/desktop/') ||
+    reqPath.startsWith('/s/search/') ||
+    reqPath.startsWith('/youtubei/') ||
+    reqPath.startsWith('/yts/') ||
+    reqPath === '/generate_204' ||
+    reqPath.startsWith('/api/stats/')
+  ) {
+    return 'https://www.youtube.com';
+  }
+  return null;
 }
 
 

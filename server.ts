@@ -89,6 +89,9 @@ import {
   isRawPrecompressedResponse,
   looksLikeBinaryPayload,
   resolveGoogleSorrySearchFallback,
+  normalizeGitHubAssetUrl,
+  resolveCloakedRelativeAssetUrl,
+  resolveKnownUpstreamAssetOrigin,
 } from './src/utils/siteCompatibility';
 import {
   CookiePolicy,
@@ -127,6 +130,7 @@ import {
 import {
   decodeStealthProxyUrl,
   encodeStealthProxyUrl,
+  isStealthApiPath,
   rewriteYouTubeMediaCdnUrls,
   STEALTH_API_ROUTE_MAP,
   STEALTH_XOR_KEY,
@@ -369,7 +373,7 @@ function toProxyPath(rawRef: string, baseUrl: string): string {
     !ref ||
     ref.startsWith('#') ||
     ref.startsWith('/c/') ||
-    ref.startsWith('/s/') ||
+    isStealthApiPath(ref) ||
     ref.startsWith('/proxy/') ||
     ref.startsWith('/api/proxy') ||
     /^(?:javascript|mailto|tel|sms|data|blob|about):/i.test(ref)
@@ -1106,6 +1110,19 @@ function getCompactedProxyBridgeTail(): string {
     } catch (e) {}
   }
 
+  var STEALTH_API_PATHS = ${JSON.stringify(STEALTH_API_ROUTE_MAP)};
+  function isInternalStealthApiUrl(raw) {
+    if (!raw || typeof raw !== 'string') return false;
+    var pathOnly = raw;
+    if (window.location.origin && pathOnly.indexOf(window.location.origin + '/') === 0) {
+      pathOnly = pathOnly.slice(window.location.origin.length);
+    }
+    var qIdx = pathOnly.indexOf('?');
+    var hIdx = pathOnly.indexOf('#');
+    var endIdx = qIdx !== -1 && hIdx !== -1 ? Math.min(qIdx, hIdx) : (qIdx !== -1 ? qIdx : (hIdx !== -1 ? hIdx : pathOnly.length));
+    return Object.prototype.hasOwnProperty.call(STEALTH_API_PATHS, pathOnly.slice(0, endIdx));
+  }
+
   function toProxiedEndpoint(u) {
     if (!u || typeof u !== 'string') return u;
     var trimmed = u.trim();
@@ -1120,8 +1137,7 @@ function getCompactedProxyBridgeTail(): string {
       return validAfterC ? '/c/' + validAfterC : u;
     }
     if (
-      trimmed.indexOf('/s/') === 0 ||
-      trimmed.indexOf(window.location.origin + '/s/') === 0 ||
+      isInternalStealthApiUrl(trimmed) ||
       trimmed.indexOf('/proxy/') === 0 ||
       trimmed.indexOf(window.location.origin + '/proxy/') === 0 ||
       trimmed.indexOf('/api/proxy') === 0 ||
@@ -1149,9 +1165,27 @@ function getCompactedProxyBridgeTail(): string {
         parsed.hostname === '127.0.0.1'
       ) {
         var relPath = parsed.pathname;
-        if (relPath.indexOf('/c/') === 0) relPath = relPath.slice(3);
-        var fallbackAbs = new URL(relPath + parsed.search + parsed.hash, currentAssetBaseUrl || currentProxyUrl).toString();
-        var fp = new URL(fallbackAbs);
+        var cameFromCloaked = relPath.indexOf('/c/') === 0;
+        if (cameFromCloaked) relPath = relPath.slice(3);
+        var baseCandidate = currentAssetBaseUrl || currentProxyUrl;
+        var fp;
+        var cleanRel = relPath.replace(/^\\/+/, '');
+        if (
+          cameFromCloaked &&
+          /^https?:\\/\\/(?:www\\.)?github\\.com(?:\\/|$)/i.test(baseCandidate) &&
+          /^[a-zA-Z0-9._-]+\\.(?:js|mjs|css|wasm|map|woff2?|ttf|otf|png|jpg|jpeg|webp|avif|gif|svg|glb|gltf|mp4|webm)$/i.test(cleanRel)
+        ) {
+          fp = new URL('https://github.githubassets.com/assets/' + cleanRel + parsed.search + parsed.hash);
+        } else {
+          var fallbackAbs = new URL(relPath + parsed.search + parsed.hash, baseCandidate).toString();
+          fp = new URL(fallbackAbs);
+          if (
+            (fp.hostname === 'github.com' || fp.hostname === 'www.github.com') &&
+            /^\\/[a-zA-Z0-9._-]+\\.(?:js|mjs|css|wasm|map|woff2?|ttf|otf|png|jpg|jpeg|webp|avif|gif|svg|glb|gltf|mp4|webm)$/i.test(fp.pathname)
+          ) {
+            fp = new URL('https://github.githubassets.com/assets' + fp.pathname + fp.search + fp.hash);
+          }
+        }
         sanitizeOutboundQueryOriginLeaks(fp);
         return encodeStealthClient(fp.toString());
       }
@@ -9894,12 +9928,10 @@ async function startServer() {
         }
       }
       if (refererBase) {
-        try {
-          const resolvedRel = new URL(`${pathPart}${extraQuery}`, refererBase).toString();
-          if (isPublicHttpUrl(resolvedRel)) {
-            targetUrl = resolvedRel;
-          }
-        } catch {}
+        const resolvedRel = resolveCloakedRelativeAssetUrl(pathPart, extraQuery, refererBase);
+        if (resolvedRel && isPublicHttpUrl(resolvedRel)) {
+          targetUrl = resolvedRel;
+        }
       }
       if (!targetUrl) {
         res.status(400).send('Invalid or unsupported URL token');
@@ -9917,6 +9949,7 @@ async function startServer() {
         targetUrl = parsedT.toString();
       } catch {}
     }
+    targetUrl = normalizeGitHubAssetUrl(targetUrl);
     await handleProxyRequest(targetUrl, req, res);
   });
 
@@ -11328,7 +11361,7 @@ async function startServer() {
       req.method === 'HEAD' ||
       reqPath.startsWith('/proxy/') ||
       reqPath.startsWith('/api/') ||
-      reqPath.startsWith('/s/') ||
+      isStealthApiPath(reqPath) ||
       reqPath.startsWith('/c/') ||
       reqPath.startsWith('/src/') ||
       reqPath.startsWith('/@') ||
@@ -11357,7 +11390,8 @@ async function startServer() {
             fs.existsSync(path.join(__dirname, 'dist', safeLocalRelPath)))));
     if (
       reqPath.startsWith('/proxy/') ||
-      reqPath.startsWith('/api/') ||
+      (reqPath.startsWith('/api/') && !reqPath.startsWith('/api/stats/')) ||
+      isStealthApiPath(reqPath) ||
       reqPath.startsWith('/c/') ||
       reqPath.startsWith('/w/') ||
       reqPath.startsWith('/ws/') ||
@@ -11371,6 +11405,14 @@ async function startServer() {
       reqPath === '/favicon.ico'
     ) {
       next();
+      return;
+    }
+
+    // Unconditional upstream origin routing for unambiguous site-owned asset/API prefixes (e.g. YouTube /s/player/, /s/desktop/, /youtubei/)
+    const knownUpstreamOrigin = resolveKnownUpstreamAssetOrigin(reqPath);
+    if (knownUpstreamOrigin && isPublicHttpUrl(knownUpstreamOrigin)) {
+      const targetUrl = `${knownUpstreamOrigin}${req.originalUrl}`;
+      await handleProxyRequest(targetUrl, req, res);
       return;
     }
 

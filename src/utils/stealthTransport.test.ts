@@ -9,6 +9,7 @@ import {
   encodeStealthProxyUrl,
   decodeStealthProxyUrl,
   isStealthProxyUrl,
+  isStealthApiPath,
   mapApiPathToStealthPath,
   rewriteYouTubeMediaCdnUrls,
   STEALTH_API_ROUTE_MAP,
@@ -97,4 +98,18 @@ test('rewriteYouTubeMediaCdnUrls preserves JSON \\u0026 query signatures and sto
     'https://i.ytimg.com/vi/abc12345678/0.jpg'
   );
 });
+
+test('isStealthApiPath matches only exact internal stealth endpoints and never YouTube /s/player or /s/desktop assets', () => {
+  assert.equal(isStealthApiPath('/s/vplay?v=dQw4w9WgXcQ'), true);
+  assert.equal(isStealthApiPath('/s/vinfo?v=abc'), true);
+  assert.equal(isStealthApiPath('/s/cfg'), true);
+  assert.equal(isStealthApiPath('https://webos-v4ud.onrender.com/s/icon?domain=github.com'), true);
+
+  assert.equal(isStealthApiPath('/s/player/05692067/www-player.css'), false);
+  assert.equal(isStealthApiPath('/s/player/05692067/player_es6_tcl.vflset/en_US/base.js'), false);
+  assert.equal(isStealthApiPath('/s/desktop/bf021a32/jsbin/desktop_polymer.vflset/desktop_polymer.js'), false);
+  assert.equal(isStealthApiPath('/s/search/results'), false);
+  assert.equal(isStealthApiPath('https://www.youtube.com/s/player/05692067/www-player.css'), false);
+});
+
 

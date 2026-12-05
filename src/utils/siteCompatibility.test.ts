@@ -48,6 +48,9 @@ import {
   resolveGoogleSorrySearchFallback,
   normalizeEmbeddedProxyPath,
   shouldPreserveProxyResponseUrl,
+  normalizeGitHubAssetUrl,
+  resolveCloakedRelativeAssetUrl,
+  resolveKnownUpstreamAssetOrigin,
 } from './siteCompatibility';
 import { isBlockedAdOrTrackerUrl } from './linwizeFeatures';
 
@@ -777,6 +780,106 @@ test('shouldPreserveProxyResponseUrl keeps /proxy/ responseURL for HLS manifests
     false
   );
 });
+
+test('rewriteJsModuleImports rewrites relative and root-relative ES module specifiers while skipping already-proxied paths and string literals', () => {
+  const src = `
+import{a as b}from"./wp-runtime-d3fffc1c0e1303a7.js";
+function init(){}import*as core from"../shared/core.mjs";
+export{Button}from'/assets/primer-react-a8793df31d3bf19f.js';
+import"./side-effect.js";
+const lazy=()=>import("./landing-pages-fc5cdbf2bdcf9ae2.js");
+import already from "/c/already-encoded";
+export const msg = "sent from '/docs/guide'";
+obj.import("./ignore-method.js");
+`;
+  const rewritten = rewriteJsModuleImports(
+    src,
+    'https://github.githubassets.com/assets/app-runtime-fe654b95a55f1f96.js',
+    (raw, base) => `/proxy/https/${new URL(raw, base).toString().replace(/^https?:\/\//, '')}`
+  );
+  assert.equal(
+    rewritten.includes('from "/proxy/https/github.githubassets.com/assets/wp-runtime-d3fffc1c0e1303a7.js"'),
+    true
+  );
+  assert.equal(
+    rewritten.includes('from "/proxy/https/github.githubassets.com/shared/core.mjs"'),
+    true
+  );
+  assert.equal(
+    rewritten.includes("from '/proxy/https/github.githubassets.com/assets/primer-react-a8793df31d3bf19f.js'"),
+    true
+  );
+  assert.equal(
+    rewritten.includes('import"/proxy/https/github.githubassets.com/assets/side-effect.js"'),
+    true
+  );
+  assert.equal(
+    rewritten.includes('import("/proxy/https/github.githubassets.com/assets/landing-pages-fc5cdbf2bdcf9ae2.js")'),
+    true
+  );
+  assert.equal(rewritten.includes('from "/c/already-encoded"'), true);
+  assert.equal(rewritten.includes('export const msg = "sent from \'/docs/guide\'"'), true);
+  assert.equal(rewritten.includes('obj.import("./ignore-method.js")'), true);
+});
+
+test('resolveCloakedRelativeAssetUrl maps GitHub Webpack chunks to github.githubassets.com/assets and keeps normal relative assets intact', () => {
+  assert.equal(
+    resolveCloakedRelativeAssetUrl('wp-runtime-d3fffc1c0e1303a7.js', '', 'https://github.com/'),
+    'https://github.githubassets.com/assets/wp-runtime-d3fffc1c0e1303a7.js'
+  );
+  assert.equal(
+    resolveCloakedRelativeAssetUrl('primer-react-a8793df31d3bf19f.css', '?v=1', 'https://github.com/torvalds/linux'),
+    'https://github.githubassets.com/assets/primer-react-a8793df31d3bf19f.css?v=1'
+  );
+  assert.equal(
+    resolveCloakedRelativeAssetUrl('assets/core-a3ad6a92e74b0b61.js', '', 'https://github.com/'),
+    'https://github.githubassets.com/assets/core-a3ad6a92e74b0b61.js'
+  );
+  assert.equal(
+    resolveCloakedRelativeAssetUrl('index.wasm', '', 'https://games.example.com/play/index.html'),
+    'https://games.example.com/play/index.wasm'
+  );
+  assert.equal(
+    normalizeGitHubAssetUrl('https://github.com/fallback-monahead-black-fd759ce513af8057.webp'),
+    'https://github.githubassets.com/assets/fallback-monahead-black-fd759ce513af8057.webp'
+  );
+  assert.equal(
+    normalizeGitHubAssetUrl('https://github.com/mona-smile-ed98645af5c751ba.glb'),
+    'https://github.githubassets.com/assets/mona-smile-ed98645af5c751ba.glb'
+  );
+  assert.equal(
+    normalizeGitHubAssetUrl('https://github.com/react-core.10107776413acc8b.module.css'),
+    'https://github.githubassets.com/assets/react-core.10107776413acc8b.module.css'
+  );
+  assert.equal(
+    normalizeGitHubAssetUrl('https://github.com/react/38963.fbb08df8fa516c61.module.css'),
+    'https://github.githubassets.com/assets/38963.fbb08df8fa516c61.module.css'
+  );
+  assert.equal(normalizeGitHubAssetUrl('https://github.com/favicon.ico'), 'https://github.com/favicon.ico');
+  assert.equal(normalizeGitHubAssetUrl('https://github.com/torvalds/linux'), 'https://github.com/torvalds/linux');
+  assert.equal(
+    normalizeGitHubAssetUrl('https://github.com/facebook/react/blob/main/index-a1b2c3d4e5f6.js'),
+    'https://github.com/facebook/react/blob/main/index-a1b2c3d4e5f6.js'
+  );
+});
+
+test('resolveKnownUpstreamAssetOrigin routes YouTube asset/API paths unambiguously regardless of prior site', () => {
+  assert.equal(
+    resolveKnownUpstreamAssetOrigin('/s/player/05692067/www-player.css'),
+    'https://www.youtube.com'
+  );
+  assert.equal(
+    resolveKnownUpstreamAssetOrigin('/s/desktop/bf021a32/jsbin/desktop_polymer.vflset/desktop_polymer.js'),
+    'https://www.youtube.com'
+  );
+  assert.equal(resolveKnownUpstreamAssetOrigin('/youtubei/v1/browse'), 'https://www.youtube.com');
+  assert.equal(resolveKnownUpstreamAssetOrigin('/yts/jsbin/player.js'), 'https://www.youtube.com');
+  assert.equal(resolveKnownUpstreamAssetOrigin('/api/stats/playback'), 'https://www.youtube.com');
+  assert.equal(resolveKnownUpstreamAssetOrigin('/s/cfg'), null);
+  assert.equal(resolveKnownUpstreamAssetOrigin('/assets/bloom_light.jpg'), null);
+  assert.equal(resolveKnownUpstreamAssetOrigin('/index.html'), null);
+});
+
 
 
 
