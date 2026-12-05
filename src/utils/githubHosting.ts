@@ -80,23 +80,44 @@ export function normalizeBackendBaseUrl(raw?: string | null): string {
   }
 }
 
+export const DEFAULT_STATIC_HOST_BACKEND_URL = 'https://webos-v4ud.onrender.com';
+
 /**
- * Returns an empty base URL so requests always target the active same-origin host.
+ * Returns the active proxy backend base URL.
+ * - On live Node hosts (Render, localhost, Cloud Run): returns `''` (same-origin).
+ * - On static-only hosts (GitHub Pages `*.github.io`, etc.): automatically routes proxy
+ *   and API calls to the live Render Node server (`https://webos-v4ud.onrender.com`)
+ *   so real YouTube, GitHub, and every website load inside Chrome with zero setup.
  */
-export function getConfiguredBackendBaseUrl(): string {
+export function getConfiguredBackendBaseUrl(hostname?: string): string {
+  if (hostname === undefined) {
+    try {
+      if (
+        typeof window !== 'undefined' &&
+        new URLSearchParams(window.location.search || '').get('staticMode') === '1'
+      ) {
+        return '';
+      }
+    } catch {
+      // ignore URL errors
+    }
+  }
+  if (isStaticHostingHostname(hostname)) {
+    return DEFAULT_STATIC_HOST_BACKEND_URL;
+  }
   return '';
 }
 
 /**
  * Returns the set of trusted origins for iframe postMessage handshakes (same-origin
- * plus any user-configured companion backend origin).
+ * plus any active proxy backend origin when hosted on static GitHub Pages).
  */
-export function isTrustedProxyMessageOrigin(origin: string): boolean {
+export function isTrustedProxyMessageOrigin(origin: string, hostname?: string): boolean {
   if (!origin) return false;
   if (typeof window !== 'undefined' && origin === window.location.origin) {
     return true;
   }
-  const backend = getConfiguredBackendBaseUrl();
+  const backend = getConfiguredBackendBaseUrl(hostname);
   if (!backend) return false;
   try {
     return new URL(backend).origin === origin;
@@ -150,7 +171,7 @@ export function isStaticHostingWithoutBackend(
   const backend =
     backendOverride !== undefined
       ? normalizeBackendBaseUrl(backendOverride)
-      : getConfiguredBackendBaseUrl();
+      : getConfiguredBackendBaseUrl(hostname);
   if (backend) return false;
   if (hostname === undefined) {
     if (runtimeBackendUnavailable) return true;

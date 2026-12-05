@@ -131,6 +131,7 @@ import {
   type DeviceEmulationId,
 } from '../../utils/linwizeFeatures';
 import {
+  getConfiguredBackendBaseUrl,
   isStaticHostingWithoutBackend,
   isTrustedProxyMessageOrigin,
   markRuntimeBackendUnavailable,
@@ -785,7 +786,11 @@ export const BrowserApp: React.FC<{
       if (!res.ok || !contentType.includes('application/json')) {
         const host = typeof window !== 'undefined' ? window.location.hostname.toLowerCase() : '';
         const isKnownLiveServer =
-          host === 'localhost' || host === '127.0.0.1' || host.endsWith('.run.app');
+          host === 'localhost' ||
+          host === '127.0.0.1' ||
+          host.endsWith('.run.app') ||
+          host.endsWith('.onrender.com') ||
+          Boolean(getConfiguredBackendBaseUrl());
         if (!isKnownLiveServer && (res.status === 404 || contentType.includes('text/html'))) {
           markRuntimeBackendUnavailable();
         }

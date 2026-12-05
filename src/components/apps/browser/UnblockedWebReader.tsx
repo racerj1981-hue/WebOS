@@ -688,9 +688,8 @@ export const UnblockedWebReader: React.FC<UnblockedWebReaderProps> = ({
             >
               <strong className={isDark ? 'text-white' : 'text-[#202124]'}>{domain}</strong> blocks
               being embedded inside an iframe (<code className="text-[11px]">X-Frame-Options</code>{' '}
-              / <code className="text-[11px]">CSP</code>) on static GitHub Pages without a server
-              backend. Open it directly, view a Web Archive snapshot, or connect a Node backend
-              below to unlock full proxy browsing for every site.
+              / <code className="text-[11px]">CSP</code>) in offline static mode. Open it directly,
+              view a Web Archive snapshot, or use Reader View below.
             </div>
 
             <div className="flex flex-wrap items-center gap-2">

@@ -8,6 +8,8 @@ import assert from 'node:assert/strict';
 import {
   resolvePublicAssetUrl,
   normalizeBackendBaseUrl,
+  DEFAULT_STATIC_HOST_BACKEND_URL,
+  getConfiguredBackendBaseUrl,
   isStaticHostingHostname,
   isStaticHostingWithoutBackend,
   isTrustedProxyMessageOrigin,
@@ -55,17 +57,29 @@ test('normalizeBackendBaseUrl accepts only valid http/https origins and strips t
   assert.equal(normalizeBackendBaseUrl(''), '');
 });
 
-test('isTrustedProxyMessageOrigin rejects empty and untrusted third-party origins', () => {
+test('isTrustedProxyMessageOrigin accepts Render backend on GitHub Pages and rejects untrusted origins', () => {
   assert.equal(isTrustedProxyMessageOrigin(''), false);
   assert.equal(isTrustedProxyMessageOrigin('https://evil.example'), false);
+  assert.equal(
+    isTrustedProxyMessageOrigin(DEFAULT_STATIC_HOST_BACKEND_URL, 'racerj.github.io'),
+    true
+  );
+  assert.equal(isTrustedProxyMessageOrigin('https://evil.example', 'racerj.github.io'), false);
 });
 
-test('isStaticHostingHostname and isStaticHostingWithoutBackend detect GitHub Pages vs local/backend setups', () => {
+test('isStaticHostingHostname and getConfiguredBackendBaseUrl auto-connect GitHub Pages to Render backend', () => {
   assert.equal(isStaticHostingHostname('racerj.github.io'), true);
   assert.equal(isStaticHostingHostname('my-app.pages.dev'), true);
   assert.equal(isStaticHostingHostname('localhost'), false);
+  assert.equal(isStaticHostingHostname('webos-v4ud.onrender.com'), false);
   assert.equal(isStaticHostingHostname('ais-dev-abc.run.app'), false);
 
+  assert.equal(getConfiguredBackendBaseUrl('racerj.github.io'), DEFAULT_STATIC_HOST_BACKEND_URL);
+  assert.equal(getConfiguredBackendBaseUrl('webos-v4ud.onrender.com'), '');
+  assert.equal(getConfiguredBackendBaseUrl('localhost'), '');
+
+  // GitHub Pages auto-connects to Render so isStaticHostingWithoutBackend is false by default
+  assert.equal(isStaticHostingWithoutBackend('racerj.github.io'), false);
   assert.equal(isStaticHostingWithoutBackend('racerj.github.io', ''), true);
   assert.equal(
     isStaticHostingWithoutBackend('racerj.github.io', 'https://my-backend.onrender.com'),
