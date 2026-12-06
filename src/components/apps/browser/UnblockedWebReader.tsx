@@ -50,6 +50,13 @@ import {
 } from '../../../utils/githubHosting';
 import { encodeStealthProxyUrl } from '../../../utils/stealthTransport';
 import { StaticGitHubView } from './StaticGitHubView';
+import { StaticYouTubeView } from './StaticYouTubeView';
+import { StaticHackerNewsView } from './StaticHackerNewsView';
+import { ServerlessWebView } from './ServerlessWebView';
+import { WikipediaViewer } from './WikipediaViewer';
+import { UnblockedGames } from './UnblockedGames';
+import { GoogleHome } from './GoogleHome';
+import { fetchServerlessWebPage } from '../../../utils/serverlessWeb';
 
 interface ReaderBlock {
   type: 'h1' | 'h2' | 'p' | 'li';
@@ -503,15 +510,41 @@ export const UnblockedWebReader: React.FC<UnblockedWebReaderProps> = ({
             }
           }
         } catch {}
+        try {
+          const livePage = await fetchServerlessWebPage(cleanUrl);
+          if (!cancelled && livePage.blocks.length > 0) {
+            const mappedBlocks: ReaderBlock[] = livePage.blocks
+              .filter((b) => b.type !== 'image')
+              .map((b) => {
+                if (b.type === 'h1') return { type: 'h1', text: b.text };
+                if (b.type === 'h2' || b.type === 'h3') return { type: 'h2', text: b.text };
+                if (b.type === 'li') return { type: 'li', text: b.plainText };
+                if (b.type === 'p') return { type: 'p', text: b.plainText };
+                return { type: 'p', text: b.text };
+              });
+            setReaderData({
+              title: livePage.title || title || domain,
+              description: livePage.publishedTime || `${domain} — Serverless Live Reader`,
+              url: livePage.url || cleanUrl,
+              blocks: mappedBlocks,
+              links: livePage.links.length > 0 ? livePage.links : [{ label: `Open ${domain}`, url: cleanUrl }],
+            });
+            if (livePage.title && onTitleChange) {
+              onTitleChange(livePage.title);
+            }
+            setReaderLoading(false);
+            return;
+          }
+        } catch {}
         if (!cancelled) {
           setReaderData({
             title: title || domain,
-            description: 'Static hosting mode — connect a backend server in chrome://settings/proxy for full proxy Reader Mode.',
+            description: 'Serverless Mode — open directly or reconnect your proxy server in chrome://settings/proxy.',
             url: cleanUrl,
             blocks: [
               {
                 type: 'p',
-                text: `You are viewing ${domain} on static hosting without a connected server proxy. Use "Open in New Tab" or connect your server in chrome://settings/proxy to unlock full proxy browsing.`,
+                text: `Unable to extract ${domain} directly while the proxy server is offline. Use "Open in New Tab", "Web Archive", or reconnect your proxy server in chrome://settings/proxy.`,
               },
             ],
             links: [{ label: `Open ${domain}`, url: cleanUrl }],
@@ -673,214 +706,90 @@ export const UnblockedWebReader: React.FC<UnblockedWebReaderProps> = ({
         </div>
       )}
 
-      {/* VIEW MODE 1A: BUILT-IN STATIC INTERACTIVE VIEW (GitHub on GitHub Pages) */}
+      {/* VIEW MODE 1A: BUILT-IN ZERO-BACKEND LIVE SITE APPS (work even when proxy server is offline) */}
       {isIframeViewMode && staticSiteAppMode === 'github-app' && (
         <StaticGitHubView url={cleanUrl} isDark={isDark} onNavigate={onNavigate} />
       )}
-
-      {/* VIEW MODE 1B: STATIC HOST FALLBACK CARD FOR REMAINING X-FRAME-OPTIONS SITES */}
-      {isIframeViewMode && !staticSiteAppMode && showStaticBlockedCard && (
+      {isIframeViewMode && staticSiteAppMode === 'youtube-app' && (
+        <StaticYouTubeView
+          url={cleanUrl}
+          isDark={isDark}
+          onNavigate={onNavigate}
+          onTitleChange={onTitleChange}
+        />
+      )}
+      {isIframeViewMode && staticSiteAppMode === 'hackernews-app' && (
+        <StaticHackerNewsView url={cleanUrl} isDark={isDark} onNavigate={onNavigate} />
+      )}
+      {isIframeViewMode && staticSiteAppMode === 'wikipedia-app' && (
+        <WikipediaViewer url={cleanUrl} onNavigate={onNavigate} isDark={isDark} />
+      )}
+      {isIframeViewMode && staticSiteAppMode === 'search-home' && (
+        <GoogleHome
+          onSearch={(q) => onNavigate(q)}
+          onNavigate={onNavigate}
+          isDark={isDark}
+        />
+      )}
+      {isIframeViewMode && staticSiteAppMode === 'games-hub' && (
         <div
-          data-testid="static-host-fallback-card"
-          className={`flex-1 w-full overflow-y-auto flex items-center justify-center p-6 select-text ${
-            isDark ? 'bg-[#202124] text-[#e8eaed]' : 'bg-[#f8f9fa] text-[#202124]'
-          }`}
+          data-testid="serverless-games-hub"
+          className="flex-1 w-full h-full flex flex-col overflow-hidden"
         >
           <div
-            className={`w-full max-w-lg rounded-2xl border p-6 sm:p-7 shadow-sm flex flex-col gap-5 ${
-              isDark ? 'bg-[#292a2d] border-white/[0.1]' : 'bg-white border-black/[0.08]'
+            className={`px-3.5 py-2 border-b text-[11.5px] flex flex-wrap items-center justify-between gap-2 shrink-0 ${
+              isDark
+                ? 'bg-[#242528] border-white/[0.08] text-[#bdc1c6]'
+                : 'bg-[#f8f9fa] border-black/[0.08] text-[#3c4043]'
             }`}
           >
-            <div className="flex items-start gap-3.5">
-              <div
-                className={`w-11 h-11 rounded-xl border flex items-center justify-center shrink-0 overflow-hidden ${
-                  isDark ? 'bg-[#202124] border-white/[0.1]' : 'bg-[#f1f3f4] border-black/[0.08]'
-                }`}
-              >
-                <img
-                  src={resolveFaviconUrl(domain)}
-                  alt=""
-                  className="w-6 h-6 object-contain"
-                  onError={(e) => {
-                    (e.currentTarget as HTMLImageElement).style.display = 'none';
-                  }}
-                />
-              </div>
-              <div className="min-w-0 flex-1">
-                <h2 className="text-[16px] font-semibold leading-snug truncate">{domain}</h2>
-                <p
-                  className={`text-[12px] truncate mt-0.5 ${
-                    isDark ? 'text-[#9aa0a6]' : 'text-[#5f6368]'
-                  }`}
-                >
-                  {cleanUrl}
-                </p>
-              </div>
+            <div className="flex items-center gap-2 min-w-0">
+              <Zap size={13} className="text-emerald-500 shrink-0" />
+              <span className="truncate">
+                <strong>{domain}</strong> is running in <strong>Serverless Arcade Mode</strong> while the proxy server is offline.
+              </span>
             </div>
-
-            <div
-              className={`rounded-xl p-3.5 text-[12.5px] leading-relaxed border ${
-                isDark
-                  ? 'bg-[#202124]/80 border-white/[0.08] text-[#bdc1c6]'
-                  : 'bg-[#f8f9fa] border-black/[0.06] text-[#3c4043]'
-              }`}
-            >
-              <strong className={isDark ? 'text-white' : 'text-[#202124]'}>{domain}</strong> blocks
-              being embedded inside an iframe (<code className="text-[11px]">X-Frame-Options</code>{' '}
-              / <code className="text-[11px]">CSP</code>) in Chromebook Direct Mode.
-              {isYouTubeHost(cleanUrl)
-                ? ' Paste any YouTube video link below to play it right here using the official YouTube player, or retry the proxy server for the full YouTube homepage.'
-                : domain === 'google.com'
-                ? ' Search the web directly below inside Chrome, or retry the proxy server.'
-                : ' Open it directly, view a Web Archive snapshot, or retry the proxy server below.'}
-            </div>
-
-            {(isYouTubeHost(cleanUrl) || domain === 'google.com') && (
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  const q = staticQuickInput.trim();
-                  if (!q) return;
-                  if (isYouTubeHost(cleanUrl)) {
-                    const directId =
-                      extractYouTubeVideoId(q) ||
-                      (/^[a-zA-Z0-9_-]{11}$/.test(q) ? q : null);
-                    if (directId) {
-                      onNavigate(`https://www.youtube.com/watch?v=${directId}`, 'YouTube');
-                    } else {
-                      onNavigate(`google://search?q=${encodeURIComponent(`youtube ${q}`)}`, `${q} - YouTube Search`);
-                    }
-                  } else {
-                    onNavigate(`google://search?q=${encodeURIComponent(q)}`, `${q} - Google Search`);
-                  }
-                }}
-                className="flex items-center gap-2"
-              >
-                <input
-                  type="text"
-                  value={staticQuickInput}
-                  onChange={(e) => setStaticQuickInput(e.target.value)}
-                  placeholder={
-                    isYouTubeHost(cleanUrl)
-                      ? 'Paste a YouTube video link / ID or search videos…'
-                      : 'Search Google right inside Chrome…'
-                  }
-                  aria-label={isYouTubeHost(cleanUrl) ? 'YouTube video link or search' : 'Search Google'}
-                  className={`flex-1 px-3.5 py-2 rounded-full border text-[12.5px] outline-none focus:border-[#1a73e8] ${
-                    isDark
-                      ? 'bg-[#202124] border-white/[0.14] text-white placeholder:text-[#9aa0a6]'
-                      : 'bg-white border-black/[0.14] text-[#202124] placeholder:text-[#5f6368]'
-                  }`}
-                />
+            <div className="flex items-center gap-1.5 shrink-0">
+              {activeBackendBase && (
                 <button
-                  type="submit"
-                  className="px-4 py-2 rounded-full bg-[#1a73e8] hover:bg-[#1765cc] text-white text-[12.5px] font-medium cursor-pointer transition shrink-0"
+                  type="button"
+                  onClick={() => {
+                    resetRuntimeBackendUnavailable();
+                    handleReload();
+                  }}
+                  className="px-2.5 py-0.5 rounded-full bg-[#1a73e8] hover:bg-[#1765cc] text-white font-medium text-[11px] cursor-pointer transition"
                 >
-                  {isYouTubeHost(cleanUrl) ? 'Play / Search' : 'Search'}
+                  Retry Proxy
                 </button>
-              </form>
-            )}
-
-            <div className="flex flex-wrap items-center gap-2">
+              )}
               <a
                 href={cleanUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[#1a73e8] hover:bg-[#1765cc] text-white text-[13px] font-medium transition shadow-xs"
+                className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-black/[0.06] dark:bg-white/[0.1] hover:bg-black/[0.1] font-medium text-[11px]"
               >
-                <ExternalLink size={14} />
-                <span>Open {domain} in New Tab</span>
+                <ExternalLink size={11} />
+                <span>Open {domain}</span>
               </a>
-
-              <button
-                type="button"
-                onClick={() => setViewMode('archive')}
-                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-[12.5px] font-medium border transition cursor-pointer ${
-                  isDark
-                    ? 'border-white/[0.14] hover:bg-white/[0.08] text-[#e8eaed]'
-                    : 'border-black/[0.12] hover:bg-black/[0.04] text-[#202124]'
-                }`}
-              >
-                <Archive size={13} />
-                <span>Web Archive</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setViewMode('reader')}
-                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-[12.5px] font-medium border transition cursor-pointer ${
-                  isDark
-                    ? 'border-white/[0.14] hover:bg-white/[0.08] text-[#e8eaed]'
-                    : 'border-black/[0.12] hover:bg-black/[0.04] text-[#202124]'
-                }`}
-              >
-                <BookOpen size={13} />
-                <span>Reader View</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => onNavigate(`google://search?q=${encodeURIComponent(domain)}`)}
-                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-[12.5px] font-medium border transition cursor-pointer ${
-                  isDark
-                    ? 'border-white/[0.14] hover:bg-white/[0.08] text-[#e8eaed]'
-                    : 'border-black/[0.12] hover:bg-black/[0.04] text-[#202124]'
-                }`}
-              >
-                <Search size={13} />
-                <span>Search</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => onNavigate('chrome://apps', 'Zero-Backend Web Apps')}
-                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-[12.5px] font-medium border transition cursor-pointer ${
-                  isDark
-                    ? 'border-[#8ab4f8]/35 bg-[#8ab4f8]/10 hover:bg-[#8ab4f8]/20 text-[#8ab4f8]'
-                    : 'border-[#1a73e8]/30 bg-[#1a73e8]/10 hover:bg-[#1a73e8]/15 text-[#1a73e8]'
-                }`}
-              >
-                <Zap size={13} />
-                <span>No-Backend Apps &amp; File Viewer</span>
-              </button>
-            </div>
-
-            <div
-              className={`pt-3 border-t flex flex-wrap items-center justify-between gap-2 text-[11.5px] ${
-                isDark ? 'border-white/[0.08] text-[#9aa0a6]' : 'border-black/[0.08] text-[#5f6368]'
-              }`}
-            >
-              <button
-                type="button"
-                onClick={() => setForceStaticDirectFrame(true)}
-                className="hover:underline cursor-pointer"
-              >
-                Try embedded frame anyway
-              </button>
-              <div className="flex items-center gap-3">
-                {activeBackendBase && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      resetRuntimeBackendUnavailable();
-                      handleReload();
-                    }}
-                    className="hover:underline cursor-pointer text-[#1a73e8] dark:text-[#8ab4f8] font-medium"
-                  >
-                    Retry Proxy Server
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => onNavigate('chrome://settings/proxy', 'Settings')}
-                  className="hover:underline cursor-pointer"
-                >
-                  Proxy Settings
-                </button>
-              </div>
             </div>
           </div>
+          <div className="flex-1 min-h-0 overflow-hidden">
+            <UnblockedGames initialApp="2048" isDark={isDark} />
+          </div>
         </div>
+      )}
+
+      {/* VIEW MODE 1B: UNIVERSAL SERVERLESS LIVE WEB VIEW FOR ALL OTHER FRAME-BLOCKED SITES */}
+      {isIframeViewMode && !staticSiteAppMode && showStaticBlockedCard && (
+        <ServerlessWebView
+          url={cleanUrl}
+          title={title}
+          isDark={isDark}
+          onNavigate={onNavigate}
+          onTitleChange={onTitleChange}
+          onTryDirectFrame={() => setForceStaticDirectFrame(true)}
+          onOpenArchive={() => setViewMode('archive')}
+        />
       )}
 
       {isIframeViewMode && !staticSiteAppMode && !showStaticBlockedCard && (
@@ -944,6 +853,14 @@ export const UnblockedWebReader: React.FC<UnblockedWebReaderProps> = ({
                 </span>
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setViewMode('reader')}
+                  className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-black/[0.06] dark:bg-white/[0.1] hover:bg-black/[0.1] dark:hover:bg-white/[0.16] font-medium text-[11px] cursor-pointer"
+                >
+                  <BookOpen size={11} />
+                  <span>Serverless Reader</span>
+                </button>
                 <a
                   href={cleanUrl}
                   target="_blank"

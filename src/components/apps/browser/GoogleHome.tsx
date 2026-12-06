@@ -24,6 +24,7 @@ import {
   Camera,
 } from 'lucide-react';
 import { isStaticHostingWithoutBackend, resolveStealthBackendUrl } from '../../../utils/githubHosting';
+import { fetchServerlessSuggestions } from '../../../utils/serverlessWeb';
 import {
   buildYouTubeSearchUrl,
   buildFaviconProxyUrl,
@@ -306,12 +307,16 @@ export const GoogleHome: React.FC<GoogleHomeProps> = ({
       setSuggestions([]);
       return;
     }
-    if (isStaticHostingWithoutBackend()) {
-      setSuggestions([]);
-      return;
-    }
     let active = true;
     const timer = window.setTimeout(() => {
+      if (isStaticHostingWithoutBackend()) {
+        fetchServerlessSuggestions(q)
+          .then((list) => {
+            if (active) setSuggestions(list);
+          })
+          .catch(() => {});
+        return;
+      }
       fetch(resolveStealthBackendUrl(`/api/suggest?q=${encodeURIComponent(q)}`))
         .then((r) => (r.ok ? r.json() : { suggestions: [] }))
         .then((data) => {

@@ -23,6 +23,11 @@ import {
 } from '../../../utils/githubHosting';
 import { encodeStealthProxyUrl } from '../../../utils/stealthTransport';
 import {
+  fetchServerlessSuggestions,
+  fetchServerlessYouTubeVideos,
+  fetchServerlessHackerNews,
+} from '../../../utils/serverlessWeb';
+import {
   GoogleCategoryId,
   GoogleToolsState,
   GoogleTimeFilter,
@@ -110,12 +115,16 @@ export const GoogleSearchResults: React.FC<GoogleSearchResultsProps> = ({
       setHeaderSuggestions([]);
       return;
     }
-    if (isStaticHostingWithoutBackend()) {
-      setHeaderSuggestions([]);
-      return;
-    }
     let active = true;
     const timer = window.setTimeout(() => {
+      if (isStaticHostingWithoutBackend()) {
+        fetchServerlessSuggestions(q)
+          .then((list) => {
+            if (active) setHeaderSuggestions(list);
+          })
+          .catch(() => {});
+        return;
+      }
       fetch(resolveStealthBackendUrl(`/api/suggest?q=${encodeURIComponent(q)}`))
         .then((r) => (r.ok ? r.json() : { suggestions: [] }))
         .then((data) => {
@@ -274,13 +283,33 @@ export const GoogleSearchResults: React.FC<GoogleSearchResultsProps> = ({
   useEffect(() => {
     if (activeTab !== 'videos' || !query.trim()) return;
     let active = true;
-    if (isStaticHostingWithoutBackend()) {
-      setVideoResults([]);
-      setVideosLoading(false);
-      return;
-    }
     setVideosLoading(true);
     const vidQuery = buildCategorySearchQuery(query, 'videos', tools);
+    if (isStaticHostingWithoutBackend()) {
+      fetchServerlessYouTubeVideos(vidQuery, 12)
+        .then((res) => {
+          if (!active) return;
+          setVideoResults(
+            res.videos.map((v) => ({
+              videoId: v.videoId,
+              title: v.title,
+              channel: v.channel,
+              duration: v.durationText,
+              views: v.viewsText,
+              publishedTime: v.uploadedDate,
+              thumbnail: v.thumbnailUrl,
+              url: v.url,
+            }))
+          );
+          setVideosLoading(false);
+        })
+        .catch(() => {
+          if (active) setVideosLoading(false);
+        });
+      return () => {
+        active = false;
+      };
+    }
     fetch(resolveStealthBackendUrl(`/api/yt-search?q=${encodeURIComponent(vidQuery)}`))
       .then((r) => (r.ok ? r.json() : { videos: [] }))
       .then((data) => {
@@ -300,13 +329,33 @@ export const GoogleSearchResults: React.FC<GoogleSearchResultsProps> = ({
   useEffect(() => {
     if (activeTab !== 'short_videos' || !query.trim()) return;
     let active = true;
-    if (isStaticHostingWithoutBackend()) {
-      setShortVideoResults([]);
-      setShortVideosLoading(false);
-      return;
-    }
     setShortVideosLoading(true);
     const shortQuery = buildCategorySearchQuery(query, 'short_videos', tools);
+    if (isStaticHostingWithoutBackend()) {
+      fetchServerlessYouTubeVideos(`${shortQuery} shorts`, 12)
+        .then((res) => {
+          if (!active) return;
+          setShortVideoResults(
+            res.videos.map((v) => ({
+              videoId: v.videoId,
+              title: v.title,
+              channel: v.channel,
+              duration: v.durationText,
+              views: v.viewsText,
+              publishedTime: v.uploadedDate,
+              thumbnail: v.thumbnailUrl,
+              url: v.url,
+            }))
+          );
+          setShortVideosLoading(false);
+        })
+        .catch(() => {
+          if (active) setShortVideosLoading(false);
+        });
+      return () => {
+        active = false;
+      };
+    }
     fetch(resolveStealthBackendUrl(`/api/yt-search?q=${encodeURIComponent(shortQuery)}`))
       .then((r) => (r.ok ? r.json() : { videos: [] }))
       .then((data) => {
@@ -329,22 +378,40 @@ export const GoogleSearchResults: React.FC<GoogleSearchResultsProps> = ({
     setNewsLoading(true);
     const newsQuery = activeTab === 'finance' ? `${query} stock market finance` : buildCategorySearchQuery(query, 'news', tools);
     const req = isStaticHostingWithoutBackend()
-      ? fetch(
-          `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(
-            newsQuery
-          )}&srlimit=8&format=json&origin=*`
-        )
-          .then((r) => (r.ok ? r.json() : null))
-          .then((d) => ({
-            articles: (Array.isArray(d?.query?.search) ? d.query.search : []).map((it: any) => ({
-              title: String(it.title || newsQuery),
-              url: `https://en.wikipedia.org/wiki/${encodeURIComponent(String(it.title || '').replace(/ /g, '_'))}`,
-              source: 'Wikipedia Reference',
-              publishedAt: it.timestamp ? new Date(it.timestamp).toLocaleDateString() : 'Recent',
-              snippet: String(it.snippet || '').replace(/<[^>]+>/g, ''),
-            })),
-          }))
-          .catch(() => ({ articles: [] }))
+      ? Promise.allSettled([
+          fetchServerlessHackerNews('top', newsQuery),
+          fetch(
+            `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(
+              newsQuery
+            )}&srlimit=6&format=json&origin=*`
+          ).then((r) => (r.ok ? r.json() : null)),
+        ]).then(([hnRes, wikiRes]) => {
+          const articles: NewsResultItem[] = [];
+          if (hnRes.status === 'fulfilled') {
+            for (const story of hnRes.value.slice(0, 6)) {
+              articles.push({
+                title: story.title,
+                url: story.url,
+                source: story.displayHost,
+                publishedTime: story.createdAt || 'Recent',
+                snippet: `${story.points} points • ${story.numComments} comments on Hacker News`,
+              });
+            }
+          }
+          if (wikiRes.status === 'fulfilled') {
+            const items = Array.isArray(wikiRes.value?.query?.search) ? wikiRes.value.query.search : [];
+            for (const it of items.slice(0, 4)) {
+              articles.push({
+                title: String(it.title || newsQuery),
+                url: `https://en.wikipedia.org/wiki/${encodeURIComponent(String(it.title || '').replace(/ /g, '_'))}`,
+                source: 'Wikipedia Reference',
+                publishedTime: it.timestamp ? new Date(it.timestamp).toLocaleDateString() : 'Recent',
+                snippet: String(it.snippet || '').replace(/<[^>]+>/g, ''),
+              });
+            }
+          }
+          return { articles };
+        })
       : fetch(resolveStealthBackendUrl(`/api/news?q=${encodeURIComponent(newsQuery)}`))
           .then((r) => (r.ok ? r.json() : { articles: [] }))
           .catch(() => ({ articles: [] }));

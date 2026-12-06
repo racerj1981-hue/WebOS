@@ -145,6 +145,7 @@ import {
   setBackendConnectionState,
   subscribeBackendAvailability,
 } from '../../utils/githubHosting';
+import { fetchServerlessSuggestions } from '../../utils/serverlessWeb';
 import {
   isDownloadableUrl,
   extractFilenameFromHeadersOrUrl,
@@ -592,12 +593,16 @@ export const BrowserApp: React.FC<{
       setLiveSuggestions([]);
       return;
     }
-    if (isStaticHostingWithoutBackend()) {
-      setLiveSuggestions([]);
-      return;
-    }
     let active = true;
     const timer = window.setTimeout(() => {
+      if (isStaticHostingWithoutBackend()) {
+        fetchServerlessSuggestions(q)
+          .then((list) => {
+            if (active) setLiveSuggestions(list);
+          })
+          .catch(() => {});
+        return;
+      }
       fetch(resolveStealthBackendUrl(`/api/suggest?q=${encodeURIComponent(q)}`))
         .then((r) => (r.ok ? r.json() : { suggestions: [] }))
         .then((data) => {
@@ -856,7 +861,7 @@ export const BrowserApp: React.FC<{
     }
 
     try {
-      const first = await probeOnce(remoteBackend ? 10000 : 5000);
+      const first = await probeOnce(remoteBackend ? 4500 : 3500);
       if (wakingTimer) {
         window.clearTimeout(wakingTimer);
         wakingTimer = null;
@@ -871,53 +876,29 @@ export const BrowserApp: React.FC<{
         return;
       }
 
-      if (remoteBackend) {
-        // Free-tier Render cold starts can take 30–55s; allow progressive retries before switching to Direct Mode.
-        // Fast filter blocks (<3.5s non-abort) only retry once quickly so Chromebooks fail over smoothly.
-        const retryPlan = first.blockedOrOffline
-          ? [{ delayMs: 900, timeoutMs: 4500 }]
-          : [
-              { delayMs: 2000, timeoutMs: 15000 },
-              { delayMs: 2500, timeoutMs: 18000 },
-              { delayMs: 3000, timeoutMs: 20000 },
-            ];
+      // Immediately enable Serverless Mode so the browser works right away even when the server is down or sleeping.
+      markRuntimeBackendUnavailable();
 
-        if (first.coldStartLikely && getBackendConnectionState() !== 'unavailable') {
-          setBackendConnectionState('waking');
-        }
-
-        for (const step of retryPlan) {
-          // Respect user manually switching to Chromebook Direct Mode while waiting
-          if (!options?.forceProbe && getBackendConnectionState() === 'unavailable') {
-            return;
+      // If this is a remote companion server (e.g. Render free tier cold-starting), keep probing silently
+      // in the background so full proxy mode restores automatically as soon as the server comes online.
+      if (remoteBackend && first.coldStartLikely) {
+        const bgWakeSteps = [
+          { delayMs: 6000, timeoutMs: 12000 },
+          { delayMs: 10000, timeoutMs: 15000 },
+          { delayMs: 12000, timeoutMs: 15000 },
+        ];
+        void (async () => {
+          for (const step of bgWakeSteps) {
+            await new Promise((r) => window.setTimeout(r, step.delayMs));
+            if (getBackendConnectionState() === 'ready') return;
+            const attempt = await probeOnce(step.timeoutMs);
+            if (attempt.ok && attempt.data) {
+              applyEngineConfig(attempt.data);
+              return;
+            }
+            if (attempt.blockedOrOffline) return;
           }
-          await new Promise((r) => window.setTimeout(r, step.delayMs));
-          if (!options?.forceProbe && getBackendConnectionState() === 'unavailable') {
-            return;
-          }
-          const attempt = await probeOnce(step.timeoutMs);
-          if (attempt.ok && attempt.data) {
-            applyEngineConfig(attempt.data);
-            return;
-          }
-          if (attempt.blockedOrOffline) {
-            break;
-          }
-        }
-
-        // Backend is unreachable or blocked by a school Chromebook filter — switch smoothly to Chromebook/static fallback
-        markRuntimeBackendUnavailable();
-        return;
-      }
-
-      const host = typeof window !== 'undefined' ? window.location.hostname.toLowerCase() : '';
-      const isKnownLiveServer =
-        host === 'localhost' ||
-        host === '127.0.0.1' ||
-        host.endsWith('.run.app') ||
-        host.endsWith('.onrender.com');
-      if (!isKnownLiveServer && first.blockedOrOffline) {
-        markRuntimeBackendUnavailable();
+        })();
       }
     } finally {
       if (wakingTimer) window.clearTimeout(wakingTimer);
@@ -956,17 +937,15 @@ export const BrowserApp: React.FC<{
     void fetchLinwizeEngineConfig();
   }, []);
 
-  // Automatic gentle background recovery: if Render finished waking up after a cold-start fallback,
-  // automatically restore full proxy mode without forcing a page reload.
+  // Automatic gentle background recovery: whenever the local or remote proxy server comes back online,
+  // automatically restore full proxy mode without interrupting browsing.
   useEffect(() => {
     if (isExplicitStaticModeQuery()) return;
-    const remoteBackend = getConfiguredBackendBaseUrl();
-    if (!remoteBackend) return;
     const timer = window.setInterval(() => {
       if (getBackendConnectionState() === 'unavailable') {
         void fetchLinwizeEngineConfig({ forceProbe: true, silent: true });
       }
-    }, 20000);
+    }, 18000);
     return () => window.clearInterval(timer);
   }, []);
 

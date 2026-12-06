@@ -443,9 +443,28 @@ export function resolveStaticBrowserTarget(rawUrl: string): {
 
 export type StaticHostFrameStrategy = 'youtube-embed' | 'frame-blocked' | 'direct-iframe';
 
+const VERIFIED_DIRECT_IFRAME_HOSTS = [
+  'example.com',
+  'example.org',
+  'archive.org',
+  'web.archive.org',
+  'openstreetmap.org',
+  'scratch.mit.edu',
+  'lichess.org',
+  'codepen.io',
+  'play2048.co',
+  'desmos.com',
+  'geogebra.org',
+  'phet.colorado.edu',
+  'jsbin.com',
+  'jsfiddle.net',
+];
+
 /**
  * Determines how a website URL should be presented when running on static hosting
  * (such as GitHub Pages) without a connected server backend.
+ * Only verified iframe-friendly hosts use raw direct iframes; all other sites use
+ * ServerlessWebView so users never hit "<host> refused to connect." errors.
  */
 export function resolveStaticHostFrameStrategy(
   rawUrl: string,
@@ -457,10 +476,30 @@ export function resolveStaticHostFrameStrategy(
   if (hostBlocksFraming) {
     return 'frame-blocked';
   }
-  return 'direct-iframe';
+  try {
+    const normalized = /^https?:\/\//i.test(rawUrl.trim()) ? rawUrl.trim() : `https://${rawUrl.trim()}`;
+    const host = new URL(normalized).hostname.toLowerCase().replace(/^www\./, '');
+    if (
+      VERIFIED_DIRECT_IFRAME_HOSTS.some(
+        (allowed) => host === allowed || host.endsWith(`.${allowed}`)
+      )
+    ) {
+      return 'direct-iframe';
+    }
+  } catch {
+    return 'frame-blocked';
+  }
+  return 'frame-blocked';
 }
 
-export type StaticSiteAppMode = 'github-app' | null;
+export type StaticSiteAppMode =
+  | 'github-app'
+  | 'youtube-app'
+  | 'hackernews-app'
+  | 'wikipedia-app'
+  | 'search-home'
+  | 'games-hub'
+  | null;
 
 const GITHUB_RESERVED_ROOTS = new Set([
   'search',
@@ -486,6 +525,23 @@ const GITHUB_RESERVED_ROOTS = new Set([
   'security',
   'team',
   'customer-stories',
+]);
+
+const SERVERLESS_GAME_PORTAL_HOSTS = [
+  'poki.com',
+  'crazygames.com',
+  'coolmathgames.com',
+];
+
+const SERVERLESS_SEARCH_ENGINE_HOSTS = new Set([
+  'google.com',
+  'www.google.com',
+  'bing.com',
+  'www.bing.com',
+  'duckduckgo.com',
+  'www.duckduckgo.com',
+  'search.brave.com',
+  'search.yahoo.com',
 ]);
 
 export function isYouTubeHost(rawUrl: string): boolean {
@@ -525,13 +581,31 @@ export function parseGitHubRepoPath(rawUrl: string): { owner: string; repo: stri
 }
 
 /**
- * Returns a built-in static-mode interactive web app renderer when running on
- * static hosting (such as GitHub Pages) without a connected proxy backend.
- * YouTube is intentionally NOT replaced with a custom clone so the real website
- * (or official embed for watch/shorts URLs) is always used.
+ * Returns a built-in zero-backend live web app renderer when the proxy server is
+ * offline, waking up, or blocked on static hosting (such as GitHub Pages).
+ * When the proxy server IS online, `isStaticHostingWithoutBackend()` is false and
+ * Chrome loads the real proxied website directly.
  */
 export function resolveStaticSiteAppMode(rawUrl: string): StaticSiteAppMode {
   if (isGitHubHost(rawUrl)) return 'github-app';
+  if (isYouTubeHost(rawUrl)) return 'youtube-app';
+  try {
+    const parsed = new URL(rawUrl.trim());
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+    const host = parsed.hostname.toLowerCase();
+    if (host === 'news.ycombinator.com') return 'hackernews-app';
+    if (host === 'wikipedia.org' || host.endsWith('.wikipedia.org')) return 'wikipedia-app';
+    if (SERVERLESS_SEARCH_ENGINE_HOSTS.has(host)) return 'search-home';
+    if (
+      SERVERLESS_GAME_PORTAL_HOSTS.some(
+        (root) => host === root || host.endsWith(`.${root}`)
+      )
+    ) {
+      return 'games-hub';
+    }
+  } catch {
+    return null;
+  }
   return null;
 }
 
