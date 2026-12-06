@@ -12,6 +12,7 @@ import {
   resolveGlassSurfaceProfile,
   resolveMatchedThemeWallpaper,
 } from './visualThemes';
+import { DEFAULT_SETTINGS } from './constants';
 
 test('resolveMatchedThemeWallpaper pairs Bloom Daylight and Bloom Midnight seamlessly', () => {
   assert.equal(
@@ -75,4 +76,10 @@ test('resolveGlassSurfaceProfile respects FPS boost and transparency overrides',
   assert.equal(resolveGlassSurfaceProfile({ glassMaterial: 'crystal', transparencyEnabled: false }), 'solid');
   assert.equal(resolveGlassSurfaceProfile({ glassMaterial: 'crystal', fpsBoost: true }), 'solid');
   assert.equal(resolveGlassSurfaceProfile({ glassMaterial: 'mica', reduceBlur: true }), 'solid');
+});
+
+test('Windows 11 starts with solid non-transparent surfaces by default', () => {
+  assert.equal(DEFAULT_SETTINGS.transparencyEnabled, false);
+  assert.equal(DEFAULT_SETTINGS.reduceBlur, true);
+  assert.equal(resolveGlassSurfaceProfile(DEFAULT_SETTINGS), 'solid');
 });

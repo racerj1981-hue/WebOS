@@ -1460,7 +1460,7 @@ export default function App() {
             closeAllFlyouts();
             setIsCalendarOpen(true);
           }}
-          className="fixed top-3.5 right-3.5 z-[65] px-3.5 py-1.5 rounded-full border border-white/60 dark:border-white/[0.14] bg-[#f4f7fb]/82 dark:bg-[#1c1e24]/82 win11-acrylic shadow-[0_10px_28px_rgba(0,0,0,0.2),inset_0_1px_0_rgba(255,255,255,0.65)] dark:shadow-[0_12px_32px_rgba(0,0,0,0.48),inset_0_1px_0_rgba(255,255,255,0.08)] flex items-center gap-2 text-[12px] font-medium text-neutral-900 dark:text-neutral-100 cursor-pointer win11-flyout-right"
+          className="fixed top-3.5 right-3.5 z-[65] px-3.5 py-1.5 rounded-full border border-[#d6d6d6] dark:border-white/[0.14] bg-[#f4f7fb] dark:bg-[#1c1e24] win11-acrylic shadow-[0_10px_28px_rgba(0,0,0,0.2)] dark:shadow-[0_12px_32px_rgba(0,0,0,0.48)] flex items-center gap-2 text-[12px] font-medium text-neutral-900 dark:text-neutral-100 cursor-pointer win11-flyout-right"
         >
           <Timer size={13} style={{ color: 'var(--win-accent)' }} />
           <span>Focus</span>

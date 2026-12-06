@@ -131,6 +131,7 @@ import {
   type DeviceEmulationId,
 } from '../../utils/linwizeFeatures';
 import {
+  getBackendConnectionState,
   getConfiguredBackendBaseUrl,
   isStaticHostingWithoutBackend,
   isTrustedProxyMessageOrigin,
@@ -139,6 +140,8 @@ import {
   resolveBackendUrl,
   resolveStealthBackendUrl,
   resolveFaviconUrl,
+  setBackendConnectionState,
+  subscribeBackendAvailability,
 } from '../../utils/githubHosting';
 import {
   isDownloadableUrl,
@@ -766,44 +769,123 @@ export const BrowserApp: React.FC<{
     setHoverLinkUrl('');
   }, [activeTabId, splitTabId]);
 
-  // Sync Linwize Proxy Engine v5 runtime config (Ad Shield, User-Agent, Referer stripping)
-  const fetchLinwizeEngineConfig = async () => {
-    if (isStaticHostingWithoutBackend()) return;
-    try {
-      let res = await fetch(resolveStealthBackendUrl('/api/linwize-config'));
-      let contentType = res.headers.get('content-type') || '';
-      if (!res.ok || !contentType.includes('application/json')) {
-        // Double-check direct API route before ever assuming static hosting
-        try {
-          const directRes = await fetch(resolveBackendUrl('/api/linwize-config'));
-          const directCt = directRes.headers.get('content-type') || '';
-          if (directRes.ok && directCt.includes('application/json')) {
-            res = directRes;
-            contentType = directCt;
-          }
-        } catch {}
-      }
-      if (!res.ok || !contentType.includes('application/json')) {
-        const host = typeof window !== 'undefined' ? window.location.hostname.toLowerCase() : '';
-        const isKnownLiveServer =
-          host === 'localhost' ||
-          host === '127.0.0.1' ||
-          host.endsWith('.run.app') ||
-          host.endsWith('.onrender.com') ||
-          Boolean(getConfiguredBackendBaseUrl());
-        if (!isKnownLiveServer && (res.status === 404 || contentType.includes('text/html'))) {
-          markRuntimeBackendUnavailable();
+  const [, setBackendStatusTick] = useState(0);
+  useEffect(() => {
+    return subscribeBackendAvailability(() => {
+      setBackendStatusTick((t) => t + 1);
+    });
+  }, []);
+
+  // Sync Linwize Proxy Engine v5 runtime config & detect Render cold-start / Chromebook filter blocking
+  const fetchLinwizeEngineConfig = async (options?: { forceProbe?: boolean }) => {
+    const remoteBackend = getConfiguredBackendBaseUrl();
+    if (!options?.forceProbe && !remoteBackend && isStaticHostingWithoutBackend()) return;
+
+    const probeOnce = async (timeoutMs: number): Promise<{ ok: boolean; data?: any; blockedOrOffline: boolean }> => {
+      const controller = new AbortController();
+      const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+      const startedAt = Date.now();
+      try {
+        let res = await fetch(resolveStealthBackendUrl('/api/linwize-config'), {
+          signal: controller.signal,
+          mode: 'cors',
+          cache: 'no-store',
+        });
+        let contentType = res.headers.get('content-type') || '';
+        if (!res.ok || !contentType.includes('application/json')) {
+          try {
+            const directRes = await fetch(resolveBackendUrl('/api/linwize-config'), {
+              signal: controller.signal,
+              mode: 'cors',
+              cache: 'no-store',
+            });
+            const directCt = directRes.headers.get('content-type') || '';
+            if (directRes.ok && directCt.includes('application/json')) {
+              res = directRes;
+              contentType = directCt;
+            }
+          } catch {}
         }
+        if (res.ok && contentType.includes('application/json')) {
+          const data = await res.json();
+          return { ok: true, data, blockedOrOffline: false };
+        }
+        return {
+          ok: false,
+          blockedOrOffline: res.status === 403 || res.status === 404 || contentType.includes('text/html'),
+        };
+      } catch (err: any) {
+        const elapsed = Date.now() - startedAt;
+        const isAbort = err?.name === 'AbortError';
+        // Fast network error (<3.5s, non-abort) typically means a school Chromebook filter blocked onrender.com
+        return { ok: false, blockedOrOffline: !isAbort && elapsed < 3500 };
+      } finally {
+        window.clearTimeout(timer);
+      }
+    };
+
+    // If hitting a remote companion backend (GitHub Pages -> Render), mark 'waking' if it takes >2.2s
+    let wakingTimer: number | null = null;
+    if (remoteBackend && getBackendConnectionState() !== 'unavailable') {
+      wakingTimer = window.setTimeout(() => {
+        if (getBackendConnectionState() === 'ready') {
+          setBackendConnectionState('waking');
+        }
+      }, 2200);
+    }
+
+    try {
+      const first = await probeOnce(remoteBackend ? 8000 : 5000);
+      if (wakingTimer) {
+        window.clearTimeout(wakingTimer);
+        wakingTimer = null;
+      }
+
+      if (first.ok && first.data) {
+        resetRuntimeBackendUnavailable();
+        const data = first.data;
+        if (typeof data.adBlockerEnabled === 'boolean') setAdBlockerEnabled(data.adBlockerEnabled);
+        if (typeof data.blockedCount === 'number') setBlockedAdsCount(data.blockedCount);
+        if (Array.isArray(data.recentBlockedDomains)) setRecentBlockedDomains(data.recentBlockedDomains);
+        if (typeof data.userAgentPreset === 'string') setUserAgentPreset(data.userAgentPreset as UserAgentPreset);
+        if (typeof data.stripReferer === 'boolean') setStripReferer(data.stripReferer);
         return;
       }
-      resetRuntimeBackendUnavailable();
-      const data = await res.json();
-      if (typeof data.adBlockerEnabled === 'boolean') setAdBlockerEnabled(data.adBlockerEnabled);
-      if (typeof data.blockedCount === 'number') setBlockedAdsCount(data.blockedCount);
-      if (Array.isArray(data.recentBlockedDomains)) setRecentBlockedDomains(data.recentBlockedDomains);
-      if (typeof data.userAgentPreset === 'string') setUserAgentPreset(data.userAgentPreset as UserAgentPreset);
-      if (typeof data.stripReferer === 'boolean') setStripReferer(data.stripReferer);
-    } catch {}
+
+      if (remoteBackend) {
+        // Retry once (gives Render cold-start extra time, or confirms Chromebook filter block)
+        if (!first.blockedOrOffline) {
+          setBackendConnectionState('waking');
+        }
+        await new Promise((r) => window.setTimeout(r, first.blockedOrOffline ? 900 : 1800));
+        const second = await probeOnce(first.blockedOrOffline ? 4500 : 12000);
+        if (second.ok && second.data) {
+          resetRuntimeBackendUnavailable();
+          const data = second.data;
+          if (typeof data.adBlockerEnabled === 'boolean') setAdBlockerEnabled(data.adBlockerEnabled);
+          if (typeof data.blockedCount === 'number') setBlockedAdsCount(data.blockedCount);
+          if (Array.isArray(data.recentBlockedDomains)) setRecentBlockedDomains(data.recentBlockedDomains);
+          if (typeof data.userAgentPreset === 'string') setUserAgentPreset(data.userAgentPreset as UserAgentPreset);
+          if (typeof data.stripReferer === 'boolean') setStripReferer(data.stripReferer);
+          return;
+        }
+        // Backend is unreachable or blocked by a school Chromebook filter — switch smoothly to Chromebook/static fallback
+        markRuntimeBackendUnavailable();
+        return;
+      }
+
+      const host = typeof window !== 'undefined' ? window.location.hostname.toLowerCase() : '';
+      const isKnownLiveServer =
+        host === 'localhost' ||
+        host === '127.0.0.1' ||
+        host.endsWith('.run.app') ||
+        host.endsWith('.onrender.com');
+      if (!isKnownLiveServer && first.blockedOrOffline) {
+        markRuntimeBackendUnavailable();
+      }
+    } finally {
+      if (wakingTimer) window.clearTimeout(wakingTimer);
+    }
   };
 
   const updateLinwizeEngineConfig = async (patch: {
@@ -2343,7 +2425,7 @@ export const BrowserApp: React.FC<{
           if (liveHtml && liveHtml.length > 100) {
             fileContent = liveHtml;
           } else {
-            const resp = await fetch(toLinwizeProxyPath(activeTab.url));
+            const resp = await fetch(resolveBackendUrl(toLinwizeProxyPath(activeTab.url)));
             if (resp.ok) {
               fileContent = await resp.text();
             }
@@ -3588,7 +3670,7 @@ export const BrowserApp: React.FC<{
                               onClick={async () => {
                                 setShowEngineMenu(false);
                                 try {
-                                  const res = await fetch(toLinwizeProxyPath(activeTab.url));
+                                  const res = await fetch(resolveBackendUrl(toLinwizeProxyPath(activeTab.url)));
                                   const html = await res.text();
                                   const fileName = buildDownloadFilename(
                                     activeTab.url,
@@ -6975,7 +7057,7 @@ export const BrowserApp: React.FC<{
         return (
           <ChromePipMiniWindow
             tab={pipTab}
-            proxySrc={toLinwizeProxyPath(pipTab.url)}
+            proxySrc={resolveBackendUrl(toLinwizeProxyPath(pipTab.url))}
             isDark={isDarkTheme}
             onReturnToTab={() => {
               setActiveTabId(pipTab.id);

@@ -6,14 +6,53 @@
 import { mapApiPathToStealthPath } from './stealthTransport';
 
 const BACKEND_STORAGE_KEY = 'win11_backend_url_v1';
+export type BackendConnectionState = 'ready' | 'waking' | 'unavailable';
+
 let runtimeBackendUnavailable = false;
+let backendConnectionState: BackendConnectionState = 'ready';
+const backendAvailabilityListeners = new Set<() => void>();
+
+function notifyBackendAvailabilityChange(): void {
+  backendAvailabilityListeners.forEach((listener) => {
+    try {
+      listener();
+    } catch {
+      // ignore subscriber errors
+    }
+  });
+}
+
+export function subscribeBackendAvailability(listener: () => void): () => void {
+  backendAvailabilityListeners.add(listener);
+  return () => {
+    backendAvailabilityListeners.delete(listener);
+  };
+}
+
+export function getBackendConnectionState(): BackendConnectionState {
+  return backendConnectionState;
+}
+
+export function setBackendConnectionState(next: BackendConnectionState): void {
+  const nextUnavailable = next === 'unavailable';
+  if (backendConnectionState === next && runtimeBackendUnavailable === nextUnavailable) return;
+  backendConnectionState = next;
+  runtimeBackendUnavailable = nextUnavailable;
+  notifyBackendAvailabilityChange();
+}
 
 export function markRuntimeBackendUnavailable(): void {
+  if (runtimeBackendUnavailable && backendConnectionState === 'unavailable') return;
   runtimeBackendUnavailable = true;
+  backendConnectionState = 'unavailable';
+  notifyBackendAvailabilityChange();
 }
 
 export function resetRuntimeBackendUnavailable(): void {
+  if (!runtimeBackendUnavailable && backendConnectionState === 'ready') return;
   runtimeBackendUnavailable = false;
+  backendConnectionState = 'ready';
+  notifyBackendAvailabilityChange();
 }
 
 const STATIC_HOST_SUFFIXES = [
@@ -101,6 +140,14 @@ export function getConfiguredBackendBaseUrl(hostname?: string): string {
     } catch {
       // ignore URL errors
     }
+    try {
+      if (typeof window !== 'undefined' && window.localStorage) {
+        const saved = normalizeBackendBaseUrl(window.localStorage.getItem(BACKEND_STORAGE_KEY));
+        if (saved) return saved;
+      }
+    } catch {
+      // ignore blocked third-party/Chromebook storage errors
+    }
   }
   if (isStaticHostingHostname(hostname)) {
     return DEFAULT_STATIC_HOST_BACKEND_URL;
@@ -130,6 +177,7 @@ export function saveConfiguredBackendBaseUrl(raw: string): string {
   const normalized = normalizeBackendBaseUrl(raw);
   if (normalized) {
     runtimeBackendUnavailable = false;
+    backendConnectionState = 'ready';
   }
   try {
     if (typeof window !== 'undefined' && window.localStorage) {
@@ -142,6 +190,7 @@ export function saveConfiguredBackendBaseUrl(raw: string): string {
   } catch {
     // ignore storage errors
   }
+  notifyBackendAvailabilityChange();
   return normalized;
 }
 
@@ -168,12 +217,7 @@ export function isStaticHostingWithoutBackend(
   hostname?: string,
   backendOverride?: string
 ): boolean {
-  const backend =
-    backendOverride !== undefined
-      ? normalizeBackendBaseUrl(backendOverride)
-      : getConfiguredBackendBaseUrl(hostname);
-  if (backend) return false;
-  if (hostname === undefined) {
+  if (hostname === undefined && backendOverride === undefined) {
     if (runtimeBackendUnavailable) return true;
     try {
       if (
@@ -186,6 +230,11 @@ export function isStaticHostingWithoutBackend(
       // ignore URL errors
     }
   }
+  const backend =
+    backendOverride !== undefined
+      ? normalizeBackendBaseUrl(backendOverride)
+      : getConfiguredBackendBaseUrl(hostname);
+  if (backend) return false;
   return isStaticHostingHostname(hostname);
 }
 

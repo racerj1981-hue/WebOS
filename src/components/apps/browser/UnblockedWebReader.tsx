@@ -32,14 +32,19 @@ import {
   PLAYABLE_IFRAME_ALLOW_POLICY,
 } from '../../../utils/siteCompatibility';
 import {
+  getBackendConnectionState,
+  getConfiguredBackendBaseUrl,
   isStaticHostingWithoutBackend,
   isTrustedProxyMessageOrigin,
+  markRuntimeBackendUnavailable,
+  resetRuntimeBackendUnavailable,
   resolveBackendUrl,
   resolveFaviconUrl,
   resolveStealthBackendUrl,
   resolveStaticBrowserTarget,
   resolveStaticHostFrameStrategy,
   resolveStaticSiteAppMode,
+  subscribeBackendAvailability,
 } from '../../../utils/githubHosting';
 import { encodeStealthProxyUrl } from '../../../utils/stealthTransport';
 import { StaticGitHubView } from './StaticGitHubView';
@@ -156,10 +161,21 @@ export const UnblockedWebReader: React.FC<UnblockedWebReaderProps> = ({
     status: 'idle' | 'checking' | 'allowed' | 'blocked';
   }>({ url: '', status: 'idle' });
 
+  const [, setBackendTick] = useState(0);
+  const [slowRemoteLoad, setSlowRemoteLoad] = useState(false);
+
+  useEffect(() => {
+    return subscribeBackendAvailability(() => {
+      setBackendTick((t) => t + 1);
+    });
+  }, []);
+
   const effectiveReload = reloadKey + localReloadCounter;
   const { effectiveEngine: staticSafeEngine, blockedDirect: staticallyBlockedDirect } =
     resolveSafeRenderEngine(cleanUrl, viewMode);
 
+  const activeBackendBase = getConfiguredBackendBaseUrl();
+  const backendConnState = getBackendConnectionState();
   const staticNoBackend = isStaticHostingWithoutBackend();
   const staticTarget = staticNoBackend ? resolveStaticBrowserTarget(cleanUrl) : null;
   const staticStrategy = staticNoBackend
@@ -258,7 +274,7 @@ export const UnblockedWebReader: React.FC<UnblockedWebReaderProps> = ({
     : buildRenderEngineUrl(cleanUrl, resolvedEngine);
   const resolvedFrameUrl =
     !staticNoBackend && rawFrameUrl.startsWith('/') ? resolveBackendUrl(rawFrameUrl) : rawFrameUrl;
-  const navSyncKey = `${tabId}::${navVersion}::${effectiveReload}::${resolvedEngine}::${isDirectChecking ? 'chk' : 'go'}`;
+  const navSyncKey = `${tabId}::${navVersion}::${effectiveReload}::${resolvedEngine}::${isDirectChecking ? 'chk' : 'go'}::${staticNoBackend ? 'static' : activeBackendBase || 'local'}`;
   const lockedSrcRef = useRef<{ key: string; src: string }>({
     key: navSyncKey,
     src: resolvedFrameUrl,
@@ -271,6 +287,7 @@ export const UnblockedWebReader: React.FC<UnblockedWebReaderProps> = ({
   useEffect(() => {
     setProxyLoading(!showStaticBlockedCard && !staticSiteAppMode);
     setProxyError(null);
+    setSlowRemoteLoad(false);
   }, [
     tabId,
     navVersion,
@@ -279,7 +296,21 @@ export const UnblockedWebReader: React.FC<UnblockedWebReaderProps> = ({
     showStaticBlockedCard,
     staticSiteAppMode,
     isDirectChecking,
+    staticNoBackend,
+    activeBackendBase,
   ]);
+
+  // If loading through a remote companion server (GitHub Pages -> Render) takes >2.5s, show waking banner
+  useEffect(() => {
+    if (!proxyLoading || staticNoBackend || !activeBackendBase) {
+      setSlowRemoteLoad(false);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setSlowRemoteLoad(true);
+    }, 2500);
+    return () => window.clearTimeout(timer);
+  }, [proxyLoading, staticNoBackend, activeBackendBase, navSyncKey]);
 
   useEffect(() => {
     onLoadingChange?.(isIframeViewMode && !showStaticBlockedCard && !staticSiteAppMode && proxyLoading);
@@ -768,13 +799,27 @@ export const UnblockedWebReader: React.FC<UnblockedWebReaderProps> = ({
               >
                 Try embedded frame anyway
               </button>
-              <button
-                type="button"
-                onClick={() => onNavigate('chrome://settings/proxy', 'Settings')}
-                className="hover:underline cursor-pointer"
-              >
-                Proxy Settings
-              </button>
+              <div className="flex items-center gap-3">
+                {activeBackendBase && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      resetRuntimeBackendUnavailable();
+                      handleReload();
+                    }}
+                    className="hover:underline cursor-pointer text-[#1a73e8] dark:text-[#8ab4f8] font-medium"
+                  >
+                    Retry Proxy Server
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => onNavigate('chrome://settings/proxy', 'Settings')}
+                  className="hover:underline cursor-pointer"
+                >
+                  Proxy Settings
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -785,6 +830,42 @@ export const UnblockedWebReader: React.FC<UnblockedWebReaderProps> = ({
           {!hideToolbar && proxyLoading && (
             <div className="absolute top-0 left-0 right-0 h-[2px] bg-blue-500/20 overflow-hidden z-20">
               <div className="h-full bg-[#1a73e8] animate-pulse w-full" />
+            </div>
+          )}
+
+          {!staticNoBackend && (backendConnState === 'waking' || slowRemoteLoad) && proxyLoading && (
+            <div
+              data-testid="remote-backend-waking-banner"
+              className={`px-3 py-1.5 border-b text-[11.5px] flex flex-wrap items-center justify-between gap-2 shrink-0 z-20 ${
+                isDark
+                  ? 'bg-[#292a2d] border-white/[0.08] text-[#bdc1c6]'
+                  : 'bg-[#f1f3f4] border-black/[0.08] text-[#3c4043]'
+              }`}
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <Loader2 size={13} className="animate-spin text-[#1a73e8] dark:text-[#8ab4f8] shrink-0" />
+                <span className="truncate">
+                  Connecting to browser proxy for <strong>{domain}</strong> (server may be waking up)…
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => markRuntimeBackendUnavailable()}
+                  className="px-2.5 py-0.5 rounded-full bg-[#1a73e8] hover:bg-[#1765cc] text-white font-medium text-[11px] cursor-pointer transition"
+                >
+                  Use Chromebook Direct Mode
+                </button>
+                <a
+                  href={cleanUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-black/[0.06] dark:bg-white/[0.1] hover:bg-black/[0.1] font-medium text-[11px]"
+                >
+                  <ExternalLink size={11} />
+                  <span>Open Tab</span>
+                </a>
+              </div>
             </div>
           )}
 

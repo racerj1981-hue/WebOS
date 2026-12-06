@@ -290,8 +290,17 @@ export function isAllowedSameOriginControlRequest(headers: {
     try {
       const originHost = new URL(origin).host.toLowerCase();
       if (host && originHost === host) return true;
-      // Allow static GitHub Pages companion frontend explicitly configured by the user
-      if (originHost.endsWith('.github.io')) return true;
+      // Allow static hosting companion frontends (GitHub Pages, Cloudflare Pages, etc.)
+      if (
+        originHost.endsWith('.github.io') ||
+        originHost.endsWith('.pages.dev') ||
+        originHost.endsWith('.netlify.app') ||
+        originHost.endsWith('.vercel.app') ||
+        originHost.endsWith('.surge.sh') ||
+        originHost.endsWith('.gitlab.io')
+      ) {
+        return true;
+      }
       return false;
     } catch {
       return false;

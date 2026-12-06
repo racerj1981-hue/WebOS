@@ -782,16 +782,66 @@ function getCompactedProxyBridgeTail(): string {
         }
       });
     };
-    var nativeLS = window.localStorage;
-    var nativeSS = window.sessionStorage;
-    var scopedLS = nativeLS ? createScopedStorage(nativeLS, currentLocalStoragePrefix) : null;
-    var scopedSS = nativeSS ? createScopedStorage(nativeSS, currentSessionStoragePrefix) : null;
-    if (scopedLS) {
+    var createMemoryStorage = function() {
+      var mem = Object.create(null);
+      var memApi = {
+        get length() { return Object.keys(mem).length; },
+        key: function(index) {
+          var ks = Object.keys(mem);
+          return index >= 0 && index < ks.length ? ks[index] : null;
+        },
+        getItem: function(k) {
+          var key = String(k);
+          return Object.prototype.hasOwnProperty.call(mem, key) ? mem[key] : null;
+        },
+        setItem: function(k, v) { mem[String(k)] = String(v); },
+        removeItem: function(k) { delete mem[String(k)]; },
+        clear: function() { mem = Object.create(null); }
+      };
+      if (typeof Proxy !== 'function') return memApi;
+      return new Proxy(memApi, {
+        get: function(target, prop) {
+          if (prop === Symbol.toStringTag) return 'Storage';
+          if (prop in target) {
+            var v = target[prop];
+            return typeof v === 'function' ? v.bind(target) : v;
+          }
+          if (typeof prop === 'string') {
+            var val = target.getItem(prop);
+            return val === null ? undefined : val;
+          }
+          return undefined;
+        },
+        set: function(target, prop, value) {
+          if (typeof prop === 'string' && !(prop in target)) {
+            target.setItem(prop, value);
+            return true;
+          }
+          return false;
+        },
+        deleteProperty: function(target, prop) {
+          if (typeof prop === 'string') target.removeItem(prop);
+          return true;
+        },
+        has: function(target, prop) {
+          if (prop in target) return true;
+          return typeof prop === 'string' && target.getItem(prop) !== null;
+        },
+        ownKeys: function() { return Object.keys(mem); }
+      });
+    };
+    var nativeLS = null;
+    var nativeSS = null;
+    try { nativeLS = window.localStorage; nativeLS.getItem('__lw_probe__'); } catch (e) { nativeLS = null; }
+    try { nativeSS = window.sessionStorage; nativeSS.getItem('__lw_probe__'); } catch (e) { nativeSS = null; }
+    var scopedLS = nativeLS ? createScopedStorage(nativeLS, currentLocalStoragePrefix) : createMemoryStorage();
+    var scopedSS = nativeSS ? createScopedStorage(nativeSS, currentSessionStoragePrefix) : createMemoryStorage();
+    try {
       Object.defineProperty(window, 'localStorage', { configurable: true, enumerable: true, get: function() { return scopedLS; } });
-    }
-    if (scopedSS) {
+    } catch (e) {}
+    try {
       Object.defineProperty(window, 'sessionStorage', { configurable: true, enumerable: true, get: function() { return scopedSS; } });
-    }
+    } catch (e) {}
     lwClearIsolatedStorage = function() {
       try { if (scopedLS) scopedLS.clear(); } catch (e) {}
       try { if (scopedSS) scopedSS.clear(); } catch (e) {}
@@ -1244,6 +1294,18 @@ function getCompactedProxyBridgeTail(): string {
     if (val && typeof val === 'object') {
       if (typeof val.href === 'string' && typeof val.protocol === 'string') return val.href;
       if (typeof val.url === 'string') return val.url;
+      // Unwrap TrustedScriptURL / TrustedURL objects (used by Next.js/Webpack, YouTube, Google, CrazyGames)
+      try {
+        var ctorName = (val.constructor && val.constructor.name) || Object.prototype.toString.call(val);
+        if (
+          (typeof window !== 'undefined' && typeof window.TrustedScriptURL !== 'undefined' && val instanceof window.TrustedScriptURL) ||
+          /Trusted(?:Script)?URL/i.test(String(ctorName)) ||
+          (typeof val.toString === 'function' && val.toString !== Object.prototype.toString)
+        ) {
+          var asStr = String(val);
+          if (asStr && asStr !== '[object Object]') return asStr;
+        }
+      } catch (e) {}
     }
     return '';
   }
@@ -1281,13 +1343,7 @@ function getCompactedProxyBridgeTail(): string {
     } catch (e) {}
   }
 
-  try {
-    if (navigator && navigator.serviceWorker && typeof navigator.serviceWorker.register === 'function') {
-      navigator.serviceWorker.register = function() {
-        return Promise.resolve({ scope: window.location.origin + '/' });
-      };
-    }
-  } catch (e) {}
+  // ServiceWorker is already stubbed with noopSwReg (scoped to currentProxyUrl) above.
 
   // Spoof document.referrer to the upstream parent/origin so game sitelocks (Poki, CrazyGames, etc.)
   // see their own portal domain instead of localhost or the preview host.
@@ -2613,6 +2669,7 @@ function getCompactedProxyBridgeTail(): string {
                 : null;
           if (
             typeof rawPropVal === 'string' &&
+            (typeof val === 'string' || rawPropVal.length > 0) &&
             !(this.hasAttribute && (this.hasAttribute('data-linwize-embed') || this.hasAttribute('data-linwize-embed-child')))
           ) {
             val = mapper(rawPropVal);
@@ -8290,9 +8347,18 @@ async function handleProxyRequest(
       res.setHeader('Cache-Control', 'public, max-age=3600');
       res.setHeader('Content-Length', String(TRANSPARENT_1X1_GIF_BUFFER.length));
       res.status(200).send(TRANSPARENT_1X1_GIF_BUFFER);
-    } else if (/\.js(?:[?#]|$)/i.test(finalUrl)) {
-      res.status(200).setHeader('Content-Type', 'application/javascript; charset=utf-8').send('/* Blocked by Linwize Shield */');
-    } else if (/\.css(?:[?#]|$)/i.test(finalUrl)) {
+    } else if (
+      reqSecFetchDest === 'script' ||
+      /\.m?js(?:[?#]|$)/i.test(finalUrl) ||
+      /\/(?:gtag\/js|gtm\.js|analytics\.js|fbevents\.js|adsbygoogle|gpt\.js)(?:[?#]|$)/i.test(finalUrl)
+    ) {
+      res
+        .status(200)
+        .setHeader('Content-Type', 'application/javascript; charset=utf-8')
+        .send(
+          '/* Blocked by Linwize Shield */ window.dataLayer=window.dataLayer||[];window.gtag=window.gtag||function(){window.dataLayer.push(arguments);};'
+        );
+    } else if (reqSecFetchDest === 'style' || /\.css(?:[?#]|$)/i.test(finalUrl)) {
       res.status(200).setHeader('Content-Type', 'text/css; charset=utf-8').send('/* Blocked by Linwize Shield */');
     } else {
       res.status(204).end();
@@ -9561,7 +9627,8 @@ async function startServer() {
     ) {
       res.setHeader('Access-Control-Allow-Origin', '*');
       res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
-      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With, Accept, Range, X-Linwize-Client');
+      res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
       if (req.method === 'OPTIONS') {
         res.status(204).end();
         return;

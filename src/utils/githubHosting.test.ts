@@ -24,9 +24,13 @@ import {
   isGitHubHost,
   parseGitHubRepoPath,
   resolveStaticSiteAppMode,
+  getBackendConnectionState,
+  setBackendConnectionState,
+  subscribeBackendAvailability,
 } from './githubHosting';
 import { resolveBrowserDestination, sanitizeWikipediaHtml } from './browserNavigation';
 import { isDirectFrameBlockedHost } from './siteCompatibility';
+import { isAllowedSameOriginControlRequest } from './securityGuards';
 
 test('resolvePublicAssetUrl resolves root-relative assets cleanly under ./ and GitHub Pages subpaths', () => {
   assert.equal(resolvePublicAssetUrl('/assets/bloom_light.jpg', './'), './assets/bloom_light.jpg');
@@ -231,5 +235,53 @@ test('resolveStaticSiteAppMode and GitHub repo parser route YouTube and GitHub t
   assert.equal(resolveStaticSiteAppMode('https://www.youtube.com/watch?v=jfKfPfyJRdk'), null);
   assert.equal(resolveStaticSiteAppMode('https://github.com/facebook/react'), 'github-app');
   assert.equal(resolveStaticSiteAppMode('https://poki.com/'), null);
+});
+
+test('reactive backend availability notifies listeners and enables Chromebook fallback when backend is blocked', () => {
+  let notifications = 0;
+  const unsub = subscribeBackendAvailability(() => {
+    notifications += 1;
+  });
+  try {
+    resetRuntimeBackendUnavailable();
+    assert.equal(getBackendConnectionState(), 'ready');
+
+    setBackendConnectionState('waking');
+    assert.equal(getBackendConnectionState(), 'waking');
+    assert.equal(isStaticHostingWithoutBackend(), false);
+
+    markRuntimeBackendUnavailable();
+    assert.equal(getBackendConnectionState(), 'unavailable');
+    assert.equal(isStaticHostingWithoutBackend(), true);
+    assert.ok(notifications >= 2);
+  } finally {
+    unsub();
+    resetRuntimeBackendUnavailable();
+  }
+  assert.equal(getBackendConnectionState(), 'ready');
+});
+
+test('isAllowedSameOriginControlRequest allows static hosting companion origins and blocks arbitrary cross-site origins', () => {
+  assert.equal(
+    isAllowedSameOriginControlRequest({
+      origin: 'https://racerj.github.io',
+      host: 'webos-v4ud.onrender.com',
+    }),
+    true
+  );
+  assert.equal(
+    isAllowedSameOriginControlRequest({
+      origin: 'https://win11-preview.pages.dev',
+      host: 'webos-v4ud.onrender.com',
+    }),
+    true
+  );
+  assert.equal(
+    isAllowedSameOriginControlRequest({
+      origin: 'https://evil.example',
+      host: 'webos-v4ud.onrender.com',
+    }),
+    false
+  );
 });
 
