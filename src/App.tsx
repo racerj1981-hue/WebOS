@@ -96,9 +96,14 @@ import { GameBarOverlay } from './components/GameBarOverlay';
 import { MagnifierBar } from './components/MagnifierBar';
 import { isImageFileName, resolveRunCommand } from './utils/win11AppsLogic';
 import { detectActiveMediaSession, stepMagnifierZoom } from './utils/win11PowerFeatures';
+import { warmupCompanionBackend } from './utils/githubHosting';
 
 export default function App() {
   const fs = useMemo(() => new VirtualFileSystem(), []);
+
+  useEffect(() => {
+    warmupCompanionBackend();
+  }, []);
 
   // System Settings with LocalStorage persistence
   const [settings, setSettings] = useState<SystemSettings>(() => {

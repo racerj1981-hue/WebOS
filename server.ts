@@ -7901,6 +7901,9 @@ const staticProxyAssetCache = new ByteBoundedAssetCache({
 
 // Server-side origin fallback when a third-party iframe blocks cookies altogether
 const lastProxiedOriginByClient = new Map<string, { origin: string; updatedAt: number }>();
+// Tracks the most recent proxied JS/CSS/WASM bundle directory per client so ES modules that resolve
+// dynamic chunks relative to `import.meta.url` (`/c/chunk-*.js`) hit the real CDN directory (e.g. github.githubassets.com/assets/)
+const lastProxiedAssetBaseByClient = new Map<string, { baseUrl: string; updatedAt: number }>();
 
 function getProxyClientKey(req: express.Request): string {
   const ip = String(req.ip || req.socket?.remoteAddress || 'local');
@@ -9069,6 +9072,20 @@ async function handleProxyRequest(
           rewriteJsModuleImports(jsText, resolvedUrl, toProxyPath),
           resolvedUrl
         );
+        try {
+          const parsedJsUrl = new URL(resolvedUrl);
+          if (parsedJsUrl.pathname.includes('/')) {
+            const dirBase = `${parsedJsUrl.origin}${parsedJsUrl.pathname.slice(0, parsedJsUrl.pathname.lastIndexOf('/') + 1)}`;
+            if (lastProxiedAssetBaseByClient.size > 200) {
+              const oldestKey = lastProxiedAssetBaseByClient.keys().next().value;
+              if (oldestKey) lastProxiedAssetBaseByClient.delete(oldestKey);
+            }
+            lastProxiedAssetBaseByClient.set(getProxyClientKey(req), {
+              baseUrl: dirBase,
+              updatedAt: Date.now(),
+            });
+          }
+        } catch {}
         const outBuf = rewrittenJs === jsText ? jsBuf : Buffer.from(rewrittenJs, 'utf8');
         res.status(response.status);
         const cacheControlJs = response.headers.get('cache-control');
@@ -9950,9 +9967,16 @@ async function startServer() {
         }
       }
       if (!refererBase) {
-        const recentOrigin = lastProxiedOriginByClient.get(getProxyClientKey(req));
-        if (recentOrigin && recentOrigin.origin) {
-          refererBase = `${recentOrigin.origin}/`;
+        const clientKey = getProxyClientKey(req);
+        const isBundledChunkAsset = /\.(?:m?js|css|map|wasm)(?:[?#]|$)/i.test(pathPart);
+        const recentAssetBase = isBundledChunkAsset ? lastProxiedAssetBaseByClient.get(clientKey) : undefined;
+        if (recentAssetBase && Date.now() - recentAssetBase.updatedAt < 10 * 60 * 1000) {
+          refererBase = recentAssetBase.baseUrl;
+        } else {
+          const recentOrigin = lastProxiedOriginByClient.get(clientKey);
+          if (recentOrigin && recentOrigin.origin) {
+            refererBase = `${recentOrigin.origin}/`;
+          }
         }
       }
       if (refererBase) {

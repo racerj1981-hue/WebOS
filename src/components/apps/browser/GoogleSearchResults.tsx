@@ -1036,12 +1036,12 @@ export const GoogleSearchResults: React.FC<GoogleSearchResultsProps> = ({
           )
         )
           .then(async (r) => {
-            if (!r.ok) return fetchDirectWikiSearch();
+            if (!r.ok) return fetchDirectMultiEngineSearch();
             const ct = (r.headers.get('content-type') || '').toLowerCase();
-            if (!ct.includes('application/json')) return fetchDirectWikiSearch();
+            if (!ct.includes('application/json')) return fetchDirectMultiEngineSearch();
             return r.json();
           })
-          .catch(() => fetchDirectWikiSearch());
+          .catch(() => fetchDirectMultiEngineSearch());
 
     const cleanWikiQuery = searchTerm.trim();
     const wikiPromise =

@@ -32,10 +32,12 @@ import {
   PLAYABLE_IFRAME_ALLOW_POLICY,
 } from '../../../utils/siteCompatibility';
 import {
+  extractYouTubeVideoId,
   getBackendConnectionState,
   getConfiguredBackendBaseUrl,
   isStaticHostingWithoutBackend,
   isTrustedProxyMessageOrigin,
+  isYouTubeHost,
   markRuntimeBackendUnavailable,
   resetRuntimeBackendUnavailable,
   resolveBackendUrl,
@@ -163,6 +165,11 @@ export const UnblockedWebReader: React.FC<UnblockedWebReaderProps> = ({
 
   const [, setBackendTick] = useState(0);
   const [slowRemoteLoad, setSlowRemoteLoad] = useState(false);
+  const [staticQuickInput, setStaticQuickInput] = useState('');
+
+  useEffect(() => {
+    setStaticQuickInput('');
+  }, [cleanUrl, navVersion]);
 
   useEffect(() => {
     return subscribeBackendAvailability(() => {
@@ -330,6 +337,7 @@ export const UnblockedWebReader: React.FC<UnblockedWebReaderProps> = ({
         d.type === 'LINWIZE_AUDIO_STATE'
       ) {
         setProxyLoading(false);
+        setSlowRemoteLoad(false);
         setProxyError(null);
         if (d.type === 'LINWIZE_PROXY_READY') {
           postAudioStateToIframe();
@@ -719,9 +727,59 @@ export const UnblockedWebReader: React.FC<UnblockedWebReaderProps> = ({
             >
               <strong className={isDark ? 'text-white' : 'text-[#202124]'}>{domain}</strong> blocks
               being embedded inside an iframe (<code className="text-[11px]">X-Frame-Options</code>{' '}
-              / <code className="text-[11px]">CSP</code>) in offline static mode. Open it directly,
-              view a Web Archive snapshot, or use Reader View below.
+              / <code className="text-[11px]">CSP</code>) in Chromebook Direct Mode.
+              {isYouTubeHost(cleanUrl)
+                ? ' Paste any YouTube video link below to play it right here using the official YouTube player, or retry the proxy server for the full YouTube homepage.'
+                : domain === 'google.com'
+                ? ' Search the web directly below inside Chrome, or retry the proxy server.'
+                : ' Open it directly, view a Web Archive snapshot, or retry the proxy server below.'}
             </div>
+
+            {(isYouTubeHost(cleanUrl) || domain === 'google.com') && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const q = staticQuickInput.trim();
+                  if (!q) return;
+                  if (isYouTubeHost(cleanUrl)) {
+                    const directId =
+                      extractYouTubeVideoId(q) ||
+                      (/^[a-zA-Z0-9_-]{11}$/.test(q) ? q : null);
+                    if (directId) {
+                      onNavigate(`https://www.youtube.com/watch?v=${directId}`, 'YouTube');
+                    } else {
+                      onNavigate(`google://search?q=${encodeURIComponent(`youtube ${q}`)}`, `${q} - YouTube Search`);
+                    }
+                  } else {
+                    onNavigate(`google://search?q=${encodeURIComponent(q)}`, `${q} - Google Search`);
+                  }
+                }}
+                className="flex items-center gap-2"
+              >
+                <input
+                  type="text"
+                  value={staticQuickInput}
+                  onChange={(e) => setStaticQuickInput(e.target.value)}
+                  placeholder={
+                    isYouTubeHost(cleanUrl)
+                      ? 'Paste a YouTube video link / ID or search videos…'
+                      : 'Search Google right inside Chrome…'
+                  }
+                  aria-label={isYouTubeHost(cleanUrl) ? 'YouTube video link or search' : 'Search Google'}
+                  className={`flex-1 px-3.5 py-2 rounded-full border text-[12.5px] outline-none focus:border-[#1a73e8] ${
+                    isDark
+                      ? 'bg-[#202124] border-white/[0.14] text-white placeholder:text-[#9aa0a6]'
+                      : 'bg-white border-black/[0.14] text-[#202124] placeholder:text-[#5f6368]'
+                  }`}
+                />
+                <button
+                  type="submit"
+                  className="px-4 py-2 rounded-full bg-[#1a73e8] hover:bg-[#1765cc] text-white text-[12.5px] font-medium cursor-pointer transition shrink-0"
+                >
+                  {isYouTubeHost(cleanUrl) ? 'Play / Search' : 'Search'}
+                </button>
+              </form>
+            )}
 
             <div className="flex flex-wrap items-center gap-2">
               <a
@@ -999,7 +1057,7 @@ export const UnblockedWebReader: React.FC<UnblockedWebReaderProps> = ({
               </div>
             ) : (
               <iframe
-                key={`${tabId}-${navVersion}-${effectiveReload}-${resolvedEngine}-${forceStaticDirectFrame ? 'forced' : 'auto'}`}
+                key={`${tabId}-${navVersion}-${effectiveReload}-${resolvedEngine}-${staticNoBackend ? 'static' : activeBackendBase || 'local'}-${forceStaticDirectFrame ? 'forced' : 'auto'}`}
                 ref={(el) => {
                   iframeRef.current = el;
                   iframeRefCallback?.(el);
@@ -1011,6 +1069,7 @@ export const UnblockedWebReader: React.FC<UnblockedWebReaderProps> = ({
                 title={title || domain}
                 onLoad={() => {
                   setProxyLoading(false);
+                  setSlowRemoteLoad(false);
                   setProxyError(null);
                   if (resolvedEngine !== 'direct') {
                     postAudioStateToIframe();

@@ -25,6 +25,7 @@ import {
   parseGitHubRepoPath,
   resolveStaticSiteAppMode,
   getBackendConnectionState,
+  getProxyFrameTargetOrigin,
   setBackendConnectionState,
   subscribeBackendAvailability,
 } from './githubHosting';
@@ -283,5 +284,13 @@ test('isAllowedSameOriginControlRequest allows static hosting companion origins 
     }),
     false
   );
+});
+
+test('getProxyFrameTargetOrigin returns companion backend origin on GitHub Pages hosts', () => {
+  assert.equal(
+    getProxyFrameTargetOrigin('racerj1981-hue.github.io'),
+    new URL(DEFAULT_STATIC_HOST_BACKEND_URL).origin
+  );
+  assert.equal(getProxyFrameTargetOrigin('localhost'), '*');
 });
 

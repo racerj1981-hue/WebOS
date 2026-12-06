@@ -36,7 +36,11 @@ import {
 import { VirtualFileSystem } from '../../utils/fileSystem';
 import { useWindowChrome } from '../WindowFrame';
 import { renderAppIcon } from '../Win11Icons';
-import { isStaticHostingWithoutBackend, resolveBackendUrl } from '../../utils/githubHosting';
+import {
+  isStaticHostingWithoutBackend,
+  isTrustedProxyMessageOrigin,
+  resolveBackendUrl,
+} from '../../utils/githubHosting';
 
 interface WebAppRunnerProps {
   app?: CustomInstalledApp;
@@ -138,7 +142,7 @@ export const WebAppRunner: React.FC<WebAppRunnerProps> = ({
   // Listen to Linwize proxy bridge messages scoped to this app's iframe
   useEffect(() => {
     const handleMessage = async (event: MessageEvent) => {
-      if (event.origin !== window.location.origin) return;
+      if (!isTrustedProxyMessageOrigin(event.origin)) return;
       if (!iframeRef.current || event.source !== iframeRef.current.contentWindow) return;
       const data = event.data;
       if (!data || typeof data !== 'object') return;

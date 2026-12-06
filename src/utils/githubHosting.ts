@@ -121,12 +121,75 @@ export function normalizeBackendBaseUrl(raw?: string | null): string {
 
 export const DEFAULT_STATIC_HOST_BACKEND_URL = 'https://webos-v4ud.onrender.com';
 
+function isAllowedForCurrentPageProtocol(normalizedUrl: string): boolean {
+  if (!normalizedUrl) return false;
+  try {
+    const parsed = new URL(normalizedUrl);
+    if (
+      typeof window !== 'undefined' &&
+      window.location?.protocol === 'https:' &&
+      parsed.protocol === 'http:' &&
+      parsed.hostname !== 'localhost' &&
+      parsed.hostname !== '127.0.0.1'
+    ) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function readViteBackendEnvUrl(): string {
+  try {
+    const raw = (import.meta as any)?.env?.VITE_BACKEND_URL;
+    if (typeof raw === 'string' && raw.trim()) {
+      const normalized = normalizeBackendBaseUrl(raw);
+      if (normalized && isAllowedForCurrentPageProtocol(normalized)) {
+        return normalized;
+      }
+    }
+  } catch {
+    // ignore env access errors
+  }
+  return '';
+}
+
+let queryBackendApplied = false;
+
+function syncQueryBackendOverrideOnce(): string {
+  if (typeof window === 'undefined') return '';
+  try {
+    const sp = new URLSearchParams(window.location.search || '');
+    const rawParam = sp.get('backend');
+    if (rawParam !== null) {
+      const normalized = normalizeBackendBaseUrl(rawParam);
+      if (normalized && isAllowedForCurrentPageProtocol(normalized)) {
+        if (!queryBackendApplied) {
+          queryBackendApplied = true;
+          try {
+            window.localStorage?.setItem(BACKEND_STORAGE_KEY, normalized);
+          } catch {
+            // ignore blocked storage
+          }
+        }
+        return normalized;
+      }
+    }
+  } catch {
+    // ignore URL errors
+  }
+  return '';
+}
+
 /**
  * Returns the active proxy backend base URL.
- * - On live Node hosts (Render, localhost, Cloud Run): returns `''` (same-origin).
+ * - On live Node hosts (Render, localhost, Cloud Run): returns `''` (same-origin) unless
+ *   explicitly overridden via `?backend=` or saved in localStorage.
  * - On static-only hosts (GitHub Pages `*.github.io`, etc.): automatically routes proxy
- *   and API calls to the live Render Node server (`https://webos-v4ud.onrender.com`)
- *   so real YouTube, GitHub, and every website load inside Chrome with zero setup.
+ *   and API calls to the configured companion Node server (URL param -> localStorage ->
+ *   `VITE_BACKEND_URL` -> `https://webos-v4ud.onrender.com`) so real YouTube, GitHub,
+ *   and every website load inside Chrome with zero setup.
  */
 export function getConfiguredBackendBaseUrl(hostname?: string): string {
   if (hostname === undefined) {
@@ -140,19 +203,93 @@ export function getConfiguredBackendBaseUrl(hostname?: string): string {
     } catch {
       // ignore URL errors
     }
+    const queryOverride = syncQueryBackendOverrideOnce();
+    if (queryOverride) return queryOverride;
     try {
       if (typeof window !== 'undefined' && window.localStorage) {
         const saved = normalizeBackendBaseUrl(window.localStorage.getItem(BACKEND_STORAGE_KEY));
-        if (saved) return saved;
+        if (saved && isAllowedForCurrentPageProtocol(saved)) return saved;
       }
     } catch {
       // ignore blocked third-party/Chromebook storage errors
     }
   }
   if (isStaticHostingHostname(hostname)) {
+    const envUrl = readViteBackendEnvUrl();
+    if (envUrl) return envUrl;
     return DEFAULT_STATIC_HOST_BACKEND_URL;
   }
   return '';
+}
+
+/**
+ * Returns the exact postMessage targetOrigin for proxied iframes.
+ * Uses the active companion backend origin on GitHub Pages (`https://webos-v4ud.onrender.com`)
+ * and `window.location.origin` when running same-origin, avoiding cross-origin postMessage errors.
+ */
+export function getProxyFrameTargetOrigin(hostname?: string): string {
+  const backend = getConfiguredBackendBaseUrl(hostname);
+  if (backend) {
+    try {
+      return new URL(backend).origin;
+    } catch {
+      // fall through
+    }
+  }
+  if (typeof window !== 'undefined' && window.location?.origin) {
+    return window.location.origin;
+  }
+  return '*';
+}
+
+/**
+ * Returns true if the page was explicitly launched with `?staticMode=1`.
+ */
+export function isExplicitStaticModeQuery(): boolean {
+  try {
+    return (
+      typeof window !== 'undefined' &&
+      new URLSearchParams(window.location.search || '').get('staticMode') === '1'
+    );
+  } catch {
+    return false;
+  }
+}
+
+let warmupTriggeredForBase = '';
+
+/**
+ * Fires a lightweight non-blocking ping to the companion proxy server on static hosting
+ * (e.g. GitHub Pages -> Render) right at app boot so cold-starting free-tier servers begin
+ * waking up before the user even opens Chrome.
+ */
+export function warmupCompanionBackend(): void {
+  if (typeof window === 'undefined' || isExplicitStaticModeQuery()) return;
+  const backend = getConfiguredBackendBaseUrl();
+  if (!backend || warmupTriggeredForBase === backend) return;
+  warmupTriggeredForBase = backend;
+  try {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 35000);
+    fetch(`${backend}/s/cfg`, {
+      mode: 'cors',
+      cache: 'no-store',
+      signal: controller.signal,
+    })
+      .then((res) => {
+        if (res.ok && (res.headers.get('content-type') || '').includes('application/json')) {
+          resetRuntimeBackendUnavailable();
+        }
+      })
+      .catch(() => {
+        // Chrome's own probe handles waking/fallback state transitions
+      })
+      .finally(() => {
+        window.clearTimeout(timer);
+      });
+  } catch {
+    // ignore
+  }
 }
 
 /**
@@ -178,6 +315,7 @@ export function saveConfiguredBackendBaseUrl(raw: string): string {
   if (normalized) {
     runtimeBackendUnavailable = false;
     backendConnectionState = 'ready';
+    warmupTriggeredForBase = '';
   }
   try {
     if (typeof window !== 'undefined' && window.localStorage) {

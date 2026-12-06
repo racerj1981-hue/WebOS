@@ -133,6 +133,8 @@ import {
 import {
   getBackendConnectionState,
   getConfiguredBackendBaseUrl,
+  getProxyFrameTargetOrigin,
+  isExplicitStaticModeQuery,
   isStaticHostingWithoutBackend,
   isTrustedProxyMessageOrigin,
   markRuntimeBackendUnavailable,
@@ -777,11 +779,22 @@ export const BrowserApp: React.FC<{
   }, []);
 
   // Sync Linwize Proxy Engine v5 runtime config & detect Render cold-start / Chromebook filter blocking
-  const fetchLinwizeEngineConfig = async (options?: { forceProbe?: boolean }) => {
+  const fetchLinwizeEngineConfig = async (options?: { forceProbe?: boolean; silent?: boolean }) => {
     const remoteBackend = getConfiguredBackendBaseUrl();
     if (!options?.forceProbe && !remoteBackend && isStaticHostingWithoutBackend()) return;
 
-    const probeOnce = async (timeoutMs: number): Promise<{ ok: boolean; data?: any; blockedOrOffline: boolean }> => {
+    const applyEngineConfig = (data: any) => {
+      resetRuntimeBackendUnavailable();
+      if (typeof data.adBlockerEnabled === 'boolean') setAdBlockerEnabled(data.adBlockerEnabled);
+      if (typeof data.blockedCount === 'number') setBlockedAdsCount(data.blockedCount);
+      if (Array.isArray(data.recentBlockedDomains)) setRecentBlockedDomains(data.recentBlockedDomains);
+      if (typeof data.userAgentPreset === 'string') setUserAgentPreset(data.userAgentPreset as UserAgentPreset);
+      if (typeof data.stripReferer === 'boolean') setStripReferer(data.stripReferer);
+    };
+
+    const probeOnce = async (
+      timeoutMs: number
+    ): Promise<{ ok: boolean; data?: any; blockedOrOffline: boolean; coldStartLikely: boolean }> => {
       const controller = new AbortController();
       const timer = window.setTimeout(() => controller.abort(), timeoutMs);
       const startedAt = Date.now();
@@ -808,17 +821,25 @@ export const BrowserApp: React.FC<{
         }
         if (res.ok && contentType.includes('application/json')) {
           const data = await res.json();
-          return { ok: true, data, blockedOrOffline: false };
+          return { ok: true, data, blockedOrOffline: false, coldStartLikely: false };
         }
+        const isTransientGateway = res.status === 502 || res.status === 503 || res.status === 504;
         return {
           ok: false,
-          blockedOrOffline: res.status === 403 || res.status === 404 || contentType.includes('text/html'),
+          blockedOrOffline:
+            !isTransientGateway &&
+            (res.status === 403 || res.status === 404 || contentType.includes('text/html')),
+          coldStartLikely: isTransientGateway,
         };
       } catch (err: any) {
         const elapsed = Date.now() - startedAt;
         const isAbort = err?.name === 'AbortError';
-        // Fast network error (<3.5s, non-abort) typically means a school Chromebook filter blocked onrender.com
-        return { ok: false, blockedOrOffline: !isAbort && elapsed < 3500 };
+        // Fast network failure (<3.5s, non-abort) typically means a school Chromebook filter blocked onrender.com
+        return {
+          ok: false,
+          blockedOrOffline: !isAbort && elapsed < 3500,
+          coldStartLikely: isAbort || elapsed >= 3500,
+        };
       } finally {
         window.clearTimeout(timer);
       }
@@ -826,7 +847,7 @@ export const BrowserApp: React.FC<{
 
     // If hitting a remote companion backend (GitHub Pages -> Render), mark 'waking' if it takes >2.2s
     let wakingTimer: number | null = null;
-    if (remoteBackend && getBackendConnectionState() !== 'unavailable') {
+    if (!options?.silent && remoteBackend && getBackendConnectionState() !== 'unavailable') {
       wakingTimer = window.setTimeout(() => {
         if (getBackendConnectionState() === 'ready') {
           setBackendConnectionState('waking');
@@ -835,40 +856,55 @@ export const BrowserApp: React.FC<{
     }
 
     try {
-      const first = await probeOnce(remoteBackend ? 8000 : 5000);
+      const first = await probeOnce(remoteBackend ? 10000 : 5000);
       if (wakingTimer) {
         window.clearTimeout(wakingTimer);
         wakingTimer = null;
       }
 
       if (first.ok && first.data) {
-        resetRuntimeBackendUnavailable();
-        const data = first.data;
-        if (typeof data.adBlockerEnabled === 'boolean') setAdBlockerEnabled(data.adBlockerEnabled);
-        if (typeof data.blockedCount === 'number') setBlockedAdsCount(data.blockedCount);
-        if (Array.isArray(data.recentBlockedDomains)) setRecentBlockedDomains(data.recentBlockedDomains);
-        if (typeof data.userAgentPreset === 'string') setUserAgentPreset(data.userAgentPreset as UserAgentPreset);
-        if (typeof data.stripReferer === 'boolean') setStripReferer(data.stripReferer);
+        applyEngineConfig(first.data);
+        return;
+      }
+
+      if (options?.silent) {
         return;
       }
 
       if (remoteBackend) {
-        // Retry once (gives Render cold-start extra time, or confirms Chromebook filter block)
-        if (!first.blockedOrOffline) {
+        // Free-tier Render cold starts can take 30–55s; allow progressive retries before switching to Direct Mode.
+        // Fast filter blocks (<3.5s non-abort) only retry once quickly so Chromebooks fail over smoothly.
+        const retryPlan = first.blockedOrOffline
+          ? [{ delayMs: 900, timeoutMs: 4500 }]
+          : [
+              { delayMs: 2000, timeoutMs: 15000 },
+              { delayMs: 2500, timeoutMs: 18000 },
+              { delayMs: 3000, timeoutMs: 20000 },
+            ];
+
+        if (first.coldStartLikely && getBackendConnectionState() !== 'unavailable') {
           setBackendConnectionState('waking');
         }
-        await new Promise((r) => window.setTimeout(r, first.blockedOrOffline ? 900 : 1800));
-        const second = await probeOnce(first.blockedOrOffline ? 4500 : 12000);
-        if (second.ok && second.data) {
-          resetRuntimeBackendUnavailable();
-          const data = second.data;
-          if (typeof data.adBlockerEnabled === 'boolean') setAdBlockerEnabled(data.adBlockerEnabled);
-          if (typeof data.blockedCount === 'number') setBlockedAdsCount(data.blockedCount);
-          if (Array.isArray(data.recentBlockedDomains)) setRecentBlockedDomains(data.recentBlockedDomains);
-          if (typeof data.userAgentPreset === 'string') setUserAgentPreset(data.userAgentPreset as UserAgentPreset);
-          if (typeof data.stripReferer === 'boolean') setStripReferer(data.stripReferer);
-          return;
+
+        for (const step of retryPlan) {
+          // Respect user manually switching to Chromebook Direct Mode while waiting
+          if (!options?.forceProbe && getBackendConnectionState() === 'unavailable') {
+            return;
+          }
+          await new Promise((r) => window.setTimeout(r, step.delayMs));
+          if (!options?.forceProbe && getBackendConnectionState() === 'unavailable') {
+            return;
+          }
+          const attempt = await probeOnce(step.timeoutMs);
+          if (attempt.ok && attempt.data) {
+            applyEngineConfig(attempt.data);
+            return;
+          }
+          if (attempt.blockedOrOffline) {
+            break;
+          }
         }
+
         // Backend is unreachable or blocked by a school Chromebook filter — switch smoothly to Chromebook/static fallback
         markRuntimeBackendUnavailable();
         return;
@@ -918,6 +954,20 @@ export const BrowserApp: React.FC<{
 
   useEffect(() => {
     void fetchLinwizeEngineConfig();
+  }, []);
+
+  // Automatic gentle background recovery: if Render finished waking up after a cold-start fallback,
+  // automatically restore full proxy mode without forcing a page reload.
+  useEffect(() => {
+    if (isExplicitStaticModeQuery()) return;
+    const remoteBackend = getConfiguredBackendBaseUrl();
+    if (!remoteBackend) return;
+    const timer = window.setInterval(() => {
+      if (getBackendConnectionState() === 'unavailable') {
+        void fetchLinwizeEngineConfig({ forceProbe: true, silent: true });
+      }
+    }, 20000);
+    return () => window.clearInterval(timer);
   }, []);
 
   useEffect(() => {
@@ -1034,7 +1084,7 @@ export const BrowserApp: React.FC<{
       }
       const activeFrame = activeTab ? tabIframesRef.current.get(activeTab.id) : null;
       if (activeFrame?.contentWindow && activeTab?.url.toLowerCase().includes(domain.toLowerCase())) {
-        activeFrame.contentWindow.postMessage({ type: 'LINWIZE_CLEAR_SITE_STORAGE' }, window.location.origin);
+        activeFrame.contentWindow.postMessage({ type: 'LINWIZE_CLEAR_SITE_STORAGE' }, getProxyFrameTargetOrigin());
       }
     } catch {}
   };
@@ -1047,7 +1097,7 @@ export const BrowserApp: React.FC<{
       await fetchCookieJarStatus(activeTab?.type === 'web' ? activeTab.url : undefined);
       for (const frame of tabIframesRef.current.values()) {
         try {
-          frame?.contentWindow?.postMessage({ type: 'LINWIZE_CLEAR_SITE_STORAGE' }, window.location.origin);
+          frame?.contentWindow?.postMessage({ type: 'LINWIZE_CLEAR_SITE_STORAGE' }, getProxyFrameTargetOrigin());
         } catch {}
       }
     } catch {}
@@ -1174,7 +1224,7 @@ export const BrowserApp: React.FC<{
     try {
       frame.contentWindow.postMessage(
         { type: 'LINWIZE_TRANSLATE_PAGE', targetLang: langCode },
-        window.location.origin
+        getProxyFrameTargetOrigin()
       );
     } catch {
       setTranslateByTab((prev) => ({
@@ -1189,7 +1239,7 @@ export const BrowserApp: React.FC<{
     try {
       frame?.contentWindow?.postMessage(
         { type: 'LINWIZE_RESTORE_TRANSLATION' },
-        window.location.origin
+        getProxyFrameTargetOrigin()
       );
     } catch {}
     setTranslateByTab((prev) => ({
@@ -1211,7 +1261,7 @@ export const BrowserApp: React.FC<{
           username: entry.username,
           password: entry.password,
         },
-        window.location.origin
+        getProxyFrameTargetOrigin()
       );
       setAutofillFeedback(`Filling login for ${entry.username}…`);
     } catch {
@@ -1227,7 +1277,7 @@ export const BrowserApp: React.FC<{
       try {
         frame?.contentWindow?.postMessage(
           { type: 'WIN11_MEDIA_COMMAND', action: detail.action },
-          window.location.origin
+          getProxyFrameTargetOrigin()
         );
       } catch {}
     };
@@ -1311,7 +1361,7 @@ export const BrowserApp: React.FC<{
       const frame = tabIframesRef.current.get(tabId);
       frame?.contentWindow?.postMessage(
         { type: 'LINWIZE_MEDIA_CONTROL', action },
-        window.location.origin
+        getProxyFrameTargetOrigin()
       );
     } catch {}
   };
@@ -1325,7 +1375,7 @@ export const BrowserApp: React.FC<{
       const frame = tabIframesRef.current.get(activeTab.id);
       frame?.contentWindow?.postMessage(
         { type: 'LINWIZE_CLEAR_SITE_STORAGE' },
-        window.location.origin
+        getProxyFrameTargetOrigin()
       );
     } catch {}
     setShowSecurityModal(false);
@@ -1891,21 +1941,26 @@ export const BrowserApp: React.FC<{
   }, [activeTab?.id, activeTab?.url, activeTab?.type, activeTabReloadCount]);
 
   // Live Highlight-All Find-in-Page against active tab's proxied iframe or native DOM viewport
+  const hadActiveFindRef = useRef(false);
   useEffect(() => {
     const activeFrame = activeTab?.type === 'web' ? tabIframesRef.current.get(activeTab.id) : null;
     if (!showFindInPage || !findQuery.trim()) {
       setFindCount({ current: 0, total: 0 });
-      try {
-        activeFrame?.contentWindow?.postMessage({ type: 'LINWIZE_FIND_CLEAR' }, window.location.origin);
-      } catch {}
+      if (hadActiveFindRef.current) {
+        hadActiveFindRef.current = false;
+        try {
+          activeFrame?.contentWindow?.postMessage({ type: 'LINWIZE_FIND_CLEAR' }, getProxyFrameTargetOrigin());
+        } catch {}
+      }
       return;
     }
 
+    hadActiveFindRef.current = true;
     if (activeFrame?.contentWindow) {
       try {
         activeFrame.contentWindow.postMessage(
           { type: 'LINWIZE_FIND_QUERY', query: findQuery.trim() },
-          window.location.origin
+          getProxyFrameTargetOrigin()
         );
         return;
       } catch {}
@@ -1936,7 +1991,7 @@ export const BrowserApp: React.FC<{
       try {
         activeFrame.contentWindow.postMessage(
           { type: 'LINWIZE_FIND_STEP', delta },
-          window.location.origin
+          getProxyFrameTargetOrigin()
         );
         return;
       } catch {}
@@ -3165,7 +3220,7 @@ export const BrowserApp: React.FC<{
                 try {
                   tabIframesRef.current
                     .get(activeTab.id)
-                    ?.contentWindow?.postMessage({ type: 'LINWIZE_STOP_LOADING' }, window.location.origin);
+                    ?.contentWindow?.postMessage({ type: 'LINWIZE_STOP_LOADING' }, getProxyFrameTargetOrigin());
                 } catch {}
                 setLoadingTabIds((prev) => ({ ...prev, [activeTab.id]: false }));
               } else {

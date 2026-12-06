@@ -52,6 +52,18 @@ import {
   type SavedPasswordEntry,
 } from '../../../utils/chromeUpgrades';
 import { ZeroBackendAppsHub, ChromeLivePlayground } from './ZeroBackendStudio';
+import {
+  DEFAULT_STATIC_HOST_BACKEND_URL,
+  getBackendConnectionState,
+  getConfiguredBackendBaseUrl,
+  isStaticHostingHostname,
+  isStaticHostingWithoutBackend,
+  markRuntimeBackendUnavailable,
+  normalizeBackendBaseUrl,
+  resetRuntimeBackendUnavailable,
+  saveConfiguredBackendBaseUrl,
+  subscribeBackendAvailability,
+} from '../../../utils/githubHosting';
 
 export interface ChromeBookmarkEntry {
   id: string;
@@ -230,6 +242,63 @@ export const ChromeInternalPages: React.FC<ChromeInternalPagesProps> = ({
   const [newPwPass, setNewPwPass] = useState('');
   const [newPwNote, setNewPwNote] = useState('');
   const [copiedDiagnostics, setCopiedDiagnostics] = useState(false);
+  const [, setBackendTick] = useState(0);
+  const [backendUrlInput, setBackendUrlInput] = useState<string>(
+    () => getConfiguredBackendBaseUrl() || (isStaticHostingHostname() ? DEFAULT_STATIC_HOST_BACKEND_URL : '')
+  );
+  const [backendTestStatus, setBackendTestStatus] = useState<{
+    kind: 'idle' | 'testing' | 'ok' | 'error';
+    message: string;
+  }>({ kind: 'idle', message: '' });
+
+  useEffect(() => {
+    return subscribeBackendAvailability(() => setBackendTick((t) => t + 1));
+  }, []);
+
+  const testProxyBackendUrl = async (rawUrl: string) => {
+    const trimmed = rawUrl.trim();
+    const normalized = trimmed ? normalizeBackendBaseUrl(trimmed) : '';
+    if (trimmed && !normalized) {
+      setBackendTestStatus({
+        kind: 'error',
+        message: 'Enter a valid https:// server URL (for example, https://webos-v4ud.onrender.com).',
+      });
+      return;
+    }
+    const targetBase = normalized || (isStaticHostingHostname() ? DEFAULT_STATIC_HOST_BACKEND_URL : '');
+    setBackendTestStatus({ kind: 'testing', message: `Testing ${targetBase || 'same-origin server'}…` });
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 15000);
+    try {
+      const probeUrl = targetBase ? `${targetBase}/s/cfg` : '/s/cfg';
+      const res = await fetch(probeUrl, { mode: 'cors', cache: 'no-store', signal: controller.signal });
+      const ct = res.headers.get('content-type') || '';
+      if (res.ok && ct.includes('application/json')) {
+        saveConfiguredBackendBaseUrl(normalized);
+        resetRuntimeBackendUnavailable();
+        setBackendUrlInput(targetBase);
+        setBackendTestStatus({
+          kind: 'ok',
+          message: `Connected to ${targetBase || 'local server'}. Full proxy browsing is active.`,
+        });
+      } else {
+        setBackendTestStatus({
+          kind: 'error',
+          message: `Server responded with HTTP ${res.status}. It may still be waking up or blocked on this network.`,
+        });
+      }
+    } catch (err: any) {
+      setBackendTestStatus({
+        kind: 'error',
+        message:
+          err?.name === 'AbortError'
+            ? 'Connection timed out — Render free servers can take ~30s to wake up. Try again in a moment.'
+            : 'Could not reach this server (blocked by network filter or offline). Use Chromebook Direct Mode or try another URL.',
+      });
+    } finally {
+      window.clearTimeout(timer);
+    }
+  };
 
   const pageRouteKey = lower.split('?')[0].replace(/\/+$/, '');
   useEffect(() => {
@@ -1377,6 +1446,123 @@ export const ChromeInternalPages: React.FC<ChromeInternalPagesProps> = ({
             </div>
           ) : settingsSection === 'proxy' ? (
             <div className="flex flex-col gap-4">
+              {/* Companion Proxy Server & GitHub Pages Connection Card */}
+              <div
+                data-testid="chrome-proxy-backend-card"
+                className={`p-5 rounded-2xl border shadow-2xs flex flex-col gap-3.5 ${cardBg}`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 font-semibold text-sm">
+                    <Link2 size={16} className={accentBlue} />
+                    <span>Proxy Server Connection (GitHub Pages &amp; Chromebook)</span>
+                  </div>
+                  {(() => {
+                    const connState = getBackendConnectionState();
+                    const staticFallback = isStaticHostingWithoutBackend();
+                    const activeBase = getConfiguredBackendBaseUrl();
+                    const label = staticFallback
+                      ? 'Chromebook Direct Mode'
+                      : connState === 'waking'
+                      ? 'Waking Server…'
+                      : activeBase
+                      ? 'Connected (Remote Proxy)'
+                      : 'Connected (Same-Origin)';
+                    const tone = staticFallback
+                      ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30'
+                      : connState === 'waking'
+                      ? 'bg-blue-500/15 text-blue-700 dark:text-blue-300 border-blue-500/30'
+                      : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30';
+                    return (
+                      <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-medium border ${tone}`}>
+                        {label}
+                      </span>
+                    );
+                  })()}
+                </div>
+
+                <p className={`text-xs leading-relaxed ${subtleText}`}>
+                  When hosted on GitHub Pages, Chrome routes full websites (YouTube, GitHub, CrazyGames, etc.) through your companion Node proxy server. If a school Chromebook blocks that server, Chrome switches to Chromebook Direct Mode automatically.
+                </p>
+
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void testProxyBackendUrl(backendUrlInput);
+                  }}
+                  className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2"
+                >
+                  <input
+                    type="url"
+                    value={backendUrlInput}
+                    onChange={(e) => setBackendUrlInput(e.target.value)}
+                    placeholder={DEFAULT_STATIC_HOST_BACKEND_URL}
+                    aria-label="Companion proxy backend URL"
+                    className="flex-1 px-3 py-2 rounded-xl border border-black/15 dark:border-white/15 bg-white dark:bg-[#292a2d] text-xs outline-none focus:border-[#1a73e8]"
+                  />
+                  <button
+                    type="submit"
+                    disabled={backendTestStatus.kind === 'testing'}
+                    className="px-4 py-2 rounded-xl bg-[#1a73e8] hover:bg-[#1765cc] disabled:opacity-60 text-white text-xs font-medium cursor-pointer transition shrink-0"
+                  >
+                    {backendTestStatus.kind === 'testing' ? 'Testing…' : 'Save & Test'}
+                  </button>
+                </form>
+
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBackendUrlInput(DEFAULT_STATIC_HOST_BACKEND_URL);
+                      void testProxyBackendUrl(DEFAULT_STATIC_HOST_BACKEND_URL);
+                    }}
+                    className="px-3 py-1.5 rounded-lg border border-black/15 dark:border-white/15 hover:bg-black/5 dark:hover:bg-white/10 font-medium cursor-pointer transition"
+                  >
+                    Use Default ({DEFAULT_STATIC_HOST_BACKEND_URL.replace(/^https?:\/\//, '')})
+                  </button>
+
+                  {isStaticHostingWithoutBackend() ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        resetRuntimeBackendUnavailable();
+                        void testProxyBackendUrl(backendUrlInput || DEFAULT_STATIC_HOST_BACKEND_URL);
+                      }}
+                      className="px-3 py-1.5 rounded-lg border border-[#1a73e8]/35 bg-[#1a73e8]/10 text-[#1a73e8] dark:text-[#8ab4f8] font-medium cursor-pointer transition"
+                    >
+                      Reconnect Proxy Server
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        markRuntimeBackendUnavailable();
+                        setBackendTestStatus({
+                          kind: 'idle',
+                          message: 'Switched to Chromebook Direct Mode (no proxy server required).',
+                        });
+                      }}
+                      className="px-3 py-1.5 rounded-lg border border-black/15 dark:border-white/15 hover:bg-black/5 dark:hover:bg-white/10 font-medium cursor-pointer transition"
+                    >
+                      Switch to Chromebook Direct Mode
+                    </button>
+                  )}
+                </div>
+
+                {backendTestStatus.message && (
+                  <div
+                    className={`text-xs px-3 py-2 rounded-xl border ${
+                      backendTestStatus.kind === 'ok'
+                        ? 'bg-emerald-500/10 border-emerald-500/25 text-emerald-700 dark:text-emerald-300'
+                        : backendTestStatus.kind === 'error'
+                        ? 'bg-amber-500/10 border-amber-500/25 text-amber-800 dark:text-amber-200'
+                        : 'bg-black/[0.04] dark:bg-white/[0.06] border-black/10 dark:border-white/10'
+                    }`}
+                  >
+                    {backendTestStatus.message}
+                  </div>
+                )}
+              </div>
+
               <div className={`p-5 rounded-2xl border shadow-2xs flex flex-col gap-4 ${cardBg}`}>
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 font-semibold text-sm">
