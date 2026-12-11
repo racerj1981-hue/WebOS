@@ -40,6 +40,18 @@ import {
   Win11WifiIcon,
   Win11SpeakerIcon,
   Win11BatteryIcon,
+  FluentBluetoothGlyph,
+  FluentDarkModeGlyph,
+  FluentEnergySaverGlyph,
+  FluentNightLightGlyph,
+  FluentAccessibilityGlyph,
+  FluentAirplaneGlyph,
+  FluentNearbyShareGlyph,
+  FluentLiveCaptionsGlyph,
+  FluentCastGlyph,
+  FluentProjectGlyph,
+  FluentEditGlyph,
+  FluentSettingsGearGlyph,
 } from './Win11Icons';
 import { handleFluentRevealMove } from '../utils/fluentHover';
 
@@ -335,7 +347,7 @@ export const QuickSettings: React.FC<QuickSettingsProps> = ({
     ? 'text-[#111111] hover:brightness-[1.07] active:scale-[0.985] shadow-[0_1px_2px_rgba(0,0,0,0.22)]'
     : 'text-white hover:brightness-[1.08] active:scale-[0.985] shadow-[0_1px_2px_rgba(0,103,192,0.26)]';
   const inactiveTileBtn =
-    'bg-white dark:bg-[#2f2f2f] text-neutral-900 dark:text-neutral-100 border-[#dcdcdc] border-b-[#c6c6c6] dark:border-[#3e3e3e] dark:border-t-[#4a4a4a] shadow-[0_1px_2px_rgba(0,0,0,0.04)] hover:bg-[#f6f6f6] hover:border-[#c8c8c8] hover:shadow-[0_2px_6px_rgba(0,0,0,0.08)] dark:hover:bg-[#393939] dark:hover:border-[#525252] active:scale-[0.985]';
+    'bg-white/82 dark:bg-white/[0.065] text-neutral-900 dark:text-neutral-100 border-black/[0.075] border-b-black/[0.13] dark:border-white/[0.075] dark:border-t-white/[0.12] shadow-[0_1px_2px_rgba(0,0,0,0.04)] hover:bg-white/96 hover:border-black/[0.11] hover:shadow-[0_2px_6px_rgba(0,0,0,0.07)] dark:hover:bg-white/[0.10] dark:hover:border-white/[0.14] active:scale-[0.985]';
 
   return (
     <div
@@ -352,7 +364,7 @@ export const QuickSettings: React.FC<QuickSettingsProps> = ({
       {activeMediaSession && (
         <div
           data-testid="qs-media-card"
-          className="rounded-[8px] border border-[#d6d6d6] dark:border-[#383838] bg-[#f3f3f3] dark:bg-[#242424] win11-acrylic px-4 py-3 shadow-[0_18px_42px_rgba(0,0,0,0.18)] dark:shadow-[0_20px_48px_rgba(0,0,0,0.62)]"
+          className="rounded-[8px] border border-black/[0.085] dark:border-white/[0.10] win11-acrylic px-4 py-3 shadow-[0_18px_42px_rgba(0,0,0,0.18)] dark:shadow-[0_20px_48px_rgba(0,0,0,0.62)]"
         >
           <div className="flex items-center justify-between gap-2 mb-2">
             <div className="flex items-center gap-1.5 text-[11px] font-medium text-neutral-600 dark:text-neutral-400 truncate">
@@ -409,7 +421,7 @@ export const QuickSettings: React.FC<QuickSettingsProps> = ({
       {/* Main Windows 11 Quick Settings Acrylic Panel */}
       <div
         data-testid="qs-main-panel"
-        className="rounded-[8px] border border-[#d6d6d6] dark:border-[#383838] bg-[#f3f3f3] dark:bg-[#242424] win11-acrylic shadow-[0_24px_56px_rgba(0,0,0,0.20),0_4px_14px_rgba(0,0,0,0.08)] dark:shadow-[0_26px_60px_rgba(0,0,0,0.68)] overflow-hidden"
+        className="rounded-[8px] border border-black/[0.085] dark:border-white/[0.10] win11-acrylic shadow-[0_24px_56px_rgba(0,0,0,0.20),0_4px_14px_rgba(0,0,0,0.08)] dark:shadow-[0_26px_60px_rgba(0,0,0,0.68)] overflow-hidden"
       >
       {subPanel === 'main' ? (
         <>
@@ -424,7 +436,7 @@ export const QuickSettings: React.FC<QuickSettingsProps> = ({
                     className={`w-full h-[48px] flex rounded-[5px] overflow-hidden border transition-[background-color,border-color,box-shadow] duration-120 ${
                       isWifiOn
                         ? 'shadow-[0_1px_2px_rgba(0,103,192,0.22)]'
-                        : 'border-[#dcdcdc] border-b-[#c6c6c6] dark:border-[#3e3e3e] dark:border-t-[#4a4a4a] shadow-[0_1px_2px_rgba(0,0,0,0.04)] hover:border-[#c8c8c8] dark:hover:border-[#525252]'
+                        : 'border-black/[0.075] border-b-black/[0.13] dark:border-white/[0.075] dark:border-t-white/[0.12] shadow-[0_1px_2px_rgba(0,0,0,0.04)] hover:border-black/[0.11] dark:hover:border-white/[0.14]'
                     }`}
                   >
                     <button
@@ -437,7 +449,7 @@ export const QuickSettings: React.FC<QuickSettingsProps> = ({
                           ? isDarkTheme
                             ? 'text-[#111111] hover:bg-black/10'
                             : 'text-white hover:bg-white/14'
-                          : 'bg-white dark:bg-[#2f2f2f] text-neutral-900 dark:text-neutral-100 hover:bg-[#f4f4f4] dark:hover:bg-[#3a3a3a]'
+                          : 'bg-white/82 dark:bg-white/[0.065] text-neutral-900 dark:text-neutral-100 hover:bg-white/96 dark:hover:bg-white/[0.10]'
                       }`}
                       title="Toggle Wi-Fi"
                     >
@@ -453,7 +465,7 @@ export const QuickSettings: React.FC<QuickSettingsProps> = ({
                           ? isDarkTheme
                             ? 'text-[#111111] border-black/15 hover:bg-black/10'
                             : 'text-white border-white/25 hover:bg-white/16'
-                          : 'bg-white dark:bg-[#2f2f2f] text-neutral-700 dark:text-neutral-300 border-[#e2e2e2] dark:border-[#424242] hover:bg-[#f4f4f4] dark:hover:bg-[#3a3a3a]'
+                          : 'bg-white/82 dark:bg-white/[0.065] text-neutral-700 dark:text-neutral-300 border-black/[0.07] dark:border-white/[0.08] hover:bg-white/96 dark:hover:bg-white/[0.10]'
                       }`}
                       title="Manage Wi-Fi connections"
                     >
@@ -472,7 +484,7 @@ export const QuickSettings: React.FC<QuickSettingsProps> = ({
                     className={`w-full h-[48px] flex rounded-[5px] overflow-hidden border transition-[background-color,border-color,box-shadow] duration-120 ${
                       bluetoothEnabled
                         ? 'shadow-[0_1px_2px_rgba(0,103,192,0.22)]'
-                        : 'border-[#dcdcdc] border-b-[#c6c6c6] dark:border-[#3e3e3e] dark:border-t-[#4a4a4a] shadow-[0_1px_2px_rgba(0,0,0,0.04)] hover:border-[#c8c8c8] dark:hover:border-[#525252]'
+                        : 'border-black/[0.075] border-b-black/[0.13] dark:border-white/[0.075] dark:border-t-white/[0.12] shadow-[0_1px_2px_rgba(0,0,0,0.04)] hover:border-black/[0.11] dark:hover:border-white/[0.14]'
                     }`}
                   >
                     <button
@@ -485,11 +497,11 @@ export const QuickSettings: React.FC<QuickSettingsProps> = ({
                           ? isDarkTheme
                             ? 'text-[#111111] hover:bg-black/10'
                             : 'text-white hover:bg-white/14'
-                          : 'bg-white dark:bg-[#2f2f2f] text-neutral-900 dark:text-neutral-100 hover:bg-[#f4f4f4] dark:hover:bg-[#3a3a3a]'
+                          : 'bg-white/82 dark:bg-white/[0.065] text-neutral-900 dark:text-neutral-100 hover:bg-white/96 dark:hover:bg-white/[0.10]'
                       }`}
                       title="Toggle Bluetooth"
                     >
-                      <Bluetooth size={16} strokeWidth={1.85} />
+                      <FluentBluetoothGlyph size={16} />
                     </button>
                     <button
                       type="button"
@@ -501,11 +513,11 @@ export const QuickSettings: React.FC<QuickSettingsProps> = ({
                           ? isDarkTheme
                             ? 'text-[#111111] border-black/15 hover:bg-black/10'
                             : 'text-white border-white/25 hover:bg-white/16'
-                          : 'bg-white dark:bg-[#2f2f2f] text-neutral-700 dark:text-neutral-300 border-[#e2e2e2] dark:border-[#424242] hover:bg-[#f4f4f4] dark:hover:bg-[#3a3a3a]'
+                          : 'bg-white/82 dark:bg-white/[0.065] text-neutral-700 dark:text-neutral-300 border-black/[0.07] dark:border-white/[0.08] hover:bg-white/96 dark:hover:bg-white/[0.10]'
                       }`}
                       title="Manage Bluetooth devices"
                     >
-                      <ChevronRight size={13} strokeWidth={1.9} />
+                      <ChevronRight size={13} strokeWidth={1.65} />
                     </button>
                   </div>
                   <span className="text-[11px] leading-[14px] text-center truncate w-full text-neutral-900 dark:text-neutral-100">
@@ -523,12 +535,12 @@ export const QuickSettings: React.FC<QuickSettingsProps> = ({
                       onUpdateSettings({ theme: settings.theme === 'dark' ? 'light' : 'dark' })
                     }
                     style={settings.theme === 'dark' ? activeTileStyle : undefined}
-                    className={`w-full h-[48px] rounded-[5px] border flex items-center justify-center transition-[background-color,border-color,box-shadow,transform,filter] duration-120 cursor-default win11-reveal ${
+                    className={`w-full h-[48px] rounded-[4px] border flex items-center justify-center transition-[background-color,border-color,box-shadow,transform,filter] duration-120 cursor-default win11-reveal ${
                       settings.theme === 'dark' ? activeTileBtn : inactiveTileBtn
                     }`}
                     title="Toggle Dark mode"
                   >
-                    <SunMoon size={16} strokeWidth={1.85} />
+                    <FluentDarkModeGlyph size={16} />
                   </button>
                   <span className="text-[11px] leading-[14px] text-center truncate w-full text-neutral-900 dark:text-neutral-100">
                     Dark mode
@@ -542,12 +554,12 @@ export const QuickSettings: React.FC<QuickSettingsProps> = ({
                     onMouseMove={handleFluentRevealMove}
                     onClick={() => setEnergySaver((v) => !v)}
                     style={energySaver ? activeTileStyle : undefined}
-                    className={`w-full h-[48px] rounded-[5px] border flex items-center justify-center transition-[background-color,border-color,box-shadow,transform,filter] duration-120 cursor-default win11-reveal ${
+                    className={`w-full h-[48px] rounded-[4px] border flex items-center justify-center transition-[background-color,border-color,box-shadow,transform,filter] duration-120 cursor-default win11-reveal ${
                       energySaver ? activeTileBtn : inactiveTileBtn
                     }`}
                     title="Toggle Energy saver"
                   >
-                    <BatteryCharging size={16} strokeWidth={1.85} />
+                    <FluentEnergySaverGlyph size={16} />
                   </button>
                   <span className="text-[11px] leading-[14px] text-center truncate w-full text-neutral-900 dark:text-neutral-100">
                     Energy saver
@@ -561,12 +573,12 @@ export const QuickSettings: React.FC<QuickSettingsProps> = ({
                     onMouseMove={handleFluentRevealMove}
                     onClick={() => onUpdateSettings({ nightLight: !settings.nightLight })}
                     style={settings.nightLight ? activeTileStyle : undefined}
-                    className={`w-full h-[48px] rounded-[5px] border flex items-center justify-center transition-[background-color,border-color,box-shadow,transform,filter] duration-120 cursor-default win11-reveal ${
+                    className={`w-full h-[48px] rounded-[4px] border flex items-center justify-center transition-[background-color,border-color,box-shadow,transform,filter] duration-120 cursor-default win11-reveal ${
                       settings.nightLight ? activeTileBtn : inactiveTileBtn
                     }`}
                     title="Toggle Night light"
                   >
-                    <Moon size={16} strokeWidth={1.85} />
+                    <FluentNightLightGlyph size={16} />
                   </button>
                   <span className="text-[11px] leading-[14px] text-center truncate w-full text-neutral-900 dark:text-neutral-100">
                     Night light
@@ -580,13 +592,13 @@ export const QuickSettings: React.FC<QuickSettingsProps> = ({
                     onMouseMove={handleFluentRevealMove}
                     onClick={() => setSubPanel('accessibility')}
                     style={liveCaptions ? activeTileStyle : undefined}
-                    className={`w-full h-[48px] rounded-[5px] border flex items-center justify-center gap-2 transition-[background-color,border-color,box-shadow,transform,filter] duration-120 cursor-default win11-reveal ${
+                    className={`w-full h-[48px] rounded-[4px] border flex items-center justify-center gap-2 transition-[background-color,border-color,box-shadow,transform,filter] duration-120 cursor-default win11-reveal ${
                       liveCaptions ? activeTileBtn : inactiveTileBtn
                     }`}
                     title="Accessibility options"
                   >
-                    <Accessibility size={16} strokeWidth={1.85} />
-                    <ChevronRight size={13} strokeWidth={1.9} className="opacity-70" />
+                    <FluentAccessibilityGlyph size={16} />
+                    <ChevronRight size={13} strokeWidth={1.65} className="opacity-70" />
                   </button>
                   <span className="text-[11px] leading-[14px] text-center truncate w-full text-neutral-900 dark:text-neutral-100">
                     Accessibility
@@ -606,7 +618,7 @@ export const QuickSettings: React.FC<QuickSettingsProps> = ({
                       nearbyShare ? activeTileBtn : inactiveTileBtn
                     }`}
                   >
-                    <Share2 size={16} strokeWidth={1.85} />
+                    <FluentNearbyShareGlyph size={16} />
                   </button>
                   <span className="text-[11px] leading-[14px] text-center truncate w-full">Nearby sharing</span>
                 </div>
@@ -617,11 +629,11 @@ export const QuickSettings: React.FC<QuickSettingsProps> = ({
                     onMouseMove={handleFluentRevealMove}
                     onClick={handleToggleAirplane}
                     style={isAirplaneOn ? activeTileStyle : undefined}
-                    className={`w-full h-[48px] rounded-[5px] border flex items-center justify-center transition-[background-color,border-color,box-shadow,transform,filter] duration-120 cursor-default win11-reveal ${
+                    className={`w-full h-[48px] rounded-[4px] border flex items-center justify-center transition-[background-color,border-color,box-shadow,transform,filter] duration-120 cursor-default win11-reveal ${
                       isAirplaneOn ? activeTileBtn : inactiveTileBtn
                     }`}
                   >
-                    <Plane size={16} strokeWidth={1.85} />
+                    <FluentAirplaneGlyph size={16} />
                   </button>
                   <span className="text-[11px] leading-[14px] text-center truncate w-full">Airplane mode</span>
                 </div>
@@ -633,11 +645,11 @@ export const QuickSettings: React.FC<QuickSettingsProps> = ({
                     onMouseMove={handleFluentRevealMove}
                     onClick={toggleLiveCaptions}
                     style={liveCaptions ? activeTileStyle : undefined}
-                    className={`w-full h-[48px] rounded-[5px] border flex items-center justify-center transition-[background-color,border-color,box-shadow,transform,filter] duration-120 cursor-default win11-reveal ${
+                    className={`w-full h-[48px] rounded-[4px] border flex items-center justify-center transition-[background-color,border-color,box-shadow,transform,filter] duration-120 cursor-default win11-reveal ${
                       liveCaptions ? activeTileBtn : inactiveTileBtn
                     }`}
                   >
-                    <Captions size={16} strokeWidth={1.85} />
+                    <FluentLiveCaptionsGlyph size={16} />
                   </button>
                   <span className="text-[11px] leading-[14px] text-center truncate w-full">Live captions</span>
                 </div>
@@ -648,11 +660,11 @@ export const QuickSettings: React.FC<QuickSettingsProps> = ({
                     onMouseMove={handleFluentRevealMove}
                     onClick={() => onUpdateSettings({ fpsBoost: !settings.fpsBoost })}
                     style={settings.fpsBoost ? activeTileStyle : undefined}
-                    className={`w-full h-[48px] rounded-[5px] border flex items-center justify-center transition-[background-color,border-color,box-shadow,transform,filter] duration-120 cursor-default win11-reveal ${
+                    className={`w-full h-[48px] rounded-[4px] border flex items-center justify-center transition-[background-color,border-color,box-shadow,transform,filter] duration-120 cursor-default win11-reveal ${
                       settings.fpsBoost ? activeTileBtn : inactiveTileBtn
                     }`}
                   >
-                    <Zap size={16} strokeWidth={1.85} />
+                    <Zap size={16} strokeWidth={1.45} />
                   </button>
                   <span className="text-[11px] leading-[14px] text-center truncate w-full">FPS Boost</span>
                 </div>
@@ -663,11 +675,11 @@ export const QuickSettings: React.FC<QuickSettingsProps> = ({
                     onMouseMove={handleFluentRevealMove}
                     onClick={() => setCastActive((v) => !v)}
                     style={castActive ? activeTileStyle : undefined}
-                    className={`w-full h-[48px] rounded-[5px] border flex items-center justify-center transition-[background-color,border-color,box-shadow,transform,filter] duration-120 cursor-default win11-reveal ${
+                    className={`w-full h-[48px] rounded-[4px] border flex items-center justify-center transition-[background-color,border-color,box-shadow,transform,filter] duration-120 cursor-default win11-reveal ${
                       castActive ? activeTileBtn : inactiveTileBtn
                     }`}
                   >
-                    <Cast size={16} strokeWidth={1.85} />
+                    <FluentCastGlyph size={16} />
                   </button>
                   <span className="text-[11px] leading-[14px] text-center truncate w-full">Cast</span>
                 </div>
@@ -687,11 +699,11 @@ export const QuickSettings: React.FC<QuickSettingsProps> = ({
                       }
                     }}
                     style={isProjectExtended ? activeTileStyle : undefined}
-                    className={`w-full h-[48px] rounded-[5px] border flex items-center justify-center transition-[background-color,border-color,box-shadow,transform,filter] duration-120 cursor-default win11-reveal ${
+                    className={`w-full h-[48px] rounded-[4px] border flex items-center justify-center transition-[background-color,border-color,box-shadow,transform,filter] duration-120 cursor-default win11-reveal ${
                       isProjectExtended ? activeTileBtn : inactiveTileBtn
                     }`}
                   >
-                    <Monitor size={16} strokeWidth={1.85} />
+                    <FluentProjectGlyph size={16} />
                   </button>
                   <span className="text-[11px] leading-[14px] text-center truncate w-full">Project</span>
                 </div>
@@ -786,7 +798,7 @@ export const QuickSettings: React.FC<QuickSettingsProps> = ({
           </div>
 
           {/* 3. Authentic Windows 11 Footer Bar (Battery % on left, Edit & Settings on right) */}
-          <div className="h-[48px] px-4 bg-[#e8e8e8] dark:bg-[#1c1c1c] border-t border-[#dcdcdc] dark:border-[#333333] flex items-center justify-between">
+          <div className="h-[48px] px-4 win11-flyout-footer border-t border-black/[0.065] dark:border-white/[0.07] flex items-center justify-between">
             <button
               type="button"
               onMouseMove={handleFluentRevealMove}
@@ -794,7 +806,7 @@ export const QuickSettings: React.FC<QuickSettingsProps> = ({
                 onOpenSettings();
                 onClose();
               }}
-              className="flex items-center gap-2 px-2 h-8 rounded-[5px] win11-tile-hover win11-reveal text-[12px] text-neutral-800 dark:text-neutral-200 cursor-default"
+              className="flex items-center gap-2 px-2 h-8 rounded-[4px] win11-tile-hover win11-reveal text-[12px] text-neutral-800 dark:text-neutral-200 cursor-default"
               title="Battery status: 96% remaining"
             >
               <Win11BatteryIcon size={16} level={96} />
@@ -809,22 +821,22 @@ export const QuickSettings: React.FC<QuickSettingsProps> = ({
                     onClose();
                     onOpenGameBar();
                   }}
-                  className="w-8 h-8 rounded-[5px] win11-tile-hover win11-reveal flex items-center justify-center text-neutral-700 dark:text-neutral-200 cursor-default"
+                  className="w-8 h-8 rounded-[4px] win11-tile-hover win11-reveal flex items-center justify-center text-neutral-700 dark:text-neutral-200 cursor-default"
                   title="Xbox Game Bar (Win+G)"
                   aria-label="Open Game Bar"
                 >
-                  <Gamepad2 size={15} strokeWidth={1.75} />
+                  <Gamepad2 size={15} strokeWidth={1.4} />
                 </button>
               )}
               <button
                 type="button"
                 onMouseMove={handleFluentRevealMove}
                 onClick={() => setTilePage((p) => (p === 0 ? 1 : 0))}
-                className="w-8 h-8 rounded-[5px] win11-tile-hover win11-reveal flex items-center justify-center text-neutral-700 dark:text-neutral-200 cursor-default"
+                className="w-8 h-8 rounded-[4px] win11-tile-hover win11-reveal flex items-center justify-center text-neutral-700 dark:text-neutral-200 cursor-default"
                 title="More quick settings"
                 aria-label="More quick settings"
               >
-                <Pencil size={14} strokeWidth={1.75} />
+                <FluentEditGlyph size={14} />
               </button>
               <button
                 type="button"
@@ -833,11 +845,11 @@ export const QuickSettings: React.FC<QuickSettingsProps> = ({
                   onOpenSettings();
                   onClose();
                 }}
-                className="w-8 h-8 rounded-[5px] win11-tile-hover win11-reveal flex items-center justify-center text-neutral-700 dark:text-neutral-200 cursor-default"
+                className="w-8 h-8 rounded-[4px] win11-tile-hover win11-reveal flex items-center justify-center text-neutral-700 dark:text-neutral-200 cursor-default"
                 title="All settings"
                 aria-label="All settings"
               >
-                <Settings size={15} strokeWidth={1.75} />
+                <FluentSettingsGearGlyph size={15} />
               </button>
             </div>
           </div>

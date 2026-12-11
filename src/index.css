@@ -1,6 +1,11 @@
 @import "tailwindcss";
 @custom-variant dark (&:is(.dark, .dark *));
 
+@theme {
+  --font-sans: 'Segoe UI Variable', 'Segoe UI', 'Source Sans 3', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: 'Cascadia Code', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
 @layer base {
   body {
     margin: 0;
@@ -8,7 +13,7 @@
     user-select: none;
     -webkit-user-select: none;
     overflow: hidden;
-    font-family: 'Segoe UI Variable', 'Segoe UI', 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    font-family: 'Segoe UI Variable', 'Segoe UI', 'Source Sans 3', -apple-system, BlinkMacSystemFont, sans-serif;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
@@ -566,94 +571,128 @@
   animation: win11-fade-zoom 240ms cubic-bezier(0.1, 0.9, 0.2, 1) both;
 }
 
-/* Authentic Windows 11 24H2 Fluent 2 Acrylic & Mica Surface Materials */
+/* Authentic Windows 11 24H2 Fluent 2 Luminosity Acrylic & Mica Surface Materials */
 .win11-acrylic {
-  backdrop-filter: blur(40px) saturate(190%) brightness(1.04);
-  -webkit-backdrop-filter: blur(40px) saturate(190%) brightness(1.04);
-  background-color: rgba(243, 246, 250, 0.78);
+  backdrop-filter: blur(56px) saturate(140%);
+  -webkit-backdrop-filter: blur(56px) saturate(140%);
+  background-color: rgba(246, 248, 252, 0.91);
   background-image: linear-gradient(
     180deg,
-    rgba(255, 255, 255, 0.44) 0%,
-    rgba(255, 255, 255, 0.10) 28%,
-    rgba(243, 243, 243, 0.02) 100%
-  );
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.74);
-}
-
-.dark .win11-acrylic {
-  backdrop-filter: blur(44px) saturate(180%) brightness(0.96);
-  -webkit-backdrop-filter: blur(44px) saturate(180%) brightness(0.96);
-  background-color: rgba(30, 32, 38, 0.78);
-  background-image: linear-gradient(
-    180deg,
-    rgba(255, 255, 255, 0.08) 0%,
-    rgba(255, 255, 255, 0.02) 32%,
-    rgba(0, 0, 0, 0.06) 100%
-  );
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.11);
-}
-
-[data-glass-material="crystal"] .win11-acrylic {
-  backdrop-filter: blur(44px) saturate(210%) brightness(1.06);
-  -webkit-backdrop-filter: blur(44px) saturate(210%) brightness(1.06);
-  background-color: rgba(246, 249, 253, 0.74);
-  background-image: linear-gradient(
-    180deg,
-    rgba(255, 255, 255, 0.52) 0%,
-    rgba(255, 255, 255, 0.12) 34%,
-    rgba(255, 255, 255, 0.03) 100%
+    rgba(255, 255, 255, 0.48) 0%,
+    rgba(247, 250, 254, 0.16) 36%,
+    rgba(236, 242, 250, 0.05) 100%
   );
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.82);
 }
 
-[data-glass-material="crystal"].dark .win11-acrylic,
-.dark [data-glass-material="crystal"] .win11-acrylic {
-  backdrop-filter: blur(48px) saturate(190%) brightness(0.98);
-  -webkit-backdrop-filter: blur(48px) saturate(190%) brightness(0.98);
-  background-color: rgba(28, 30, 36, 0.74);
+.dark .win11-acrylic {
+  backdrop-filter: blur(56px) saturate(145%);
+  -webkit-backdrop-filter: blur(56px) saturate(145%);
+  background-color: rgba(36, 38, 43, 0.90);
   background-image: linear-gradient(
     180deg,
-    rgba(255, 255, 255, 0.10) 0%,
-    rgba(255, 255, 255, 0.025) 36%,
-    rgba(0, 0, 0, 0.05) 100%
+    rgba(255, 255, 255, 0.065) 0%,
+    rgba(255, 255, 255, 0.015) 36%,
+    rgba(0, 0, 0, 0.10) 100%
+  );
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.09);
+}
+
+/* Authentic Windows 11 24H2 Taskbar Acrylic (cool frosted sky-mist glass over Bloom so white Search pill & hover plates pop) */
+.win11-taskbar-surface {
+  backdrop-filter: blur(52px) saturate(180%);
+  -webkit-backdrop-filter: blur(52px) saturate(180%);
+  background-color: rgba(224, 236, 250, 0.85);
+  background-image: linear-gradient(
+    180deg,
+    rgba(244, 249, 255, 0.34) 0%,
+    rgba(218, 232, 248, 0.14) 100%
+  );
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.56);
+}
+
+.dark .win11-taskbar-surface {
+  backdrop-filter: blur(52px) saturate(170%);
+  -webkit-backdrop-filter: blur(52px) saturate(170%);
+  background-color: rgba(24, 26, 32, 0.84);
+  background-image: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.05) 0%,
+    rgba(0, 0, 0, 0.10) 100%
+  );
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+/* Authentic two-tone lower footer band inside Windows 11 Start Menu, Quick Settings, and Calendar */
+.win11-flyout-footer {
+  background-color: rgba(226, 234, 245, 0.56);
+}
+
+.dark .win11-flyout-footer {
+  background-color: rgba(18, 20, 24, 0.36);
+}
+
+[data-glass-material="crystal"] .win11-acrylic {
+  backdrop-filter: blur(48px) saturate(215%) brightness(1.05);
+  -webkit-backdrop-filter: blur(48px) saturate(215%) brightness(1.05);
+  background-color: rgba(246, 249, 254, 0.72);
+  background-image: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.54) 0%,
+    rgba(255, 255, 255, 0.14) 34%,
+    rgba(255, 255, 255, 0.04) 100%
+  );
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+
+[data-glass-material="crystal"].dark .win11-acrylic,
+.dark [data-glass-material="crystal"] .win11-acrylic {
+  backdrop-filter: blur(52px) saturate(195%) brightness(0.98);
+  -webkit-backdrop-filter: blur(52px) saturate(195%) brightness(0.98);
+  background-color: rgba(28, 31, 38, 0.72);
+  background-image: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.11) 0%,
+    rgba(255, 255, 255, 0.03) 36%,
+    rgba(0, 0, 0, 0.06) 100%
   );
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
 }
 
-/* Authentic Windows 11 Mica Window Surface */
+/* Authentic Windows 11 24H2 Mica Window Surface */
 .win11-mica-window {
-  backdrop-filter: blur(28px) saturate(155%);
-  -webkit-backdrop-filter: blur(28px) saturate(155%);
-  background-color: rgba(243, 245, 249, 0.92);
+  backdrop-filter: blur(32px) saturate(165%);
+  -webkit-backdrop-filter: blur(32px) saturate(165%);
+  background-color: rgba(241, 245, 251, 0.93);
   background-image: linear-gradient(
     180deg,
-    rgba(255, 255, 255, 0.32) 0%,
-    rgba(243, 243, 243, 0) 42%
+    rgba(255, 255, 255, 0.36) 0%,
+    rgba(241, 245, 251, 0) 44%
   );
 }
 
 .dark .win11-mica-window {
-  backdrop-filter: blur(32px) saturate(150%);
-  -webkit-backdrop-filter: blur(32px) saturate(150%);
-  background-color: rgba(32, 33, 37, 0.92);
+  backdrop-filter: blur(36px) saturate(155%);
+  -webkit-backdrop-filter: blur(36px) saturate(155%);
+  background-color: rgba(31, 33, 38, 0.93);
   background-image: linear-gradient(
     180deg,
     rgba(255, 255, 255, 0.055) 0%,
-    rgba(32, 32, 32, 0) 38%
+    rgba(31, 33, 38, 0) 40%
   );
 }
 
 [data-glass-material="crystal"] .win11-mica-window {
-  backdrop-filter: blur(36px) saturate(175%);
-  -webkit-backdrop-filter: blur(36px) saturate(175%);
-  background-color: rgba(245, 248, 252, 0.86);
+  backdrop-filter: blur(38px) saturate(180%);
+  -webkit-backdrop-filter: blur(38px) saturate(180%);
+  background-color: rgba(245, 248, 253, 0.86);
 }
 
 [data-glass-material="crystal"].dark .win11-mica-window,
 .dark [data-glass-material="crystal"] .win11-mica-window {
-  backdrop-filter: blur(40px) saturate(170%);
-  -webkit-backdrop-filter: blur(40px) saturate(170%);
-  background-color: rgba(29, 31, 37, 0.86);
+  backdrop-filter: blur(42px) saturate(175%);
+  -webkit-backdrop-filter: blur(42px) saturate(175%);
+  background-color: rgba(28, 30, 36, 0.86);
 }
 
 /* Windows 11 Aero Peek (hover Show Desktop sliver) */

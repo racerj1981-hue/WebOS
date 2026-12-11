@@ -6,6 +6,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  DEFAULT_DESKTOP_CHROME_UA,
+  getClientHintHeadersForUserAgent,
   isBlockedAdOrTrackerUrl,
   resolveLinwizeUserAgent,
   evaluateOmniboxBangOrMath,
@@ -20,6 +22,8 @@ test('isBlockedAdOrTrackerUrl blocks ad and tracker networks cleanly', () => {
   assert.equal(isBlockedAdOrTrackerUrl('https://www.google-analytics.com/g/collect?v=2'), true);
   assert.equal(isBlockedAdOrTrackerUrl('https://cdn.taboola.com/libtrc/impl.js'), true);
   assert.equal(isBlockedAdOrTrackerUrl('https://connect.facebook.net/en_US/fbevents.js'), true);
+  assert.equal(isBlockedAdOrTrackerUrl('https://scripts.simpleanalyticscdn.com/latest.js'), true);
+  assert.equal(isBlockedAdOrTrackerUrl('https://secure-us.imrworldwide.com/cgi-bin/m?ci=bbc'), true);
   assert.equal(isBlockedAdOrTrackerUrl('https://ads.example.com/banner.js'), true);
 });
 
@@ -42,12 +46,28 @@ test('resolveLinwizeUserAgent returns distinct real User-Agent strings for each 
   const android = resolveLinwizeUserAgent('android-chrome');
   const firefox = resolveLinwizeUserAgent('firefox-desktop');
 
-  assert.ok(desktop.includes('Windows NT 10.0') && desktop.includes('Chrome/131'));
-  assert.ok(edge.includes('Windows NT 10.0') && edge.includes('Edg/131'));
+  assert.equal(desktop, DEFAULT_DESKTOP_CHROME_UA);
+  assert.ok(desktop.includes('Windows NT 10.0') && desktop.includes('Chrome/134'));
+  assert.ok(edge.includes('Windows NT 10.0') && edge.includes('Edg/134'));
   assert.ok(iphone.includes('iPhone') && iphone.includes('Safari/604.1'));
   assert.ok(android.includes('Android 14') && android.includes('Mobile'));
   assert.ok(firefox.includes('Firefox/132'));
   assert.equal(resolveLinwizeUserAgent('unknown-preset'), desktop);
+
+  const chromeHints = getClientHintHeadersForUserAgent(desktop);
+  assert.equal(chromeHints['Sec-CH-UA'], '"Chromium";v="134", "Not:A-Brand";v="24", "Google Chrome";v="134"');
+  assert.equal(chromeHints['Sec-CH-UA-Mobile'], '?0');
+  assert.equal(chromeHints['Sec-CH-UA-Platform'], '"Windows"');
+
+  const edgeHints = getClientHintHeadersForUserAgent(edge);
+  assert.ok(edgeHints['Sec-CH-UA'].includes('Microsoft Edge'));
+
+  const androidHints = getClientHintHeadersForUserAgent(android);
+  assert.equal(androidHints['Sec-CH-UA-Mobile'], '?1');
+  assert.equal(androidHints['Sec-CH-UA-Platform'], '"Android"');
+
+  assert.deepEqual(getClientHintHeadersForUserAgent(firefox), {});
+  assert.deepEqual(getClientHintHeadersForUserAgent(iphone), {});
 });
 
 test('evaluateOmniboxBangOrMath resolves !yt, !w, !gh, !r, r/sub, and safe inline math', () => {

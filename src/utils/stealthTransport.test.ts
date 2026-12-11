@@ -11,6 +11,7 @@ import {
   isStealthProxyUrl,
   isStealthApiPath,
   mapApiPathToStealthPath,
+  mergeStealthExtraQuery,
   rewriteYouTubeMediaCdnUrls,
   STEALTH_API_ROUTE_MAP,
 } from './stealthTransport';
@@ -110,6 +111,21 @@ test('isStealthApiPath matches only exact internal stealth endpoints and never Y
   assert.equal(isStealthApiPath('/s/desktop/bf021a32/jsbin/desktop_polymer.vflset/desktop_polymer.js'), false);
   assert.equal(isStealthApiPath('/s/search/results'), false);
   assert.equal(isStealthApiPath('https://www.youtube.com/s/player/05692067/www-player.css'), false);
+});
+
+test('mergeStealthExtraQuery forwards real website query parameters and maps internal stealth flags cleanly', () => {
+  assert.equal(
+    mergeStealthExtraQuery('https://www.bing.com/search', '?q=windows+11&first=11'),
+    'https://www.bing.com/search?q=windows+11&first=11'
+  );
+  assert.equal(
+    mergeStealthExtraQuery('https://example.com/api?existing=1', '?m=1&page=2&__lw_worker=1'),
+    'https://example.com/api?existing=1&__lw_mobile=1&page=2&__lw_worker=1'
+  );
+  assert.equal(
+    mergeStealthExtraQuery('https://example.com/page', ''),
+    'https://example.com/page'
+  );
 });
 
 

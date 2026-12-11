@@ -261,7 +261,7 @@ export const ChromeInternalPages: React.FC<ChromeInternalPagesProps> = ({
     if (trimmed && !normalized) {
       setBackendTestStatus({
         kind: 'error',
-        message: 'Enter a valid https:// server URL (for example, https://webos-v4ud.onrender.com).',
+        message: 'Enter a valid server domain or URL (for example, webos-v4ud.onrender.com).',
       });
       return;
     }
@@ -270,10 +270,20 @@ export const ChromeInternalPages: React.FC<ChromeInternalPagesProps> = ({
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 15000);
     try {
-      const probeUrl = targetBase ? `${targetBase}/s/cfg` : '/s/cfg';
-      const res = await fetch(probeUrl, { mode: 'cors', cache: 'no-store', signal: controller.signal });
-      const ct = res.headers.get('content-type') || '';
-      if (res.ok && ct.includes('application/json')) {
+      const endpoints = ['/s/cfg', '/api/linwize-config', '/api/health'];
+      let connected = false;
+      let lastStatus = 0;
+      for (const ep of endpoints) {
+        const probeUrl = targetBase ? `${targetBase}${ep}` : ep;
+        const res = await fetch(probeUrl, { mode: 'cors', cache: 'no-store', signal: controller.signal });
+        lastStatus = res.status;
+        const ct = res.headers.get('content-type') || '';
+        if (res.ok && ct.includes('application/json')) {
+          connected = true;
+          break;
+        }
+      }
+      if (connected) {
         saveConfiguredBackendBaseUrl(normalized);
         resetRuntimeBackendUnavailable();
         setBackendUrlInput(targetBase);
@@ -284,7 +294,7 @@ export const ChromeInternalPages: React.FC<ChromeInternalPagesProps> = ({
       } else {
         setBackendTestStatus({
           kind: 'error',
-          message: `Server responded with HTTP ${res.status}. It may still be waking up or blocked on this network.`,
+          message: `Server responded with HTTP ${lastStatus || 404}. Verify the backend domain or wait ~30s if Render is waking up.`,
         });
       }
     } catch (err: any) {
@@ -370,7 +380,7 @@ export const ChromeInternalPages: React.FC<ChromeInternalPagesProps> = ({
         >
           <div className="flex items-center gap-2.5 px-3 py-2 mb-3">
             <History size={20} className={accentBlue} />
-            <span className="text-[18px] font-medium">History</span>
+            <h1 className="text-[18px] font-medium">History</h1>
           </div>
           <div
             className={`px-3 py-2 rounded-full text-xs font-medium flex items-center gap-2.5 ${
@@ -392,6 +402,10 @@ export const ChromeInternalPages: React.FC<ChromeInternalPagesProps> = ({
 
         <div className="flex-1 flex flex-col items-center p-4 sm:p-6 overflow-y-auto">
           <div className="w-full max-w-3xl flex flex-col gap-4">
+            <div className="flex sm:hidden items-center gap-2 pb-1">
+              <History size={18} className={accentBlue} />
+              <h2 className="text-base font-semibold">History</h2>
+            </div>
             <div className="flex items-center gap-3 flex-wrap">
               <div
                 className={`flex-1 min-w-[220px] flex items-center gap-2.5 px-4 py-2 rounded-full border ${
@@ -1402,7 +1416,7 @@ export const ChromeInternalPages: React.FC<ChromeInternalPagesProps> = ({
       >
         <div className="flex items-center gap-2.5 px-3 py-2 mb-3">
           <Settings size={20} className={accentBlue} />
-          <span className="text-[18px] font-medium">Settings</span>
+          <h1 className="text-[18px] font-medium">Settings</h1>
         </div>
         {navItems.map((item) => (
           <button
@@ -1425,6 +1439,31 @@ export const ChromeInternalPages: React.FC<ChromeInternalPagesProps> = ({
 
       <div className="flex-1 p-5 sm:p-8 overflow-y-auto flex flex-col items-center">
         <div className="w-full max-w-2xl flex flex-col gap-5">
+          <div className="flex sm:hidden flex-col gap-2.5 pb-1">
+            <div className="flex items-center gap-2">
+              <Settings size={18} className={accentBlue} />
+              <h2 className="text-base font-semibold">Settings</h2>
+            </div>
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+              {navItems.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setSettingsSection(item.id)}
+                  className={`px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${
+                    settingsSection === item.id
+                      ? isDark
+                        ? 'bg-[#8ab4f8]/15 text-[#8ab4f8]'
+                        : 'bg-[#d3e3fd] text-[#041e49]'
+                      : 'bg-black/[0.04] dark:bg-white/[0.06] hover:bg-black/[0.08] dark:hover:bg-white/[0.1]'
+                  }`}
+                >
+                  {item.icon}
+                  <span>{item.label}</span>
+                </button>
+              ))}
+            </div>
+          </div>
           {settingsSection === 'about' ? (
             <div className={`p-6 rounded-2xl border shadow-2xs flex flex-col gap-4 ${cardBg}`}>
               <div className="flex items-center gap-4">
@@ -1449,7 +1488,7 @@ export const ChromeInternalPages: React.FC<ChromeInternalPagesProps> = ({
               {/* Companion Proxy Server & GitHub Pages Connection Card */}
               <div
                 data-testid="chrome-proxy-backend-card"
-                className={`p-5 rounded-2xl border shadow-2xs flex flex-col gap-3.5 ${cardBg}`}
+                className={`p-5 rounded-[8px] border shadow-xs flex flex-col gap-3.5 ${cardBg}`}
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2 font-semibold text-sm">
@@ -1473,7 +1512,7 @@ export const ChromeInternalPages: React.FC<ChromeInternalPagesProps> = ({
                       ? 'bg-blue-500/15 text-blue-700 dark:text-blue-300 border-blue-500/30'
                       : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30';
                     return (
-                      <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-medium border ${tone}`}>
+                      <span className={`px-2.5 py-0.5 rounded-[4px] text-[11px] font-medium border ${tone}`}>
                         {label}
                       </span>
                     );
@@ -1492,17 +1531,18 @@ export const ChromeInternalPages: React.FC<ChromeInternalPagesProps> = ({
                   className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2"
                 >
                   <input
-                    type="url"
+                    type="text"
+                    inputMode="url"
                     value={backendUrlInput}
                     onChange={(e) => setBackendUrlInput(e.target.value)}
                     placeholder={DEFAULT_STATIC_HOST_BACKEND_URL}
                     aria-label="Companion proxy backend URL"
-                    className="flex-1 px-3 py-2 rounded-xl border border-black/15 dark:border-white/15 bg-white dark:bg-[#292a2d] text-xs outline-none focus:border-[#1a73e8]"
+                    className="flex-1 px-3 py-2 rounded-[6px] border border-black/15 dark:border-white/15 bg-white dark:bg-[#292a2d] text-xs outline-none focus:border-[#1a73e8]"
                   />
                   <button
                     type="submit"
                     disabled={backendTestStatus.kind === 'testing'}
-                    className="px-4 py-2 rounded-xl bg-[#1a73e8] hover:bg-[#1765cc] disabled:opacity-60 text-white text-xs font-medium cursor-pointer transition shrink-0"
+                    className="px-4 py-2 rounded-[6px] bg-[#1a73e8] hover:bg-[#1765cc] disabled:opacity-60 text-white text-xs font-medium cursor-pointer transition shrink-0"
                   >
                     {backendTestStatus.kind === 'testing' ? 'Testing…' : 'Save & Test'}
                   </button>
@@ -1515,7 +1555,7 @@ export const ChromeInternalPages: React.FC<ChromeInternalPagesProps> = ({
                       setBackendUrlInput(DEFAULT_STATIC_HOST_BACKEND_URL);
                       void testProxyBackendUrl(DEFAULT_STATIC_HOST_BACKEND_URL);
                     }}
-                    className="px-3 py-1.5 rounded-lg border border-black/15 dark:border-white/15 hover:bg-black/5 dark:hover:bg-white/10 font-medium cursor-pointer transition"
+                    className="px-3 py-1.5 rounded-[6px] border border-black/15 dark:border-white/15 hover:bg-black/5 dark:hover:bg-white/10 font-medium cursor-pointer transition"
                   >
                     Use Default ({DEFAULT_STATIC_HOST_BACKEND_URL.replace(/^https?:\/\//, '')})
                   </button>
@@ -1527,7 +1567,7 @@ export const ChromeInternalPages: React.FC<ChromeInternalPagesProps> = ({
                         resetRuntimeBackendUnavailable();
                         void testProxyBackendUrl(backendUrlInput || DEFAULT_STATIC_HOST_BACKEND_URL);
                       }}
-                      className="px-3 py-1.5 rounded-lg border border-[#1a73e8]/35 bg-[#1a73e8]/10 text-[#1a73e8] dark:text-[#8ab4f8] font-medium cursor-pointer transition"
+                      className="px-3 py-1.5 rounded-[6px] border border-[#1a73e8]/35 bg-[#1a73e8]/10 text-[#1a73e8] dark:text-[#8ab4f8] font-medium cursor-pointer transition"
                     >
                       Reconnect Proxy Server
                     </button>
@@ -1541,7 +1581,7 @@ export const ChromeInternalPages: React.FC<ChromeInternalPagesProps> = ({
                           message: 'Switched to Chromebook Direct Mode (no proxy server required).',
                         });
                       }}
-                      className="px-3 py-1.5 rounded-lg border border-black/15 dark:border-white/15 hover:bg-black/5 dark:hover:bg-white/10 font-medium cursor-pointer transition"
+                      className="px-3 py-1.5 rounded-[6px] border border-black/15 dark:border-white/15 hover:bg-black/5 dark:hover:bg-white/10 font-medium cursor-pointer transition"
                     >
                       Switch to Chromebook Direct Mode
                     </button>
@@ -1550,7 +1590,7 @@ export const ChromeInternalPages: React.FC<ChromeInternalPagesProps> = ({
 
                 {backendTestStatus.message && (
                   <div
-                    className={`text-xs px-3 py-2 rounded-xl border ${
+                    className={`text-xs px-3 py-2 rounded-[6px] border ${
                       backendTestStatus.kind === 'ok'
                         ? 'bg-emerald-500/10 border-emerald-500/25 text-emerald-700 dark:text-emerald-300'
                         : backendTestStatus.kind === 'error'

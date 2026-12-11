@@ -75,10 +75,10 @@ export const ProjectFlyout: React.FC<ProjectFlyoutProps> = ({
       data-testid="win11-project-flyout"
       onPointerDown={(e) => e.stopPropagation()}
       onClick={(e) => e.stopPropagation()}
-      className={`fixed bottom-[60px] right-3 w-[348px] max-w-[94vw] rounded-[12px] border win11-acrylic overflow-hidden z-50 select-none win11-flyout-right ${
+      className={`fixed bottom-[60px] right-3 w-[348px] max-w-[94vw] rounded-[8px] border win11-acrylic overflow-hidden z-50 select-none win11-flyout-right ${
         isDark
-          ? 'bg-[#242424]/92 border-white/[0.11] text-neutral-100 shadow-[0_22px_52px_rgba(0,0,0,0.68),inset_0_1px_0_rgba(255,255,255,0.08)]'
-          : 'bg-[#f4f6f9]/92 border-black/[0.1] text-neutral-900 shadow-[0_22px_52px_rgba(0,0,0,0.26),inset_0_1px_0_rgba(255,255,255,0.8)]'
+          ? 'bg-[#242424] border-[#383838] text-neutral-100 shadow-[0_22px_52px_rgba(0,0,0,0.68)]'
+          : 'bg-[#f3f3f3] border-[#dcdcdc] text-neutral-900 shadow-[0_22px_52px_rgba(0,0,0,0.24)]'
       }`}
     >
       <div className="px-4 py-3.5 border-b border-black/[0.07] dark:border-white/[0.08] flex items-center justify-between">
@@ -112,8 +112,8 @@ export const ProjectFlyout: React.FC<ProjectFlyoutProps> = ({
               style={active ? { backgroundColor: 'var(--win-accent)' } : undefined}
               className={`w-full px-3.5 py-3 rounded-[8px] border flex items-center gap-3.5 text-left transition-all duration-100 cursor-pointer ${
                 active
-                  ? 'text-white border-transparent shadow-sm'
-                  : 'bg-white/70 dark:bg-white/[0.05] border-black/[0.06] dark:border-white/[0.07] hover:bg-white dark:hover:bg-white/[0.09] text-neutral-800 dark:text-neutral-100'
+                  ? 'text-white border-transparent shadow-xs'
+                  : 'bg-white dark:bg-[#2b2b2b] border-[#e5e5e5] dark:border-[#3d3d3d] hover:bg-[#fafafa] dark:hover:bg-[#323232] text-neutral-800 dark:text-neutral-100'
               }`}
             >
               <ProjectModeGraphic mode={item.id} active={active} />

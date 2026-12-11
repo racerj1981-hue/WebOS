@@ -82,6 +82,7 @@ import {
   buildGoogleImaCompatShim,
   isPokiGameHost,
   patchGameSdkJavaScript,
+  neutralizeFrameBusterJavaScript,
   parseWsProxyOriginParam,
   TRANSPARENT_1X1_GIF_BASE64,
   isLikelyImageRequest,
@@ -92,7 +93,14 @@ import {
   resolveGoogleSorrySearchFallback,
   normalizeGitHubAssetUrl,
   resolveCloakedRelativeAssetUrl,
+  selectCloakedAssetBaseUrl,
   resolveKnownUpstreamAssetOrigin,
+  rewriteImportMapJson,
+  unwrapSearchRedirectUrl,
+  isRealSearchPageBlocked,
+  neutralizeBingClientReloadScript,
+  decodeHtmlAttrEntities,
+  buildDocumentNavigationFetchMetadata,
 } from './src/utils/siteCompatibility';
 import {
   CookiePolicy,
@@ -111,6 +119,8 @@ import {
   type SupportedSearchEngineName,
 } from './src/utils/browserNavigation';
 import {
+  DEFAULT_DESKTOP_CHROME_UA,
+  getClientHintHeadersForUserAgent,
   isBlockedAdOrTrackerUrl,
   resolveLinwizeUserAgent,
   UserAgentPreset,
@@ -118,7 +128,9 @@ import {
 } from './src/utils/linwizeFeatures';
 import {
   fetchViaChromiumBridge,
+  fetchSubresourceViaChromiumBridge,
   shouldEscalateToChromiumBridge,
+  shouldEscalateSubresourceToChromiumBridge,
   isGoogleSearchUrl,
   warmChromiumBridge,
   type ChromiumBridgeCookie,
@@ -130,8 +142,10 @@ import {
 } from './src/utils/proxyPerformance';
 import {
   decodeStealthProxyUrl,
+  decodeStealthQueryToken,
   encodeStealthProxyUrl,
   isStealthApiPath,
+  mergeStealthExtraQuery,
   rewriteYouTubeMediaCdnUrls,
   STEALTH_API_ROUTE_MAP,
   STEALTH_XOR_KEY,
@@ -141,11 +155,11 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const BROWSER_HEADERS = {
-  'User-Agent':
-    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+  'User-Agent': DEFAULT_DESKTOP_CHROME_UA,
   Accept:
     'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
   'Accept-Language': 'en-US,en;q=0.9',
+  ...getClientHintHeadersForUserAgent(DEFAULT_DESKTOP_CHROME_UA),
 };
 
 const TRANSPARENT_1X1_GIF_BUFFER = Buffer.from(TRANSPARENT_1X1_GIF_BASE64, 'base64');
@@ -976,15 +990,42 @@ function getCompactedProxyBridgeTail(): string {
 
     try {
       if (rawFetchFn) {
-        var syncReq = rawFetchFn('/api/proxy-cookies', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ url: currentProxyUrl, cookieString: trimmed }),
-          keepalive: true
-        }).catch(function() {});
-        lastCookieSyncPromise = lastCookieSyncPromise.then(function() { return syncReq; }, function() { return syncReq; });
+        pendingCookieSyncBatch.push(trimmed);
+        if (!cookieSyncFlushTimer) {
+          cookieSyncFlushTimer = setTimeout(flushPendingCookieSyncs, 60);
+        }
       }
     } catch (e) {}
+  }
+
+  var pendingCookieSyncBatch = [];
+  var cookieSyncFlushTimer = null;
+  function flushPendingCookieSyncs() {
+    cookieSyncFlushTimer = null;
+    if (!rawFetchFn || pendingCookieSyncBatch.length === 0) return;
+    var batch = pendingCookieSyncBatch.splice(0, 40);
+    if (pendingCookieSyncBatch.length > 0) {
+      cookieSyncFlushTimer = setTimeout(flushPendingCookieSyncs, 60);
+    }
+    try {
+      var syncReq = rawFetchFn('/api/proxy-cookies', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: currentProxyUrl, cookies: batch }),
+        keepalive: true
+      }).catch(function() {});
+      lastCookieSyncPromise = syncReq;
+    } catch (e) {}
+  }
+  function waitCookieSyncBounded() {
+    if (pendingCookieSyncBatch.length > 0 && cookieSyncFlushTimer) {
+      clearTimeout(cookieSyncFlushTimer);
+      flushPendingCookieSyncs();
+    }
+    return Promise.race([
+      lastCookieSyncPromise,
+      new Promise(function(resolve) { setTimeout(resolve, 120); })
+    ]);
   }
 
   try {
@@ -1270,21 +1311,37 @@ function getCompactedProxyBridgeTail(): string {
     return '';
   }
 
-  var isTopLinwizeFrame = (function() {
+  var isNestedLinwizeSubframe = (function() {
     try {
       if (window.frameElement && window.frameElement.getAttribute) {
-        return window.frameElement.getAttribute('data-linwize-frame') === 'true';
+        if (window.frameElement.getAttribute('data-linwize-frame') === 'true') return false;
+        return true;
       }
     } catch (e) {}
-    return Boolean(window.parent && window.parent === window.top && window.parent !== window);
+    try {
+      if (window.parent && window.parent !== window && typeof window.parent.__LINWIZE_PROXY_URL__ === 'string') {
+        return true;
+      }
+    } catch (e) {
+      return false;
+    }
+    return false;
   })();
+
+  var isTopLinwizeFrame = Boolean(window.parent && window.parent !== window && !isNestedLinwizeSubframe);
 
   function postToLinwizeHost(payload) {
     try {
       if (isTopLinwizeFrame && window.parent && window.parent !== window) {
         window.parent.postMessage(payload, '*');
-      } else if (window.top && window.top !== window) {
-        window.top.postMessage(payload, '*');
+      } else if (window.parent && window.parent !== window) {
+        var hostWin = window.parent;
+        try {
+          while (hostWin && hostWin.parent && hostWin.parent !== hostWin && typeof hostWin.__LINWIZE_PROXY_URL__ === 'string') {
+            hostWin = hostWin.parent;
+          }
+        } catch (e) {}
+        hostWin.postMessage(payload, '*');
       }
     } catch (e) {}
   }
@@ -1312,6 +1369,7 @@ function getCompactedProxyBridgeTail(): string {
 
   function notifyTitle(eventType, extra) {
     if (!isTopLinwizeFrame) return;
+    if (/bing\\.com\\/(?:rewardsapp\\/|images\\/sbi\\b|fd\\/ls\\/|geolocation\\/)/i.test(String(currentProxyUrl || ''))) return;
     try {
       var isHomeFeed = /linwize_feed=1/.test(currentProxyUrl);
       var outUrl = currentProxyUrl;
@@ -1401,8 +1459,15 @@ function getCompactedProxyBridgeTail(): string {
       }
     }
     // Synchronously align window.location.pathname with upstream route before SPA routers boot
-    // (only for the top proxied tab frame — nested game iframes keep proxied paths so relative game assets resolve cleanly!)
-    if (isTopLinwizeFrame && origProtoReplace && window.location.pathname && (window.location.pathname.indexOf('/proxy/') === 0 || window.location.pathname.indexOf('/c/') === 0)) {
+    // (for every primary proxied tab frame — nested game iframes keep proxied paths so relative game assets resolve cleanly!)
+    if (
+      !isNestedLinwizeSubframe &&
+      origProtoReplace &&
+      window.location.pathname &&
+      (window.location.pathname.indexOf('/proxy/') === 0 ||
+        window.location.pathname.indexOf('/c/') === 0 ||
+        window.location.pathname.indexOf('/api/proxy') === 0)
+    ) {
       try {
         isInsideHistoryHook = true;
         origProtoReplace.call(window.history, window.history.state, document.title || '', toVirtualSpaPath(currentProxyUrl));
@@ -1418,12 +1483,15 @@ function getCompactedProxyBridgeTail(): string {
           if (url !== undefined && url !== null && String(url) !== '') {
             var nextUpstream = resolveUpstream(String(url));
             if (nextUpstream && nextUpstream.indexOf('http') === 0) {
+              if (/bing\\.com\\/(?:rewardsapp\\/|images\\/sbi\\b|fd\\/ls\\/|geolocation\\/)/i.test(nextUpstream)) {
+                return origFn.call(this, state, title, !isNestedLinwizeSubframe ? toVirtualSpaPath(currentProxyUrl) : toProxiedEndpoint(currentProxyUrl));
+              }
               currentProxyUrl = nextUpstream;
               if (!hasExplicitBaseTag) currentAssetBaseUrl = currentProxyUrl;
               window.__LINWIZE_PROXY_URL__ = currentProxyUrl;
               notifyTitle('LINWIZE_PROXY_URL_CHANGE', { replace: Boolean(isReplace) });
               setTimeout(checkYouTubeWatchPlayer, 180);
-              return origFn.call(this, state, title, isTopLinwizeFrame ? toVirtualSpaPath(nextUpstream) : toProxiedEndpoint(nextUpstream));
+              return origFn.call(this, state, title, !isNestedLinwizeSubframe ? toVirtualSpaPath(nextUpstream) : toProxiedEndpoint(nextUpstream));
             }
           }
           return origFn.apply(this, arguments);
@@ -1473,8 +1541,20 @@ function getCompactedProxyBridgeTail(): string {
           );
 
           if (!isCrossOriginEscape) {
-            if (ev.navigationType === 'reload') return;
             if (destParsed.pathname.indexOf('/c/') === 0 || destParsed.pathname.indexOf('/proxy/') === 0 || destParsed.pathname.indexOf('/api/') === 0) return;
+            if (ev.navigationType === 'reload') {
+              ev.preventDefault();
+              if (isTopLinwizeFrame && window.parent && window.parent !== window) {
+                window.parent.postMessage({
+                  type: 'LINWIZE_PROXY_NAVIGATE',
+                  url: currentProxyUrl,
+                  replace: true
+                }, '*');
+              } else {
+                window.location.replace(toProxiedEndpoint(currentProxyUrl));
+              }
+              return;
+            }
           }
 
           var targetUpstream = isCrossOriginEscape ? destParsed.toString() : resolveUpstream(destUrl);
@@ -1486,9 +1566,15 @@ function getCompactedProxyBridgeTail(): string {
             }).replace(/[?&]$/, '');
           };
           if (!isCrossOriginEscape && (targetUpstream === currentProxyUrl || stripFeedParam(targetUpstream) === stripFeedParam(currentProxyUrl))) {
+            if (ev.navigationType !== 'traverse') {
+              ev.preventDefault();
+            }
             return;
           }
           if (!isCrossOriginEscape && isYouTubeDomain() && !ev.userInitiated) {
+            if (ev.navigationType !== 'traverse') {
+              ev.preventDefault();
+            }
             return;
           }
 
@@ -2287,8 +2373,7 @@ function getCompactedProxyBridgeTail(): string {
             rawUrl.indexOf('/api/health?') === 0 ||
             rawUrl.indexOf(window.location.origin + '/api/health') === 0 ||
             isSilencedTelemetryEndpoint(rawUrl) ||
-            (mountedVideoId &&
-              activePlayerMode !== 'stream' &&
+            (activePlayerMode !== 'stream' &&
               rawUrl.indexOf('googlevideo.com/videoplayback') !== -1 &&
               rawUrl.indexOf('__lw_hls=1') === -1)
           ) {
@@ -2367,7 +2452,7 @@ function getCompactedProxyBridgeTail(): string {
               } catch (bufErr) {}
               return effectiveInit !== undefined ? origFetch(targetInput, effectiveInit) : origFetch(targetInput);
             };
-            return lastCookieSyncPromise.then(invokeBufferedFetch, invokeBufferedFetch).then(function(resp) {
+            return waitCookieSyncBounded().then(invokeBufferedFetch, invokeBufferedFetch).then(function(resp) {
               try {
                 if (resp && resp.headers) {
                   syncDocumentCookiesFromHeader(resp.headers.get('X-Linwize-Doc-Cookies'));
@@ -2398,8 +2483,7 @@ function getCompactedProxyBridgeTail(): string {
         if (urlStr) {
           if (
             isSilencedTelemetryEndpoint(urlStr) ||
-            (mountedVideoId &&
-              activePlayerMode !== 'stream' &&
+            (activePlayerMode !== 'stream' &&
               urlStr.indexOf('googlevideo.com/videoplayback') !== -1 &&
               urlStr.indexOf('__lw_hls=1') === -1)
           ) {
@@ -2451,11 +2535,24 @@ function getCompactedProxyBridgeTail(): string {
 
   function decodeBasicHtmlEntitiesClient(str) {
     if (!str || typeof str !== 'string' || str.indexOf('&') === -1) return str;
-    return str
-      .replace(/&amp;/g, '&')
-      .replace(/&quot;/g, '"')
-      .replace(/&#39;|&apos;|&#x27;/gi, "'")
-      .replace(/&#x2F;/gi, '/');
+    return str.replace(/&(?:#x([0-9a-fA-F]{1,6})|#([0-9]{1,7})|(amp|quot|apos|lt|gt));/gi, function(m, hex, dec, named) {
+      if (named) {
+        var ln = named.toLowerCase();
+        if (ln === 'amp') return '&';
+        if (ln === 'quot') return '"';
+        if (ln === 'apos') return "'";
+        if (ln === 'lt') return '<';
+        if (ln === 'gt') return '>';
+        return m;
+      }
+      var cp = hex ? parseInt(hex, 16) : parseInt(dec, 10);
+      if (!isFinite(cp) || cp < 32 || cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff)) return m;
+      try {
+        return String.fromCodePoint ? String.fromCodePoint(cp) : String.fromCharCode(cp);
+      } catch (e) {
+        return m;
+      }
+    });
   }
 
   function splitSrcsetCandidatesClient(raw) {
@@ -2541,6 +2638,11 @@ function getCompactedProxyBridgeTail(): string {
     }
     if (htmlStr.indexOf('data-linwize-embed') !== -1) return htmlStr;
     var out = htmlStr.replace(/\\sloading\\s*=\\s*(?:"lazy"|'lazy'|lazy\\b)/gi, ' loading="eager"');
+    if (/<iframe\\b/i.test(out)) {
+      out = out.replace(/<iframe\\b[^>]*>/gi, function(tag) {
+        return tag.replace(/\\s+(?:sandbox|csp|credentialless)(?:\\s*=\\s*(?:"[^"]*"|'[^']*'|[^\\s"'=<>\\\`]+))?/gi, '');
+      });
+    }
     out = out.replace(/\\b(src|href|poster|xlink:href|data-src|data-thumb|data-original|data-lazy-src|data-lazy_src|data-echo|data-url|data-bg|data-background-image|data-image|data-hi-res-src)\\s*=\\s*(?:"([^"]*)"|'([^']*)')/gi, function(m, attr, dq, sq) {
       var raw = dq !== undefined ? dq : sq;
       if (!raw || raw.indexOf('{{') !== -1 || raw.indexOf('[[') !== -1) return m;
@@ -3021,7 +3123,7 @@ function getCompactedProxyBridgeTail(): string {
         if (!root) return;
         var existingIframes = root.querySelectorAll('iframe');
         for (var ei = 0; ei < existingIframes.length; ei++) guardChildIframe(existingIframes[ei]);
-        iframeGuardObs.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['src'] });
+        iframeGuardObs.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['src', 'sandbox'] });
       };
       if (document.documentElement) startIframeGuard();
       else document.addEventListener('DOMContentLoaded', startIframeGuard, { once: true });
@@ -3033,31 +3135,53 @@ function getCompactedProxyBridgeTail(): string {
       return /^(?:roblox-player|roblox|discord|steam|spotify|vscode|obsidian|slack|zoommtg):/i.test(String(raw || '').trim());
     };
     window.open = function(url, target) {
-      var openStr = extractUrlLike(url);
-      if (openStr) {
-        if (isCustomAppProtocol(openStr)) {
-          postToLinwizeHost({
-            type: 'LINWIZE_CUSTOM_PROTOCOL',
-            protocolUrl: openStr,
-            sourceUrl: currentProxyUrl,
-            title: document.title || ''
-          });
-          return null;
+      var openStr = String(extractUrlLike(url) || '').trim();
+      if (!openStr || openStr === '#' || /^(?:about:blank|javascript:|void\\()/i.test(openStr)) {
+        return null;
+      }
+      if (isCustomAppProtocol(openStr)) {
+        postToLinwizeHost({
+          type: 'LINWIZE_CUSTOM_PROTOCOL',
+          protocolUrl: openStr,
+          sourceUrl: currentProxyUrl,
+          title: document.title || ''
+        });
+        return null;
+      }
+      var realUrl = resolveUpstream(openStr);
+      if (!realUrl || !/^https?:\\/\\//i.test(realUrl)) return null;
+      var normTarget = String(target || '').trim();
+      var lowerTarget = normTarget.toLowerCase();
+      if (normTarget && lowerTarget !== '_blank' && lowerTarget !== '_self' && lowerTarget !== '_top' && lowerTarget !== '_parent') {
+        try {
+          var namedFrames = document.querySelectorAll('iframe[name], frame[name]');
+          for (var nf = 0; nf < namedFrames.length; nf++) {
+            if (namedFrames[nf].getAttribute('name') === normTarget) {
+              namedFrames[nf].setAttribute('src', toProxiedEndpoint(realUrl));
+              return namedFrames[nf].contentWindow || null;
+            }
+          }
+        } catch (e) {}
+      }
+      var isUserActive = true;
+      try {
+        if (navigator.userActivation && typeof navigator.userActivation.isActive === 'boolean') {
+          isUserActive = navigator.userActivation.isActive;
         }
-        var realUrl = resolveUpstream(openStr);
-        if (target && target !== '_self') {
-          postToLinwizeHost({
-            type: 'LINWIZE_OPEN_TAB',
-            url: realUrl
-          });
-        } else if (isTopLinwizeFrame && window.parent && window.parent !== window) {
-          window.parent.postMessage({
-            type: 'LINWIZE_PROXY_NAVIGATE',
-            url: realUrl
-          }, '*');
-        } else {
-          window.location.assign(toProxiedEndpoint(realUrl));
-        }
+      } catch (e) {}
+      if (lowerTarget === '_blank' || (normTarget && lowerTarget !== '_self' && lowerTarget !== '_top' && lowerTarget !== '_parent')) {
+        if (!isUserActive && realUrl === currentProxyUrl) return null;
+        postToLinwizeHost({
+          type: 'LINWIZE_OPEN_TAB',
+          url: realUrl
+        });
+      } else if (isTopLinwizeFrame && window.parent && window.parent !== window) {
+        window.parent.postMessage({
+          type: 'LINWIZE_PROXY_NAVIGATE',
+          url: realUrl
+        }, '*');
+      } else {
+        window.location.assign(toProxiedEndpoint(realUrl));
       }
       return null;
     };
@@ -6241,14 +6365,15 @@ function getCompactedProxyBridgeTail(): string {
     var mod = e.ctrlKey || e.metaKey;
     var k = String(e.key || '');
     var lower = k.toLowerCase();
-    var isAltNav = e.altKey && !mod && (k === 'ArrowLeft' || k === 'ArrowRight');
+    var isAltNav = e.altKey && !mod && (k === 'ArrowLeft' || k === 'ArrowRight' || lower === 'd');
     var isBrowserShortcut =
       k === 'F12' ||
+      k === 'F5' ||
       isAltNav ||
       (mod && e.shiftKey && (lower === 'i' || lower === 't' || lower === 'x')) ||
-      (mod && !e.altKey && (lower === 's' || lower === 'f' || lower === 'l' || lower === 'r' || lower === 't' || lower === 'w' || lower === 'p' || lower === 'h' || lower === 'j' || k === '=' || k === '+' || k === '-' || k === '0'));
+      (mod && !e.altKey && (lower === 's' || lower === 'f' || lower === 'l' || lower === 'r' || lower === 't' || lower === 'w' || lower === 'p' || lower === 'h' || lower === 'j' || lower === 'd' || lower === 'u' || k === '=' || k === '+' || k === '-' || k === '0'));
     if (!isBrowserShortcut) return;
-    if (k === 'F12' || isAltNav || (mod && (lower === 's' || lower === 'f' || lower === 'l' || lower === 't' || lower === 'p' || lower === 'h' || lower === 'j'))) {
+    if (k === 'F12' || k === 'F5' || isAltNav || (mod && (lower === 's' || lower === 'f' || lower === 'l' || lower === 't' || lower === 'p' || lower === 'h' || lower === 'j' || lower === 'd' || lower === 'u'))) {
       e.preventDefault();
     }
     try {
@@ -6333,6 +6458,16 @@ function getCompactedProxyBridgeTail(): string {
           var qDest = parsedTarget.searchParams.get('q') || parsedTarget.searchParams.get('url') || parsedTarget.searchParams.get('adurl');
           if (qDest && /^https?:\\/\\//i.test(qDest)) {
             targetUrl = qDest;
+          }
+        } else if (/(^|\\.)bing\\.com$/i.test(parsedTarget.hostname) && parsedTarget.pathname === '/ck/a') {
+          var bParam = parsedTarget.searchParams.get('u') || '';
+          if (bParam.indexOf('a1') === 0 && bParam.length > 6) {
+            var b64 = bParam.slice(2).replace(/-/g, '+').replace(/_/g, '/');
+            while (b64.length % 4 !== 0) b64 += '=';
+            var bDest = atob(b64);
+            if (bDest && /^https?:\\/\\//i.test(bDest)) {
+              targetUrl = bDest;
+            }
           }
         }
       } catch (e) {}
@@ -6582,6 +6717,10 @@ function getCompactedProxyBridgeTail(): string {
             var resolvedNav = resolveUpstream(rawHref);
             if (resolvedNav && /^https?:\\/\\//i.test(resolvedNav)) {
               var tgt = String(this.getAttribute('target') || '').trim().toLowerCase();
+              if (tgt && tgt !== '_self' && tgt !== '_top' && tgt !== '_parent' && tgt !== '_blank') {
+                this.setAttribute('href', toProxiedEndpoint(resolvedNav));
+                return origAnchorClick.apply(this, arguments);
+              }
               if (tgt === '_blank') {
                 postToLinwizeHost({ type: 'LINWIZE_OPEN_TAB', url: resolvedNav });
                 return;
@@ -6614,6 +6753,15 @@ function getCompactedProxyBridgeTail(): string {
     try {
       resolvedAction = resolveUpstream(rawAction);
     } catch (err) {}
+    var isNamedSubframeTarget = Boolean(
+      formTarget && formTarget !== '_self' && formTarget !== '_top' && formTarget !== '_parent' && formTarget !== '_blank'
+    );
+    if (isNamedSubframeTarget) {
+      try {
+        form.setAttribute('action', toProxiedEndpoint(resolvedAction));
+      } catch (err) {}
+      return;
+    }
     if (method === 'GET') {
       e.preventDefault();
       try {
@@ -6658,19 +6806,64 @@ function getCompactedProxyBridgeTail(): string {
     }
   }, false);
 
-  // Hook programmatic form.submit() so scripts submitting POST/GET forms stay inside Linwize proxy
+  // Hook programmatic form.submit() and form.requestSubmit() so scripts submitting POST/GET forms stay inside Linwize proxy
   try {
     var origFormSubmit = HTMLFormElement.prototype.submit;
     if (typeof origFormSubmit === 'function') {
       HTMLFormElement.prototype.submit = function() {
         try {
+          var rawMethod = String(this.getAttribute('method') || this.method || 'GET').toUpperCase();
           var rawAction = this.getAttribute('action') || currentProxyUrl;
           var resolvedAction = resolveUpstream(rawAction);
+          var formTgt = String(this.getAttribute('target') || '').trim().toLowerCase();
+          var isNamedFrameTgt = Boolean(
+            formTgt && formTgt !== '_self' && formTgt !== '_top' && formTgt !== '_parent' && formTgt !== '_blank'
+          );
           if (resolvedAction && /^https?:\\/\\//i.test(resolvedAction)) {
+            if (isNamedFrameTgt) {
+              this.setAttribute('action', toProxiedEndpoint(resolvedAction));
+              return origFormSubmit.apply(this, arguments);
+            }
+            if (rawMethod === 'GET') {
+              var fd = new FormData(this);
+              var params = new URLSearchParams();
+              fd.forEach(function(val, key) {
+                if (typeof val === 'string') params.append(key, val);
+              });
+              var target = new URL(resolvedAction, currentProxyUrl);
+              target.search = params.toString();
+              if (formTgt === '_blank') {
+                postToLinwizeHost({ type: 'LINWIZE_OPEN_TAB', url: target.toString(), background: false });
+                return;
+              }
+              if (isTopLinwizeFrame && window.parent && window.parent !== window) {
+                window.parent.postMessage({ type: 'LINWIZE_PROXY_NAVIGATE', url: target.toString() }, '*');
+                return;
+              }
+              window.location.assign(toProxiedEndpoint(target.toString()));
+              return;
+            }
             this.setAttribute('action', toProxiedEndpoint(resolvedAction));
           }
         } catch (e) {}
         return origFormSubmit.apply(this, arguments);
+      };
+    }
+    var origFormRequestSubmit = HTMLFormElement.prototype.requestSubmit;
+    if (typeof origFormRequestSubmit === 'function') {
+      HTMLFormElement.prototype.requestSubmit = function(submitter) {
+        try {
+          var rawAction = (submitter && submitter.getAttribute && submitter.getAttribute('formaction')) || this.getAttribute('action') || currentProxyUrl;
+          var resolvedAction = resolveUpstream(rawAction);
+          if (resolvedAction && /^https?:\\/\\//i.test(resolvedAction)) {
+            if (submitter && submitter.getAttribute && submitter.getAttribute('formaction')) {
+              submitter.setAttribute('formaction', toProxiedEndpoint(resolvedAction));
+            } else {
+              this.setAttribute('action', toProxiedEndpoint(resolvedAction));
+            }
+          }
+        } catch (e) {}
+        return origFormRequestSubmit.apply(this, arguments);
       };
     }
   } catch (e) {}
@@ -6750,12 +6943,7 @@ function buildProxyBridgeScript(effectiveUrl: string, assetBaseUrl: string = eff
 }
 
 function decodeBasicAttrEntities(val: string): string {
-  if (!val || !val.includes('&')) return val;
-  return val
-    .replace(/&amp;/g, '&')
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;|&apos;|&#x27;/gi, "'")
-    .replace(/&#x2F;/gi, '/');
+  return decodeHtmlAttrEntities(val);
 }
 
 function rewriteHtmlTagAttributes(tag: string, finalUrl: string): string {
@@ -6783,8 +6971,18 @@ function rewriteHtmlTagAttributes(tag: string, finalUrl: string): string {
       ) {
         return fullMatch;
       }
+      let effectiveVal = val;
+      if (attr.toLowerCase() === 'href' && /^<a\b/i.test(nextTag)) {
+        try {
+          const absHref = new URL(val, finalUrl).toString();
+          const unwrapped = unwrapSearchRedirectUrl(absHref);
+          if (unwrapped && unwrapped !== absHref) {
+            effectiveVal = unwrapped;
+          }
+        } catch {}
+      }
       const quote = sVal !== undefined ? "'" : '"';
-      return `${attr}=${quote}${toProxyPath(val, finalUrl)}${quote}`;
+      return `${attr}=${quote}${toProxyPath(effectiveVal, finalUrl)}${quote}`;
     }
   );
 
@@ -6868,15 +7066,20 @@ function rewriteHtmlTagAttributes(tag: string, finalUrl: string): string {
 
 function rewriteProxiedHtml(html: string, finalUrl: string): string {
   let isYouTubeDoc = false;
+  let isBingDoc = false;
   try {
-    isYouTubeDoc = /(^|\.)youtube\.com$/i.test(new URL(finalUrl).hostname);
+    const parsedHost = new URL(finalUrl).hostname;
+    isYouTubeDoc = /(^|\.)youtube\.com$/i.test(parsedHost);
+    isBingDoc = /(^|\.)bing\.com$/i.test(parsedHost);
   } catch {}
   const assetBaseUrl = extractHtmlBaseUrl(html, finalUrl);
   const isPokiDoc = isPokiGameHost(finalUrl) || isPokiGameHost(assetBaseUrl);
 
+  // Strip leading XML declaration so legacy XHTML error/portal pages parse cleanly as HTML5
+  const normalizedHtml = html.replace(/^\uFEFF?\s*<\?xml\b[^?]*\?>\s*/i, '');
   // Tokenize comments, <script> blocks, and <style> blocks so inline JS strings are NEVER corrupted by HTML attribute regexes
   const tokenRegex = /(<!--[\s\S]*?-->|<script\b[^>]*>[\s\S]*?<\/script>|<style\b[^>]*>[\s\S]*?<\/style>)/gi;
-  const parts = html.split(tokenRegex);
+  const parts = normalizedHtml.split(tokenRegex);
 
   let cleaned = parts
     .map((chunk) => {
@@ -6886,7 +7089,13 @@ function rewriteProxiedHtml(html: string, finalUrl: string): string {
       }
       const scriptMatch = chunk.match(/^(<script\b[^>]*>)([\s\S]*?)(<\/script>)$/i);
       if (scriptMatch) {
-        const scriptBody = isYouTubeDoc ? rewriteYouTubeMediaCdnUrls(scriptMatch[2]) : scriptMatch[2];
+        let scriptBody = isYouTubeDoc ? rewriteYouTubeMediaCdnUrls(scriptMatch[2]) : scriptMatch[2];
+        if (isBingDoc) {
+          scriptBody = neutralizeBingClientReloadScript(scriptBody);
+        }
+        if (/\btype\s*=\s*(?:"importmap"|'importmap'|importmap\b)/i.test(scriptMatch[1])) {
+          scriptBody = rewriteImportMapJson(scriptBody, assetBaseUrl, (absUrl) => toProxyPath(absUrl, assetBaseUrl));
+        }
         return `${rewriteHtmlTagAttributes(scriptMatch[1], assetBaseUrl)}${scriptBody}${scriptMatch[3]}`;
       }
       const styleMatch = chunk.match(/^(<style\b[^>]*>)([\s\S]*?)(<\/style>)$/i);
@@ -6910,7 +7119,10 @@ function rewriteProxiedHtml(html: string, finalUrl: string): string {
     })
     .join('');
 
-  const injection = `<meta name="referrer" content="strict-origin-when-cross-origin" />${buildProxyBridgeScript(finalUrl, assetBaseUrl)}`;
+  const bingVisibilityStyle = isBingDoc
+    ? '<style id="linwize-bing-vis">#b_content,#b_results,#b_content main{visibility:visible!important;opacity:1!important;}</style>'
+    : '';
+  const injection = `<meta name="referrer" content="strict-origin-when-cross-origin" />${bingVisibilityStyle}${buildProxyBridgeScript(finalUrl, assetBaseUrl)}`;
 
   if (/<head[^>]*>/i.test(cleaned)) {
     cleaned = cleaned.replace(/<head[^>]*>/i, (match) => `${match}${injection}`);
@@ -7195,24 +7407,21 @@ async function fetchRedditFallbackHtml(targetUrl: string): Promise<string | null
         posts = Array.isArray(json?.data) ? json.data : [];
       }
     } else {
-      const r = await fetch(
-        'https://arctic-shift.photon-reddit.com/api/posts/search?subreddit=popular&limit=20&sort=desc',
-        { signal: controller.signal, headers: { 'User-Agent': BROWSER_HEADERS['User-Agent'] } }
+      const homeSubs = ['technology', 'gaming', 'worldnews'];
+      const results = await Promise.all(
+        homeSubs.map((sub) =>
+          fetch(
+            `https://arctic-shift.photon-reddit.com/api/posts/search?subreddit=${encodeURIComponent(sub)}&limit=7&sort=desc`,
+            { signal: controller.signal, headers: { 'User-Agent': BROWSER_HEADERS['User-Agent'] } }
+          )
+            .then((r) => (r.ok ? r.json() : { data: [] }))
+            .catch(() => ({ data: [] }))
+        )
       );
-      if (r.ok) {
-        const json = (await r.json()) as any;
-        posts = Array.isArray(json?.data) ? json.data : [];
-      }
-      if (!posts.length) {
-        const r2 = await fetch(
-          'https://arctic-shift.photon-reddit.com/api/posts/search?subreddit=AskReddit&limit=20&sort=desc',
-          { signal: controller.signal, headers: { 'User-Agent': BROWSER_HEADERS['User-Agent'] } }
-        );
-        if (r2.ok) {
-          const json2 = (await r2.json()) as any;
-          posts = Array.isArray(json2?.data) ? json2.data : [];
-        }
-      }
+      posts = results
+        .flatMap((json: any) => (Array.isArray(json?.data) ? json.data : []))
+        .sort((a: any, b: any) => Number(b?.created_utc || 0) - Number(a?.created_utc || 0))
+        .slice(0, 20);
     }
     clearTimeout(timer);
 
@@ -7431,7 +7640,8 @@ async function fetchWithCookieJar(
   baseHeaders: Record<string, string>,
   body: Buffer | undefined,
   signal: AbortSignal,
-  pageContextUrl?: string
+  pageContextUrl?: string,
+  reqSecFetchDest?: string
 ): Promise<{ response: globalThis.Response; resolvedUrl: string }> {
   let currentUrl = initialUrl;
   let currentMethod = method;
@@ -7471,21 +7681,37 @@ async function fetchWithCookieJar(
         }
       } catch {}
     }
+    const effectiveSecFetchDest =
+      reqSecFetchDest || baseHeaders['Sec-Fetch-Dest'] || baseHeaders['sec-fetch-dest'] || '';
     const isImageFetch = isLikelyImageRequest(
       currentUrl,
       baseHeaders['Accept'] || baseHeaders['accept'],
-      baseHeaders['Sec-Fetch-Dest'] || baseHeaders['sec-fetch-dest']
+      effectiveSecFetchDest
     );
+    const docNavMeta = !isImageFetch
+      ? buildDocumentNavigationFetchMetadata(
+          currentMethod,
+          currentUrl,
+          pageContextUrl,
+          effectiveSecFetchDest,
+          baseHeaders['Accept'] || baseHeaders['accept']
+        )
+      : { isDocumentNavigation: false, headers: {}, omitDefaultReferer: false };
     const headers: Record<string, string> = {
       ...baseHeaders,
-      Referer: isYouTubeMediaCdn
-        ? 'https://www.youtube.com/'
-        : isTikTokMediaCdn
-        ? 'https://www.tiktok.com/'
-        : isRobloxCdnOrApi
-        ? 'https://www.roblox.com/'
-        : pageRefererOrigin,
     };
+    if (isYouTubeMediaCdn) {
+      headers['Referer'] = 'https://www.youtube.com/';
+    } else if (isTikTokMediaCdn) {
+      headers['Referer'] = 'https://www.tiktok.com/';
+    } else if (isRobloxCdnOrApi) {
+      headers['Referer'] = 'https://www.roblox.com/';
+    } else if (!docNavMeta.omitDefaultReferer) {
+      headers['Referer'] = pageRefererOrigin;
+    }
+    if (docNavMeta.isDocumentNavigation) {
+      Object.assign(headers, docNavMeta.headers);
+    }
     if (isImageFetch) {
       if (!headers['Accept'] || headers['Accept'] === '*/*') {
         headers['Accept'] = 'image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8';
@@ -7493,7 +7719,7 @@ async function fetchWithCookieJar(
       headers['Sec-Fetch-Dest'] = 'image';
       headers['Sec-Fetch-Mode'] = 'no-cors';
       try {
-        const refHost = new URL(headers['Referer']).hostname.toLowerCase();
+        const refHost = new URL(headers['Referer'] || pageRefererOrigin).hostname.toLowerCase();
         headers['Sec-Fetch-Site'] = refHost === u.hostname.toLowerCase() ? 'same-origin' : 'cross-site';
       } catch {
         headers['Sec-Fetch-Site'] = 'cross-site';
@@ -8344,14 +8570,9 @@ async function handleProxyRequest(
     recordLinwizeBlockedDomain(finalUrl);
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('X-Linwize-Blocked', '1');
-    if (isBlockedReqImage) {
-      res.setHeader('X-Linwize-Blank-Image', '1');
-      res.setHeader('Content-Type', 'image/gif');
-      res.setHeader('Cache-Control', 'public, max-age=3600');
-      res.setHeader('Content-Length', String(TRANSPARENT_1X1_GIF_BUFFER.length));
-      res.status(200).send(TRANSPARENT_1X1_GIF_BUFFER);
-    } else if (
+    if (
       reqSecFetchDest === 'script' ||
+      reqSecFetchDest === 'worker' ||
       /\.m?js(?:[?#]|$)/i.test(finalUrl) ||
       /\/(?:gtag\/js|gtm\.js|analytics\.js|fbevents\.js|adsbygoogle|gpt\.js)(?:[?#]|$)/i.test(finalUrl)
     ) {
@@ -8363,6 +8584,12 @@ async function handleProxyRequest(
         );
     } else if (reqSecFetchDest === 'style' || /\.css(?:[?#]|$)/i.test(finalUrl)) {
       res.status(200).setHeader('Content-Type', 'text/css; charset=utf-8').send('/* Blocked by Linwize Shield */');
+    } else if (isBlockedReqImage) {
+      res.setHeader('X-Linwize-Blank-Image', '1');
+      res.setHeader('Content-Type', 'image/gif');
+      res.setHeader('Cache-Control', 'public, max-age=3600');
+      res.setHeader('Content-Length', String(TRANSPARENT_1X1_GIF_BUFFER.length));
+      res.status(200).send(TRANSPARENT_1X1_GIF_BUFFER);
     } else {
       res.status(204).end();
     }
@@ -8407,8 +8634,13 @@ async function handleProxyRequest(
           isYouTubeNoiseModulePath(parsedTarget.pathname)))
     ) {
       res.setHeader('Access-Control-Allow-Origin', '*');
-      if (isYouTubeNoiseModulePath(parsedTarget.pathname)) {
+      if (isYouTubeNoiseModulePath(parsedTarget.pathname) || reqSecFetchDest === 'script' || reqSecFetchDest === 'worker') {
         res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+        res.status(200).send('/* noop */');
+        return;
+      }
+      if (reqSecFetchDest === 'style') {
+        res.setHeader('Content-Type', 'text/css; charset=utf-8');
         res.status(200).send('/* noop */');
         return;
       }
@@ -8418,7 +8650,7 @@ async function handleProxyRequest(
         res.status(200).send(TRANSPARENT_1X1_GIF_BUFFER);
         return;
       }
-      if (parsedTarget.hostname.endsWith('googlevideo.com')) {
+      if (parsedTarget.hostname.endsWith('googlevideo.com') || parsedTarget.hostname === 'play.google.com') {
         res.status(204).end();
         return;
       }
@@ -8500,8 +8732,10 @@ async function handleProxyRequest(
 
     if (isPassiveGoogleAuthProbeUrl(finalUrl)) {
       res.setHeader('Access-Control-Allow-Origin', '*');
-      if (parsedTarget.pathname.startsWith('/gsi/')) {
-        res.status(200).json({});
+      if (parsedTarget.pathname.startsWith('/gsi/log')) {
+        res.status(204).end();
+      } else if (parsedTarget.pathname.startsWith('/gsi/')) {
+        res.status(200).setHeader('Content-Type', 'application/json; charset=utf-8').send(")]}'\n{\"status\":\"optout\"}");
       } else {
         res.status(200).setHeader('Content-Type', 'text/html; charset=utf-8').send('<!DOCTYPE html><html><head><title></title></head><body></body></html>');
       }
@@ -8560,6 +8794,10 @@ async function handleProxyRequest(
       }
     } catch {}
 
+    const resolvedDesktopUa = resolveLinwizeUserAgent(
+      linwizeEngineConfig.userAgentPreset,
+      linwizeEngineConfig.customUserAgent
+    );
     const outboundHeaders: Record<string, string> = forceMobileUa
       ? {
           'User-Agent':
@@ -8570,11 +8808,10 @@ async function handleProxyRequest(
           'Upgrade-Insecure-Requests': '1',
         }
       : {
-          ...BROWSER_HEADERS,
-          'User-Agent': resolveLinwizeUserAgent(
-            linwizeEngineConfig.userAgentPreset,
-            linwizeEngineConfig.customUserAgent
-          ),
+          Accept: BROWSER_HEADERS.Accept,
+          'Accept-Language': BROWSER_HEADERS['Accept-Language'],
+          'User-Agent': resolvedDesktopUa,
+          ...getClientHintHeadersForUserAgent(resolvedDesktopUa),
         };
     if (typeof req.headers['accept'] === 'string') {
       outboundHeaders['Accept'] = req.headers['accept'];
@@ -8649,50 +8886,25 @@ async function handleProxyRequest(
         ? Buffer.from(JSON.stringify(req.body))
         : undefined;
 
-    // Fast-path Search Engines (Google, DuckDuckGo, Bing, Brave, Yahoo):
-    // Serve fast, CAPTCHA-free, 429-free live web results with clickable stealth proxy links so
-    // every search engine works reliably inside the browser viewport without bot-wall failures.
-    const detectedSearch = req.method === 'GET' ? detectSearchEngineQuery(finalUrl) : null;
-    if (
-      req.method === 'GET' &&
-      (detectedSearch || isGoogleSearchUrl(finalUrl) || /google\.[^/]+\/sorry\//i.test(finalUrl))
-    ) {
-      clearTimeout(timeout);
-      const searchEngine: SupportedSearchEngineName = detectedSearch?.engine ?? 'Google';
-      let searchQuery = detectedSearch?.query ?? '';
-      let searchPage = detectedSearch?.page ?? 1;
-
-      if (!searchQuery && searchEngine === 'Google') {
-        try {
-          const parsedG = new URL(finalUrl);
-          if (parsedG.pathname.includes('/sorry/')) {
-            const cont = parsedG.searchParams.get('continue') || '';
-            if (cont) {
-              const innerU = new URL(cont);
-              searchQuery = (innerU.searchParams.get('q') || '').trim();
-              const st = parseInt(innerU.searchParams.get('start') || '0', 10);
-              if (Number.isFinite(st) && st > 0) searchPage = Math.floor(st / 10) + 1;
-            }
-          } else {
-            searchQuery = (parsedG.searchParams.get('q') || '').trim();
-            const st = parseInt(parsedG.searchParams.get('start') || '0', 10);
-            if (Number.isFinite(st) && st > 0) searchPage = Math.floor(st / 10) + 1;
+    // Unwrap real search-result click-redirect hops (Google /url?q=..., Bing /ck/a?...&u=a1...)
+    // and Google /sorry/?continue=... URLs so navigation always lands cleanly on the real target site.
+    if (req.method === 'GET') {
+      const unwrappedClick = unwrapSearchRedirectUrl(finalUrl);
+      if (unwrappedClick !== finalUrl && isPublicHttpUrl(unwrappedClick)) {
+        finalUrl = unwrappedClick;
+      } else if (/google\.[^/]+\/sorry\//i.test(finalUrl)) {
+        const sorryFallbackUrl = resolveGoogleSorrySearchFallback(finalUrl);
+        const sorrySearch = sorryFallbackUrl ? detectSearchEngineQuery(sorryFallbackUrl) : null;
+        if (sorrySearch?.query) {
+          const recoveredGoogle = `https://www.google.com/search?q=${encodeURIComponent(sorrySearch.query)}${sorrySearch.page > 1 ? `&start=${(sorrySearch.page - 1) * 10}` : ''}`;
+          if (isPublicHttpUrl(recoveredGoogle)) {
+            finalUrl = recoveredGoogle;
           }
-        } catch {}
-      }
-
-      if (searchQuery) {
-        const liveSearchFn = activeLiveWebSearchFn;
-        const liveResults = liveSearchFn ? await liveSearchFn(searchQuery, searchPage) : [];
-        const fallbackHtml = buildCleanSearchEngineHtml(searchEngine, searchQuery, liveResults, searchPage);
-        res.removeHeader('X-Frame-Options');
-        res.removeHeader('Content-Security-Policy');
-        res.setHeader('Access-Control-Allow-Origin', '*');
-        res.status(200);
-        sendProxiedPayload(req, res, fallbackHtml, 'text/html; charset=utf-8');
-        return;
+        }
       }
     }
+
+    const detectedSearch = req.method === 'GET' ? detectSearchEngineQuery(finalUrl) : null;
 
     let { response, resolvedUrl } = await fetchWithCookieJar(
       finalUrl,
@@ -8700,19 +8912,26 @@ async function handleProxyRequest(
       outboundHeaders,
       rawBody,
       controller.signal,
-      pageContextUrl
+      pageContextUrl,
+      reqSecFetchDest
     );
 
     clearTimeout(timeout);
 
-    // If a search engine homepage (e.g. search.brave.com) responds with 403/429 bot-wall,
-    // serve a clean branded search homepage that submits searches through the live search engine path.
+    // If a search engine homepage (e.g. search.brave.com) responds with 403/429/5xx bot-wall,
+    // first try solving the real homepage via headless Chromium before falling back to a clean search home.
     const detectedHomeEngine = req.method === 'GET' ? isSearchEngineHomeUrl(finalUrl) : null;
     if (detectedHomeEngine && (response.status === 403 || response.status === 429 || response.status >= 500)) {
+      const homeBridge = await fetchViaChromiumBridge(finalUrl, { timeoutMs: 10_000 });
       res.removeHeader('X-Frame-Options');
       res.removeHeader('Content-Security-Policy');
       res.setHeader('Access-Control-Allow-Origin', '*');
       res.status(200);
+      if (homeBridge && homeBridge.html && homeBridge.html.length > 400 && !isBotChallenge(200, homeBridge.html)) {
+        storeChromiumBridgeCookies(homeBridge.cookies);
+        sendProxiedPayload(req, res, rewriteProxiedHtml(homeBridge.html, homeBridge.finalUrl), 'text/html; charset=utf-8');
+        return;
+      }
       sendProxiedPayload(req, res, buildCleanSearchEngineHomeHtml(detectedHomeEngine), 'text/html; charset=utf-8');
       return;
     }
@@ -8753,7 +8972,7 @@ async function handleProxyRequest(
       return;
     }
 
-    const contentType = response.headers.get('content-type') || 'application/octet-stream';
+    let contentType = response.headers.get('content-type') || 'application/octet-stream';
     const contentDisposition = response.headers.get('content-disposition') || '';
     let targetPathname = '';
     try {
@@ -8796,6 +9015,30 @@ async function handleProxyRequest(
       return;
     }
 
+    // If a CSS/JS/font/image/WASM subresource hit Cloudflare/WAF TLS fingerprinting (403/429/503) on Node fetch,
+    // transparently retry via our pooled Chromium bridge's real Chrome BoringSSL TLS stack.
+    if (
+      req.method === 'GET' &&
+      !isDocumentRequest &&
+      shouldEscalateSubresourceToChromiumBridge(resolvedUrl, response.status, contentType, reqSecFetchDest)
+    ) {
+      const bridgedAsset = await fetchSubresourceViaChromiumBridge(resolvedUrl);
+      if (bridgedAsset && bridgedAsset.body.length > 0) {
+        const cleanHeaders = new Headers();
+        for (const [k, v] of Object.entries(bridgedAsset.headers)) {
+          if (k === 'content-encoding' || k === 'content-length' || k === 'transfer-encoding') continue;
+          try {
+            cleanHeaders.set(k, v);
+          } catch {}
+        }
+        response = new Response(new Uint8Array(bridgedAsset.body), {
+          status: bridgedAsset.status,
+          headers: cleanHeaders,
+        });
+        contentType = response.headers.get('content-type') || 'application/octet-stream';
+      }
+    }
+
     const isLikelyNonHtmlAsset = isLikelyBinaryOrGameAssetPath(targetPathname);
     const isSubresourceScriptOrStyle =
       reqSecFetchDest === 'script' ||
@@ -8811,7 +9054,13 @@ async function handleProxyRequest(
       response.status >= 400 &&
       (contentType.includes('text/html') || contentType.includes('application/xhtml'))
     ) {
-      res.status(response.status).setHeader('Content-Type', 'text/plain; charset=utf-8').send('Upstream asset unavailable');
+      if (reqSecFetchDest === 'script' || reqSecFetchDest === 'worker') {
+        res.status(response.status).setHeader('Content-Type', 'application/javascript; charset=utf-8').send('/* Upstream asset unavailable */');
+      } else if (reqSecFetchDest === 'style') {
+        res.status(response.status).setHeader('Content-Type', 'text/css; charset=utf-8').send('/* Upstream asset unavailable */');
+      } else {
+        res.status(response.status).setHeader('Content-Type', 'text/plain; charset=utf-8').send('Upstream asset unavailable');
+      }
       return;
     }
 
@@ -8819,7 +9068,12 @@ async function handleProxyRequest(
       req.method === 'GET' &&
       String(req.headers['accept'] || '').includes('text/html') &&
       !isLikelyNonHtmlAsset &&
-      (response.status === 202 || response.status === 403 || response.status === 429 || response.status === 503);
+      (response.status === 202 ||
+        response.status === 403 ||
+        response.status === 429 ||
+        response.status === 500 ||
+        response.status === 502 ||
+        response.status === 503);
 
     if (
       ((contentType.includes('text/html') || contentType.includes('application/xhtml')) && !isLikelyNonHtmlAsset) ||
@@ -8922,16 +9176,19 @@ async function handleProxyRequest(
         }
       } catch {}
 
+      const searchBlocked = Boolean(detectedSearch && isRealSearchPageBlocked(resolvedUrl, response.status, html));
       if (
         isBotChallenge(response.status, html) ||
-        shouldEscalateToChromiumBridge(resolvedUrl, response.status, html)
+        shouldEscalateToChromiumBridge(resolvedUrl, response.status, html) ||
+        searchBlocked
       ) {
-        // Stage 1: Clean alternate browser UA retry (skip on Google Search which always requires real JS bridge)
-        if (!isGoogleSearchUrl(resolvedUrl)) {
+        // Stage 1: Clean alternate browser UA retry (skip on Google Search which requires real JS/Chromium bridge)
+        if (!isGoogleSearchUrl(resolvedUrl) && !isGoogleSearchUrl(finalUrl)) {
           const altAttempt = await fetchAlternateUaHtml(resolvedUrl);
           if (
             altAttempt &&
-            !shouldEscalateToChromiumBridge(altAttempt.resolvedUrl, 200, altAttempt.html)
+            !shouldEscalateToChromiumBridge(altAttempt.resolvedUrl, 200, altAttempt.html) &&
+            !(detectedSearch && isRealSearchPageBlocked(altAttempt.resolvedUrl, 200, altAttempt.html))
           ) {
             res.status(200);
             sendProxiedPayload(req, res, rewriteProxiedHtml(altAttempt.html, altAttempt.resolvedUrl), 'text/html; charset=utf-8');
@@ -8939,10 +9196,11 @@ async function handleProxyRequest(
           }
         }
 
-        // Stage 2: Real Headless Chromium Engine (solves Turnstile / JS challenges / TLS checks & returns the REAL website)
+        // Stage 2: Real Headless Chromium Engine (solves Turnstile / JS challenges / Google JS gate & returns the REAL website)
+        const bridgeTargetUrl = /google\.[^/]+\/sorry\//i.test(resolvedUrl) ? finalUrl : resolvedUrl;
         const existingCookies = matchCookiesForUrl(
           proxyCookieStore.values(),
-          resolvedUrl,
+          bridgeTargetUrl,
           true
         ).map((c) => ({
           name: c.name,
@@ -8950,18 +9208,102 @@ async function handleProxyRequest(
           domain: c.domain,
           path: c.path,
         }));
-        const bridgeResult = await fetchViaChromiumBridge(resolvedUrl, {
+        const bridgeResult = await fetchViaChromiumBridge(bridgeTargetUrl, {
           seedCookies: existingCookies,
-          timeoutMs: 10_000,
+          timeoutMs: 14_500,
         });
-        if (bridgeResult && bridgeResult.html && bridgeResult.html.length > 400) {
+        if (
+          bridgeResult &&
+          bridgeResult.html &&
+          bridgeResult.html.length > 400 &&
+          !isBotChallenge(bridgeResult.status || 200, bridgeResult.html) &&
+          !(detectedSearch && isRealSearchPageBlocked(bridgeResult.finalUrl, bridgeResult.status || 200, bridgeResult.html))
+        ) {
           storeChromiumBridgeCookies(bridgeResult.cookies);
           res.status(200);
           sendProxiedPayload(req, res, rewriteProxiedHtml(bridgeResult.html, bridgeResult.finalUrl), 'text/html; charset=utf-8');
           return;
         }
 
-        // Stage 3: Serve the real upstream HTML transparently (NEVER substitute a remade Markdown/clone page)
+        // Stage 3: When a search engine (e.g. Google from a datacenter IP) is still blocked by CAPTCHA
+        // after BOTH direct fetch and headless Chromium, serve a REAL live upstream search website
+        // (Bing or DuckDuckGo) instead of a synthetic clone page.
+        const fallbackSorryUrl = resolveGoogleSorrySearchFallback(resolvedUrl, html);
+        const fallbackSorrySearch = fallbackSorryUrl ? detectSearchEngineQuery(fallbackSorryUrl) : null;
+        const fallbackQuery = detectedSearch?.query || fallbackSorrySearch?.query || '';
+        const fallbackEngine: SupportedSearchEngineName = detectedSearch?.engine ?? 'Google';
+        const fallbackPage = detectedSearch?.page ?? fallbackSorrySearch?.page ?? 1;
+        if (fallbackQuery && isRealSearchPageBlocked(resolvedUrl, response.status, html)) {
+          const realSearchCandidates = [
+            `https://www.bing.com/search?q=${encodeURIComponent(fallbackQuery)}${fallbackPage > 1 ? `&first=${(fallbackPage - 1) * 10 + 1}` : ''}`,
+            `https://html.duckduckgo.com/html/?q=${encodeURIComponent(fallbackQuery)}`,
+          ];
+          for (const candidateUrl of realSearchCandidates) {
+            if (!isPublicHttpUrl(candidateUrl)) continue;
+            try {
+              const altCtrl = new AbortController();
+              const altTimer = setTimeout(() => altCtrl.abort(), 9000);
+              const altFetched = await fetchWithCookieJar(
+                candidateUrl,
+                'GET',
+                outboundHeaders,
+                undefined,
+                altCtrl.signal,
+                undefined
+              );
+              clearTimeout(altTimer);
+              const altCt = altFetched.response.headers.get('content-type') || '';
+              if (
+                altFetched.response.status >= 200 &&
+                altFetched.response.status < 400 &&
+                (altCt.includes('text/html') || altCt.includes('application/xhtml'))
+              ) {
+                const altHtml = await altFetched.response.text();
+                if (
+                  altHtml.length > 2000 &&
+                  !isBotChallenge(altFetched.response.status, altHtml) &&
+                  !isRealSearchPageBlocked(altFetched.resolvedUrl, altFetched.response.status, altHtml)
+                ) {
+                  res.status(200);
+                  sendProxiedPayload(
+                    req,
+                    res,
+                    rewriteProxiedHtml(altHtml, altFetched.resolvedUrl),
+                    'text/html; charset=utf-8'
+                  );
+                  return;
+                }
+              }
+            } catch {}
+          }
+          const liveSearchFn = activeLiveWebSearchFn;
+          const liveResults = liveSearchFn ? await liveSearchFn(fallbackQuery, fallbackPage) : [];
+          if (liveResults.length > 0) {
+            const fallbackHtml = buildCleanSearchEngineHtml(fallbackEngine, fallbackQuery, liveResults, fallbackPage);
+            res.status(200);
+            sendProxiedPayload(req, res, fallbackHtml, 'text/html; charset=utf-8');
+            return;
+          }
+        }
+
+        // Stage 3b: Last-resort live Reddit API view ONLY when BOTH direct upstream fetch AND
+        // headless Chromium were blocked by Reddit's datacenter IP network-security wall.
+        if (isBotChallenge(response.status, html)) {
+          let isRedditHost = false;
+          try {
+            isRedditHost = /(?:^|\.)reddit\.com$/i.test(new URL(resolvedUrl).hostname);
+          } catch {}
+          if (isRedditHost) {
+            const redditHtml = await fetchRedditFallbackHtml(resolvedUrl);
+            if (redditHtml) {
+              res.status(200);
+              sendProxiedPayload(req, res, rewriteProxiedHtml(redditHtml, resolvedUrl), 'text/html; charset=utf-8');
+              return;
+            }
+          }
+        }
+
+        // Otherwise serve the real upstream HTML transparently (NEVER substitute a remade Markdown/clone page)
         res.status(response.status < 400 ? response.status : 200);
         sendProxiedPayload(req, res, rewriteProxiedHtml(html, resolvedUrl), 'text/html; charset=utf-8');
         return;
@@ -9035,7 +9377,8 @@ async function handleProxyRequest(
     const normalizedContentType = normalizeProxiedContentType(
       targetPathname,
       contentType,
-      upstreamContentEncoding
+      upstreamContentEncoding,
+      reqSecFetchDest
     );
 
     // Prepend Linwize Worker proxy bootstrap when a proxied page spawns a Web Worker (?__lw_worker=1)
@@ -9068,9 +9411,11 @@ async function handleProxyRequest(
       const jsBuf = Buffer.from(await response.arrayBuffer());
       if (jsBuf.length <= 2_500_000 && !looksLikeBinaryPayload(jsBuf)) {
         const jsText = jsBuf.toString('utf8');
-        const rewrittenJs = patchGameSdkJavaScript(
-          rewriteJsModuleImports(jsText, resolvedUrl, toProxyPath),
-          resolvedUrl
+        const rewrittenJs = neutralizeFrameBusterJavaScript(
+          patchGameSdkJavaScript(
+            rewriteJsModuleImports(jsText, resolvedUrl, toProxyPath),
+            resolvedUrl
+          )
         );
         try {
           const parsedJsUrl = new URL(resolvedUrl);
@@ -9178,6 +9523,10 @@ async function handleProxyRequest(
     const acceptHeader = String(req.headers['accept'] || '');
     const isDocumentNav = req.method === 'GET' && acceptHeader.includes('text/html');
     if (!isDocumentNav) {
+      if (/googlevideo\.com\/videoplayback/i.test(finalUrl) && !finalUrl.includes('__lw_hls=1')) {
+        res.status(204).end();
+        return;
+      }
       res.status(502).send('Upstream asset unavailable');
       return;
     }
@@ -9917,13 +10266,43 @@ async function startServer() {
   }
   activeLiveWebSearchFn = performLiveWebSearch;
 
-  // Neutral Linewize-safe API aliases (`/s/*` -> `/api/*`) so browser network calls never contain filter keywords
+  // Neutral Linewize-safe API aliases (`/s/*` -> `/api/*`) with `?t=<token>` stealth query unpacking
   app.use((req, _res, next) => {
     const qIdx = req.url.indexOf('?');
     const pathname = qIdx === -1 ? req.url : req.url.slice(0, qIdx);
     const mapped = STEALTH_API_ROUTE_MAP[pathname];
     if (mapped) {
-      req.url = qIdx === -1 ? mapped : `${mapped}${req.url.slice(qIdx)}`;
+      const rawQuery = qIdx === -1 ? '' : req.url.slice(qIdx + 1);
+      if (rawQuery) {
+        try {
+          const sp = new URLSearchParams(rawQuery);
+          const token = sp.get('t');
+          if (token) {
+            const decoded = decodeStealthQueryToken(token);
+            if (decoded) {
+              sp.delete('t');
+              for (const [k, v] of Object.entries(decoded)) {
+                sp.set(k, v);
+              }
+            }
+          }
+          const nextSearch = sp.toString();
+          req.url = nextSearch ? `${mapped}?${nextSearch}` : mapped;
+          try {
+            const qObj = req.query as Record<string, unknown>;
+            if (qObj && typeof qObj === 'object') {
+              delete qObj.t;
+              sp.forEach((v, k) => {
+                qObj[k] = v;
+              });
+            }
+          } catch {}
+        } catch {
+          req.url = `${mapped}?${rawQuery}`;
+        }
+      } else {
+        req.url = mapped;
+      }
     }
     next();
   });
@@ -9933,7 +10312,22 @@ async function startServer() {
   app.use('/api/proxy', express.raw({ type: () => true, limit: '10mb' }));
   app.use(express.json());
 
-  // 1. Linewize Stealth Cloaked Proxy Endpoint (/c/<xor-b64url-token> or relative asset fallback from /c/ referer)
+  // 1. Bare /c or /c/ route (redirect to desktop UI or accept ?url= instead of 404)
+  app.all(/^\/c\/?$/, async (req, res) => {
+    const rawTarget = typeof req.query.url === 'string' ? req.query.url.trim() : '';
+    if (rawTarget) {
+      await handleProxyRequest(rawTarget, req, res);
+      return;
+    }
+    const accept = String(req.headers.accept || '');
+    if (accept.includes('application/json') && !accept.includes('text/html')) {
+      res.json({ ok: true, mode: 'cloaked-proxy' });
+      return;
+    }
+    res.redirect(302, '/');
+  });
+
+  // 1a. Linewize Stealth Cloaked Proxy Endpoint (/c/<xor-b64url-token> or relative asset fallback from /c/ referer)
   app.all(/^\/c\/(.+)$/, async (req, res) => {
     const rawAfterPrefix = req.originalUrl.slice(3); // after '/c/'
     if (!rawAfterPrefix) {
@@ -9956,29 +10350,29 @@ async function startServer() {
           targetUrl = new URL(extraPath, decodedBase).toString();
         } catch {}
       }
-    } else {
-      // Relative game/WASM/CDN asset resolved against a /c/<token> document (e.g. /c/index.wasm, /c/Build/game.data)
-      let refererBase = '';
+    } else if (pathPart.includes('.') || pathPart.includes('/')) {
+      // Relative game/WASM/CDN asset resolved against a /c/<token> document (e.g. /c/index.wasm, /c/init.chunk.js)
+      let rawRefererBase = '';
       const rawRef = typeof req.headers.referer === 'string' ? req.headers.referer.trim() : '';
       if (rawRef) {
         const unwrapped = unwrapProxyUrl(rawRef);
         if (unwrapped && unwrapped !== rawRef && /^https?:\/\//i.test(unwrapped)) {
-          refererBase = unwrapped;
+          rawRefererBase = unwrapped;
         }
       }
-      if (!refererBase) {
-        const clientKey = getProxyClientKey(req);
-        const isBundledChunkAsset = /\.(?:m?js|css|map|wasm)(?:[?#]|$)/i.test(pathPart);
-        const recentAssetBase = isBundledChunkAsset ? lastProxiedAssetBaseByClient.get(clientKey) : undefined;
-        if (recentAssetBase && Date.now() - recentAssetBase.updatedAt < 10 * 60 * 1000) {
-          refererBase = recentAssetBase.baseUrl;
-        } else {
-          const recentOrigin = lastProxiedOriginByClient.get(clientKey);
-          if (recentOrigin && recentOrigin.origin) {
-            refererBase = `${recentOrigin.origin}/`;
-          }
-        }
-      }
+      const clientKey = getProxyClientKey(req);
+      const recentAssetEntry = lastProxiedAssetBaseByClient.get(clientKey);
+      const recentAssetBase =
+        recentAssetEntry && Date.now() - recentAssetEntry.updatedAt < 10 * 60 * 1000
+          ? recentAssetEntry.baseUrl
+          : '';
+      const recentOrigin = lastProxiedOriginByClient.get(clientKey)?.origin || '';
+      const refererBase = selectCloakedAssetBaseUrl({
+        pathPart,
+        refererBase: rawRefererBase,
+        recentAssetBase,
+        recentOrigin,
+      });
       if (refererBase) {
         const resolvedRel = resolveCloakedRelativeAssetUrl(pathPart, extraQuery, refererBase);
         if (resolvedRel && isPublicHttpUrl(resolvedRel)) {
@@ -9989,23 +10383,33 @@ async function startServer() {
         res.status(400).send('Invalid or unsupported URL token');
         return;
       }
+    } else {
+      res.status(400).send('Invalid or unsupported URL token');
+      return;
     }
     if (decodedBase && extraQuery) {
-      try {
-        const qp = new URLSearchParams(extraQuery.slice(1));
-        const parsedT = new URL(targetUrl);
-        if (qp.get('m') === '1') parsedT.searchParams.set('__lw_mobile', '1');
-        if (qp.get('__lw_worker') === '1') parsedT.searchParams.set('__lw_worker', '1');
-        if (qp.get('__lw_worker_mod') === '1') parsedT.searchParams.set('__lw_worker_mod', '1');
-        if (qp.get('__lw_hls') === '1') parsedT.searchParams.set('__lw_hls', '1');
-        targetUrl = parsedT.toString();
-      } catch {}
+      targetUrl = mergeStealthExtraQuery(targetUrl, extraQuery);
     }
     targetUrl = normalizeGitHubAssetUrl(targetUrl);
     await handleProxyRequest(targetUrl, req, res);
   });
 
-  // 1a. Linwize Path-Mapped Proxy Endpoint (/proxy/<proto>/<host>/<path>?<query>)
+  // 1b. Bare /proxy or /proxy/ route (supports ?url= or redirects cleanly to desktop UI)
+  app.all(/^\/proxy\/?$/, async (req, res) => {
+    const rawTarget = typeof req.query.url === 'string' ? req.query.url.trim() : '';
+    if (rawTarget) {
+      await handleProxyRequest(rawTarget, req, res);
+      return;
+    }
+    const accept = String(req.headers.accept || '');
+    if (accept.includes('application/json') && !accept.includes('text/html')) {
+      res.json({ ok: true, mode: 'proxy' });
+      return;
+    }
+    res.redirect(302, '/');
+  });
+
+  // 1c. Linwize Path-Mapped Proxy Endpoint (/proxy/<proto>/<host>/<path>?<query>)
   app.all(/^\/proxy\/(https?)\/([^/]+)(.*)$/i, async (req, res) => {
     const match = req.originalUrl.match(/^\/proxy\/(https?)\/([^/?#]+)(.*)$/i);
     if (!match) {
@@ -10016,6 +10420,31 @@ async function startServer() {
     const host = match[2];
     const rest = match[3] || '/';
     const targetUrl = `${proto}://${host}${rest.startsWith('/') || rest.startsWith('?') ? rest : '/' + rest}`;
+    await handleProxyRequest(targetUrl, req, res);
+  });
+
+  // 1d. Shorthand Proxy Endpoint (/proxy/<host>/<path>?<query>, defaults to https)
+  app.all(/^\/proxy\/([^/?#]+)(.*)$/i, async (req, res, next) => {
+    const match = req.originalUrl.match(/^\/proxy\/([^/?#]+)(.*)$/i);
+    if (!match) {
+      res.status(400).json({ ok: false, error: 'Invalid proxy path' });
+      return;
+    }
+    const host = match[1];
+    const rest = match[2] || '/';
+    if (host.toLowerCase() === 'assets') {
+      next();
+      return;
+    }
+    if (!/^[a-z0-9-]+(?:\.[a-z0-9-]+)+(?::\d+)?$/i.test(host)) {
+      res.status(400).json({ ok: false, error: 'Invalid proxy target host' });
+      return;
+    }
+    const targetUrl = `https://${host}${rest.startsWith('/') || rest.startsWith('?') ? rest : '/' + rest}`;
+    if (!isPublicHttpUrl(targetUrl)) {
+      res.status(403).json({ ok: false, error: 'Target host is not permitted' });
+      return;
+    }
     await handleProxyRequest(targetUrl, req, res);
   });
 
@@ -10190,6 +10619,7 @@ async function startServer() {
       policy?: CookiePolicy;
       url?: string;
       cookieString?: string;
+      cookies?: unknown;
     };
     if (body.policy === 'all' || body.policy === 'block-third-party' || body.policy === 'block-all') {
       proxyCookiePolicy = body.policy;
@@ -10198,17 +10628,27 @@ async function startServer() {
       }
       scheduleSaveCookieJar();
     }
-    if (
-      typeof body.url === 'string' &&
-      isSafePublicHttpUrl(body.url) &&
-      typeof body.cookieString === 'string' &&
-      body.cookieString.trim() &&
-      body.cookieString.length <= 2048
-    ) {
-      try {
-        const parsedUrl = new URL(body.url);
-        applyRawSetCookie(body.cookieString, body.url, parsedUrl.hostname.toLowerCase(), false);
-      } catch {}
+    if (typeof body.url === 'string' && isSafePublicHttpUrl(body.url)) {
+      const incomingCookies: string[] = [];
+      if (typeof body.cookieString === 'string' && body.cookieString.trim() && body.cookieString.length <= 2048) {
+        incomingCookies.push(body.cookieString);
+      }
+      if (Array.isArray(body.cookies)) {
+        for (const item of body.cookies.slice(0, 40)) {
+          if (typeof item === 'string' && item.trim() && item.length <= 2048) {
+            incomingCookies.push(item);
+          }
+        }
+      }
+      if (incomingCookies.length > 0) {
+        try {
+          const parsedUrl = new URL(body.url);
+          const host = parsedUrl.hostname.toLowerCase();
+          for (const rawCookie of incomingCookies) {
+            applyRawSetCookie(rawCookie, body.url, host, false);
+          }
+        } catch {}
+      }
     }
     pruneExpiredCookies();
     res.setHeader('Cache-Control', 'no-store');
@@ -10216,7 +10656,6 @@ async function startServer() {
       ok: true,
       policy: proxyCookiePolicy,
       totalCount: proxyCookieStore.size,
-      domains: summarizeCookieDomains(proxyCookieStore.values()),
     });
   });
 
@@ -11392,17 +11831,56 @@ async function startServer() {
   });
 
   // Health check & silenced telemetry endpoint
-  app.all('/api/health', (req, res) => {
+  app.all(['/api/health', '/api/status'], (req, res) => {
     if (req.query.empty === '1') {
       res.status(200).type('application/json+protobuf').send('[]');
       return;
     }
-    res.json({ status: 'ok', time: new Date().toISOString() });
+    res.json({ ok: true, status: 'ok', time: new Date().toISOString() });
   });
 
   // Local multi-user chat service (username + password auth, real-time WebSocket rooms & DMs)
   const localChatService = createLocalChatService();
   localChatService.mountExpressRoutes(app);
+
+  const distDir = path.resolve(__dirname, 'dist');
+  const publicDir = path.resolve(__dirname, 'public');
+  const resolveConfinedFile = (baseDir: string, relPath: string): string | null => {
+    const normalizedRel = relPath.replace(/^\/+/, '');
+    if (!normalizedRel || normalizedRel.includes('\0')) return null;
+    const resolved = path.resolve(baseDir, normalizedRel);
+    if (!resolved.startsWith(baseDir + path.sep)) return null;
+    try {
+      if (fs.existsSync(resolved) && fs.statSync(resolved).isFile()) {
+        return resolved;
+      }
+    } catch {}
+    return null;
+  };
+
+  // Subpath asset resolver for relative Vite builds (`base: './'`) such as /webos/assets/... or /proxy/assets/...
+  app.get(/^\/.+\/(assets\/.+)$/, (req, res, next) => {
+    const rawRel = req.params[0];
+    if (!rawRel) {
+      next();
+      return;
+    }
+    let decodedRel = rawRel;
+    try {
+      decodedRel = decodeURIComponent(rawRel);
+    } catch {
+      res.status(400).send('Invalid asset path');
+      return;
+    }
+    const confined =
+      resolveConfinedFile(distDir, decodedRel) ||
+      resolveConfinedFile(publicDir, decodedRel);
+    if (confined) {
+      res.sendFile(confined);
+      return;
+    }
+    next();
+  });
 
   // Referer-aware & session-origin fallback middleware for leaked root-relative requests from proxied SPAs
   const fallbackRawBodyParser = express.raw({ type: () => true, limit: '10mb' });
@@ -11411,10 +11889,14 @@ async function startServer() {
     if (
       req.method === 'GET' ||
       req.method === 'HEAD' ||
+      reqPath === '/proxy' ||
       reqPath.startsWith('/proxy/') ||
+      reqPath === '/api' ||
       reqPath.startsWith('/api/') ||
       isStealthApiPath(reqPath) ||
+      reqPath === '/c' ||
       reqPath.startsWith('/c/') ||
+      reqPath.startsWith('/assets/') ||
       reqPath.startsWith('/src/') ||
       reqPath.startsWith('/@') ||
       reqPath.startsWith('/node_modules/') ||
@@ -11433,20 +11915,30 @@ async function startServer() {
       /[?&](?:import|raw|url|direct|worker)(?:=|&|$)/.test(req.originalUrl);
     const safeLocalRelPath = reqPath.replace(/^\/+/, '');
     const isLocalAppFile =
-      !safeLocalRelPath.includes('..') &&
-      (reqPath === '/firebase-applet-config.json' ||
-        reqPath === '/manifest.webmanifest' ||
-        reqPath === '/robots.txt' ||
-        (safeLocalRelPath.length > 0 &&
-          (fs.existsSync(path.join(__dirname, 'public', safeLocalRelPath)) ||
-            fs.existsSync(path.join(__dirname, 'dist', safeLocalRelPath)))));
+      reqPath === '/firebase-applet-config.json' ||
+      reqPath === '/manifest.webmanifest' ||
+      reqPath === '/robots.txt' ||
+      (safeLocalRelPath.length > 0 &&
+        (resolveConfinedFile(publicDir, safeLocalRelPath) !== null ||
+          resolveConfinedFile(distDir, safeLocalRelPath) !== null));
+
+    const knownUpstreamOrigin = resolveKnownUpstreamAssetOrigin(reqPath);
+    const isUnmatchedInternalStealth = reqPath.startsWith('/s/') && !knownUpstreamOrigin;
+
     if (
+      reqPath === '/proxy' ||
       reqPath.startsWith('/proxy/') ||
+      reqPath === '/api' ||
       (reqPath.startsWith('/api/') && !reqPath.startsWith('/api/stats/')) ||
       isStealthApiPath(reqPath) ||
+      isUnmatchedInternalStealth ||
+      reqPath === '/c' ||
       reqPath.startsWith('/c/') ||
+      reqPath === '/w' ||
       reqPath.startsWith('/w/') ||
+      reqPath === '/ws' ||
       reqPath.startsWith('/ws/') ||
+      reqPath.startsWith('/assets/') ||
       reqPath.startsWith('/src/') ||
       reqPath.startsWith('/@') ||
       reqPath.startsWith('/node_modules/') ||
@@ -11461,7 +11953,6 @@ async function startServer() {
     }
 
     // Unconditional upstream origin routing for unambiguous site-owned asset/API prefixes (e.g. YouTube /s/player/, /s/desktop/, /youtubei/)
-    const knownUpstreamOrigin = resolveKnownUpstreamAssetOrigin(reqPath);
     if (knownUpstreamOrigin && isPublicHttpUrl(knownUpstreamOrigin)) {
       const targetUrl = `${knownUpstreamOrigin}${req.originalUrl}`;
       await handleProxyRequest(targetUrl, req, res);
@@ -11479,6 +11970,20 @@ async function startServer() {
           return;
         } catch {}
       }
+    }
+
+    // Never hijack top-level document navigations to the app (e.g. /desktop, /backend) into an upstream 404
+    const secFetchDest = String(req.headers['sec-fetch-dest'] || '').toLowerCase();
+    const secFetchMode = String(req.headers['sec-fetch-mode'] || '').toLowerCase();
+    const acceptHeader = String(req.headers.accept || '').toLowerCase();
+    const isTopLevelAppNavigation =
+      req.method === 'GET' &&
+      (secFetchDest === 'document' ||
+        secFetchMode === 'navigate' ||
+        (acceptHeader.includes('text/html') && !reqPath.includes('.')));
+    if (isTopLevelAppNavigation) {
+      next();
+      return;
     }
 
     // Fallback when virtual SPA history.replaceState sets referer to host/<upstream-path>
@@ -11508,6 +12013,20 @@ async function startServer() {
     next();
   });
 
+  // Clean JSON 404 for unmatched internal /api/* or /s/* routes so they never return generic HTML/text Not Found
+  app.use((req, res, next) => {
+    const reqPath = req.path || '';
+    if (
+      reqPath === '/api' ||
+      reqPath.startsWith('/api/') ||
+      (reqPath.startsWith('/s/') && !resolveKnownUpstreamAssetOrigin(reqPath))
+    ) {
+      res.status(404).json({ ok: false, error: 'Not found', path: reqPath });
+      return;
+    }
+    next();
+  });
+
   // Mount Vite middleware in development
   const isDev = process.env.NODE_ENV !== 'production';
   if (isDev) {
@@ -11517,9 +12036,15 @@ async function startServer() {
     });
     app.use(vite.middlewares);
   } else {
-    app.use(express.static(path.resolve(__dirname, 'dist')));
+    app.use(express.static(distDir));
+    app.use(express.static(publicDir));
     app.get('*', (_req, res) => {
-      res.sendFile(path.resolve(__dirname, 'dist', 'index.html'));
+      const distIndex = path.resolve(distDir, 'index.html');
+      if (fs.existsSync(distIndex)) {
+        res.sendFile(distIndex);
+        return;
+      }
+      res.status(503).json({ ok: false, error: 'Frontend bundle not found. Run npm run build.' });
     });
   }
 

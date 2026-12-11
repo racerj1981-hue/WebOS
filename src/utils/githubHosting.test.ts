@@ -24,12 +24,19 @@ import {
   isGitHubHost,
   parseGitHubRepoPath,
   resolveStaticSiteAppMode,
+  decideBackendProbeTransition,
   getBackendConnectionState,
   getProxyFrameTargetOrigin,
   setBackendConnectionState,
+  shouldAutoReloadOnBackendWake,
   subscribeBackendAvailability,
 } from './githubHosting';
-import { resolveBrowserDestination, sanitizeWikipediaHtml } from './browserNavigation';
+import {
+  resolveBrowserDestination,
+  sanitizeWikipediaHtml,
+  upgradeFallbackTabsForLiveProxy,
+  type BrowserTabState,
+} from './browserNavigation';
 import { isDirectFrameBlockedHost } from './siteCompatibility';
 import { isAllowedSameOriginControlRequest } from './securityGuards';
 
@@ -53,11 +60,18 @@ test('resolvePublicAssetUrl resolves root-relative assets cleanly under ./ and G
   );
 });
 
-test('normalizeBackendBaseUrl accepts only valid http/https origins and strips trailing slashes', () => {
+test('normalizeBackendBaseUrl accepts valid origins/bare hostnames, strips pasted subpaths, and rejects unsafe schemes', () => {
   assert.equal(normalizeBackendBaseUrl('https://my-proxy.onrender.com/'), 'https://my-proxy.onrender.com');
+  assert.equal(normalizeBackendBaseUrl('https://webos-v4ud.onrender.com/proxy'), 'https://webos-v4ud.onrender.com');
+  assert.equal(normalizeBackendBaseUrl('https://webos-v4ud.onrender.com/api/health'), 'https://webos-v4ud.onrender.com');
+  assert.equal(normalizeBackendBaseUrl('https://webos-v4ud.onrender.com/s/cfg'), 'https://webos-v4ud.onrender.com');
+  assert.equal(normalizeBackendBaseUrl('webos-v4ud.onrender.com'), 'https://webos-v4ud.onrender.com');
+  assert.equal(normalizeBackendBaseUrl('webos-v4ud.onrender.com/proxy/https/example.com'), 'https://webos-v4ud.onrender.com');
   assert.equal(normalizeBackendBaseUrl('http://localhost:3000///'), 'http://localhost:3000');
+  assert.equal(normalizeBackendBaseUrl('localhost:3000/proxy'), 'http://localhost:3000');
   assert.equal(normalizeBackendBaseUrl('javascript:alert(1)'), '');
   assert.equal(normalizeBackendBaseUrl('data:text/html,hi'), '');
+  assert.equal(normalizeBackendBaseUrl('ftp://example.com'), '');
   assert.equal(normalizeBackendBaseUrl('not-a-url'), '');
   assert.equal(normalizeBackendBaseUrl(''), '');
 });
@@ -297,4 +311,234 @@ test('getProxyFrameTargetOrigin returns companion backend origin on GitHub Pages
   );
   assert.equal(getProxyFrameTargetOrigin('localhost'), '*');
 });
+
+test('decideBackendProbeTransition keeps GitHub Pages Chrome in real waking mode across Render cold starts', () => {
+  // Cold start timeout on attempt 0 keeps waking (real proxy mode remains active)
+  const cold0 = decideBackendProbeTransition({
+    hasRemoteBackend: true,
+    probe: { ok: false, blockedOrOffline: false, coldStartLikely: true },
+    attemptIndex: 0,
+    maxWakeAttempts: 4,
+    consecutiveBlockedCount: 0,
+  });
+  assert.deepEqual(cold0, {
+    nextState: 'waking',
+    shouldContinueWaking: true,
+    nextConsecutiveBlockedCount: 0,
+  });
+
+  // Single fast transient network error does not kill real proxy mode on first try
+  const blockedOnce = decideBackendProbeTransition({
+    hasRemoteBackend: true,
+    probe: { ok: false, blockedOrOffline: true, coldStartLikely: false },
+    attemptIndex: 0,
+    maxWakeAttempts: 4,
+    consecutiveBlockedCount: 0,
+  });
+  assert.deepEqual(blockedOnce, {
+    nextState: 'waking',
+    shouldContinueWaking: true,
+    nextConsecutiveBlockedCount: 1,
+  });
+
+  // Two consecutive confirmed hard blocks (e.g. school Chromebook filter) cleanly switch to unavailable
+  const blockedTwice = decideBackendProbeTransition({
+    hasRemoteBackend: true,
+    probe: { ok: false, blockedOrOffline: true, coldStartLikely: false },
+    attemptIndex: 1,
+    maxWakeAttempts: 4,
+    consecutiveBlockedCount: 1,
+  });
+  assert.deepEqual(blockedTwice, {
+    nextState: 'unavailable',
+    shouldContinueWaking: false,
+    nextConsecutiveBlockedCount: 2,
+  });
+
+  // Full wake exhaustion falls back safely
+  const exhausted = decideBackendProbeTransition({
+    hasRemoteBackend: true,
+    probe: { ok: false, blockedOrOffline: false, coldStartLikely: true },
+    attemptIndex: 3,
+    maxWakeAttempts: 4,
+    consecutiveBlockedCount: 0,
+  });
+  assert.deepEqual(exhausted, {
+    nextState: 'unavailable',
+    shouldContinueWaking: false,
+    nextConsecutiveBlockedCount: 0,
+  });
+
+  // Probe success restores ready immediately
+  const recovered = decideBackendProbeTransition({
+    hasRemoteBackend: true,
+    probe: { ok: true, blockedOrOffline: false, coldStartLikely: false },
+    attemptIndex: 2,
+    maxWakeAttempts: 4,
+    consecutiveBlockedCount: 1,
+  });
+  assert.deepEqual(recovered, {
+    nextState: 'ready',
+    shouldContinueWaking: false,
+    nextConsecutiveBlockedCount: 0,
+  });
+
+  // Without a remote companion backend, a failed probe switches directly to unavailable
+  const localFail = decideBackendProbeTransition({
+    hasRemoteBackend: false,
+    probe: { ok: false, blockedOrOffline: false, coldStartLikely: true },
+    attemptIndex: 0,
+    maxWakeAttempts: 1,
+    consecutiveBlockedCount: 0,
+  });
+  assert.equal(localFail.nextState, 'unavailable');
+  assert.equal(localFail.shouldContinueWaking, false);
+});
+
+test('resolveBrowserDestination stays in real proxied web mode while Render companion backend is waking', () => {
+  try {
+    setBackendConnectionState('waking');
+    assert.equal(isStaticHostingWithoutBackend('racerj1981-hue.github.io'), false);
+    assert.equal(resolveBrowserDestination('windows 11')?.type, 'web');
+    assert.equal(resolveBrowserDestination('https://www.google.com/')?.type, 'web');
+    assert.equal(resolveBrowserDestination('https://www.youtube.com/')?.type, 'web');
+    assert.equal(resolveBrowserDestination('https://github.com/')?.type, 'web');
+    assert.equal(resolveBrowserDestination('https://en.wikipedia.org/wiki/Windows_11')?.type, 'web');
+  } finally {
+    resetRuntimeBackendUnavailable();
+  }
+});
+
+test('upgradeFallbackTabsForLiveProxy upgrades fallback search and wiki tabs back to real web tabs on recovery', () => {
+  const sampleTabs: BrowserTabState[] = [
+    {
+      id: 't1',
+      title: 'New Tab',
+      url: 'chrome://newtab',
+      type: 'home',
+      historyStack: ['chrome://newtab'],
+      historyIndex: 0,
+      navVersion: 0,
+    },
+    {
+      id: 't2',
+      title: 'windows 11 - Google Search',
+      url: 'https://www.google.com/search?q=windows+11',
+      type: 'search',
+      searchQuery: 'windows 11',
+      historyStack: ['https://www.google.com/search?q=windows+11'],
+      historyIndex: 0,
+      navVersion: 2,
+    },
+    {
+      id: 't3',
+      title: 'Windows 11 - Wikipedia',
+      url: 'https://en.wikipedia.org/wiki/Windows_11',
+      type: 'wiki',
+      historyStack: ['https://en.wikipedia.org/wiki/Windows_11'],
+      historyIndex: 0,
+      navVersion: 1,
+    },
+    {
+      id: 't4',
+      title: 'YouTube',
+      url: 'https://www.youtube.com/',
+      type: 'web',
+      historyStack: ['https://www.youtube.com/'],
+      historyIndex: 0,
+      navVersion: 3,
+    },
+  ];
+
+  const upgraded = upgradeFallbackTabsForLiveProxy(sampleTabs);
+  assert.equal(upgraded.changed, true);
+  assert.equal(upgraded.tabs[0].type, 'home');
+  assert.equal(upgraded.tabs[1].type, 'web');
+  assert.equal(upgraded.tabs[1].navVersion, 3);
+  assert.equal(upgraded.tabs[2].type, 'web');
+  assert.equal(upgraded.tabs[2].navVersion, 2);
+  assert.equal(upgraded.tabs[3].type, 'web');
+  assert.equal(upgraded.tabs[3].navVersion, 3);
+
+  const idempotent = upgradeFallbackTabsForLiveProxy(upgraded.tabs);
+  assert.equal(idempotent.changed, false);
+});
+
+test('shouldAutoReloadOnBackendWake reloads proxied tabs that loaded a cold-start 502 page without LINWIZE_PROXY_READY', () => {
+  // Cold-start 502/503 page fired onLoad (hasProxyError=false) but bridgeReadyReceived=false -> MUST reload!
+  assert.equal(
+    shouldAutoReloadOnBackendWake({
+      prevState: 'waking',
+      nextState: 'ready',
+      staticNoBackend: false,
+      isProxyFrame: true,
+      bridgeReadyReceived: false,
+      hasProxyError: false,
+    }),
+    true
+  );
+
+  // Unavailable -> ready with proxyError -> MUST reload!
+  assert.equal(
+    shouldAutoReloadOnBackendWake({
+      prevState: 'unavailable',
+      nextState: 'ready',
+      staticNoBackend: false,
+      isProxyFrame: true,
+      bridgeReadyReceived: false,
+      hasProxyError: true,
+    }),
+    true
+  );
+
+  // Already received verified LINWIZE_PROXY_READY and no error -> do NOT cause a duplicate flash reload
+  assert.equal(
+    shouldAutoReloadOnBackendWake({
+      prevState: 'waking',
+      nextState: 'ready',
+      staticNoBackend: false,
+      isProxyFrame: true,
+      bridgeReadyReceived: true,
+      hasProxyError: false,
+    }),
+    false
+  );
+
+  // Still waking, already ready, static mode, or direct non-proxy frame -> do NOT reload
+  assert.equal(
+    shouldAutoReloadOnBackendWake({
+      prevState: 'ready',
+      nextState: 'ready',
+      staticNoBackend: false,
+      isProxyFrame: true,
+      bridgeReadyReceived: false,
+      hasProxyError: false,
+    }),
+    false
+  );
+  assert.equal(
+    shouldAutoReloadOnBackendWake({
+      prevState: 'waking',
+      nextState: 'ready',
+      staticNoBackend: true,
+      isProxyFrame: true,
+      bridgeReadyReceived: false,
+      hasProxyError: true,
+    }),
+    false
+  );
+  assert.equal(
+    shouldAutoReloadOnBackendWake({
+      prevState: 'waking',
+      nextState: 'ready',
+      staticNoBackend: false,
+      isProxyFrame: false,
+      bridgeReadyReceived: false,
+      hasProxyError: true,
+    }),
+    false
+  );
+});
+
+
 

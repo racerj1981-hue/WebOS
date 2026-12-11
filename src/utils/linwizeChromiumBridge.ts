@@ -6,6 +6,38 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import { isBotChallengePage } from './searchParsers';
+import { DEFAULT_DESKTOP_CHROME_UA } from './linwizeFeatures';
+
+export interface BridgeReadyProbe {
+  finalUrl: string;
+  title: string;
+  textLen: number;
+  htmlLen: number;
+  hasSearchResults: boolean;
+  hasChallengeMarker: boolean;
+}
+
+/**
+ * Determines whether a live CDP page probe is still displaying a WAF/anti-bot challenge
+ * (Cloudflare, AWS WAF HTTP 202 gokuProps, PerimeterX, DataDome) rather than real site content.
+ */
+export function isChallengeProbeActive(
+  probe: BridgeReadyProbe,
+  mainResponseStatus: number
+): boolean {
+  if (probe.hasChallengeMarker) return true;
+  if (mainResponseStatus === 202 && probe.textLen < 80) return true;
+  return false;
+}
+
+/**
+ * Only cache Chromium bridge snapshots that resolved past any bot/WAF challenge so a temporary
+ * 202/403 challenge shell is never pinned in cache for 60s.
+ */
+export function shouldCacheBridgeResult(status: number, html: string): boolean {
+  if (!html || html.length < 400) return false;
+  return !isBotChallengePage(status, html);
+}
 
 export interface ChromiumBridgeCookie {
   name: string;
@@ -22,6 +54,48 @@ export interface ChromiumBridgeResult {
   finalUrl: string;
   cookies: ChromiumBridgeCookie[];
   status: number;
+}
+
+export interface ChromiumBridgeSubresourceResult {
+  status: number;
+  headers: Record<string, string>;
+  body: Buffer;
+}
+
+/**
+ * Determines whether a 403/429/503 subresource response (CSS, JS, font, image, WASM)
+ * from Node fetch should be retried via Chromium's native BoringSSL TLS stack (`Network.loadNetworkResource`),
+ * allowing Cloudflare-protected asset CDNs (e.g. cdn.sstatic.net, chess.com/r2/assets-chess) to load cleanly.
+ */
+export function shouldEscalateSubresourceToChromiumBridge(
+  url: string,
+  status: number,
+  contentType: string,
+  secFetchDest: string
+): boolean {
+  if (!isSafeBridgeTargetUrl(url)) return false;
+  if (status !== 403 && status !== 429 && status !== 503) return false;
+  const dest = String(secFetchDest || '').toLowerCase();
+  if (dest === 'document' || dest === 'iframe') return false;
+  if (
+    dest === 'style' ||
+    dest === 'script' ||
+    dest === 'worker' ||
+    dest === 'font' ||
+    dest === 'image'
+  ) {
+    return true;
+  }
+  try {
+    const pathname = new URL(url).pathname.toLowerCase();
+    if (/\.(?:css|m?js|woff2?|ttf|otf|eot|svg|png|jpe?g|gif|webp|avif|ico|wasm|json)$/i.test(pathname)) {
+      return true;
+    }
+  } catch {
+    return false;
+  }
+  const ct = String(contentType || '').toLowerCase();
+  return ct.includes('text/html') && dest !== '' && dest !== 'empty';
 }
 
 const CHROMIUM_CANDIDATE_PATHS = [
@@ -127,6 +201,9 @@ export function shouldEscalateToChromiumBridge(url: string, status: number, html
   if (isBotChallengePage(status, html)) return true;
 
   const lowerHtml = String(html || '').toLowerCase();
+  if (status === 429 && lowerHtml.length < 25000 && (lowerHtml.includes('too many requests') || lowerHtml.includes('rate limit') || lowerHtml.includes('429'))) {
+    return true;
+  }
   let hostname = '';
   let pathname = '';
   try {
@@ -157,13 +234,16 @@ export function shouldEscalateToChromiumBridge(url: string, status: number, html
     return true;
   }
 
-  // Generic lightweight JS WAF / anti-bot interstitials on 200/403/503 responses
+  // Generic lightweight JS WAF / anti-bot interstitials on 200/202/403/503 responses
   if (
-    lowerHtml.includes('__cf_chl_opt') ||
-    lowerHtml.includes('/cdn-cgi/challenge-platform/') ||
-    lowerHtml.includes('challenges.cloudflare.com/turnstile') ||
-    lowerHtml.includes('ddos-guard') ||
-    lowerHtml.includes('awswafintegration') ||
+    (lowerHtml.length < 40000 &&
+      (lowerHtml.includes('__cf_chl_opt') ||
+        lowerHtml.includes('/cdn-cgi/challenge-platform/') ||
+        lowerHtml.includes('challenges.cloudflare.com/turnstile') ||
+        lowerHtml.includes('ddos-guard') ||
+        lowerHtml.includes('awswafintegration') ||
+        lowerHtml.includes('window.gokuprops') ||
+        lowerHtml.includes('awswafcookiedomainlist'))) ||
     (lowerHtml.length < 4500 &&
       (lowerHtml.includes('checking your browser') ||
         lowerHtml.includes('verifying you are human') ||
@@ -374,6 +454,14 @@ class PooledCdpBrowser {
   private readonly idleShutdownMs = 240_000;
   private readonly responseCache = new Map<string, CachedBridgeEntry>();
   private readonly inFlightPages = new Map<string, Promise<ChromiumBridgeResult | null>>();
+  private readonly subresourceCache = new Map<string, { result: ChromiumBridgeSubresourceResult; expiresAt: number }>();
+  private readonly inFlightSubresources = new Map<string, Promise<ChromiumBridgeSubresourceResult | null>>();
+  private assetSession: { targetId: string; sessionId: string; frameId: string } | null = null;
+  private assetSessionPromise: Promise<{ targetId: string; sessionId: string; frameId: string }> | null = null;
+  private activeSubresources = 0;
+  private readonly maxConcurrentSubresources = 8;
+  private readonly subresourceCacheTtlMs = 180_000;
+  private readonly subresourceCacheMaxEntries = 100;
   private readonly cacheTtlMs = 120_000;
   private readonly cacheMaxEntries = 80;
 
@@ -395,9 +483,9 @@ class PooledCdpBrowser {
 
   private scheduleIdleShutdown() {
     this.clearIdleTimer();
-    if (this.activePages > 0) return;
+    if (this.activePages > 0 || this.activeSubresources > 0) return;
     this.idleTimer = setTimeout(() => {
-      if (this.activePages === 0) {
+      if (this.activePages === 0 && this.activeSubresources === 0) {
         this.shutdown();
       }
     }, this.idleShutdownMs);
@@ -408,6 +496,8 @@ class PooledCdpBrowser {
 
   public shutdown() {
     this.clearIdleTimer();
+    this.assetSession = null;
+    this.assetSessionPromise = null;
     for (const [, pending] of this.pending) {
       clearTimeout(pending.timer);
       pending.reject(new Error('Chromium bridge shut down'));
@@ -448,8 +538,6 @@ class PooledCdpBrowser {
         '--no-sandbox',
         '--disable-setuid-sandbox',
         '--disable-dev-shm-usage',
-        '--disable-gpu',
-        '--disable-software-rasterizer',
         '--disable-background-networking',
         '--disable-default-apps',
         '--disable-extensions',
@@ -462,7 +550,7 @@ class PooledCdpBrowser {
         '--remote-debugging-address=127.0.0.1',
         '--remote-debugging-port=0',
         '--window-size=1366,900',
-        '--user-agent=Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36',
+        `--user-agent=${DEFAULT_DESKTOP_CHROME_UA}`,
         'about:blank',
       ];
 
@@ -678,6 +766,7 @@ class PooledCdpBrowser {
 
       let domReady = false;
       let loadFired = false;
+      let mainFrameId: string | null = null;
       let mainResponseStatus = 200;
       const listener = (msg: { method?: string; params?: Record<string, unknown>; sessionId?: string }) => {
         if (msg.sessionId !== sessionId) return;
@@ -688,8 +777,9 @@ class PooledCdpBrowser {
           loadFired = true;
         } else if (msg.method === 'Network.responseReceived') {
           const type = String(msg.params?.type || '');
+          const frameId = typeof msg.params?.frameId === 'string' ? msg.params.frameId : '';
           const resp = msg.params?.response as { status?: number } | undefined;
-          if (type === 'Document' && typeof resp?.status === 'number') {
+          if (type === 'Document' && typeof resp?.status === 'number' && (!mainFrameId || !frameId || frameId === mainFrameId)) {
             mainResponseStatus = resp.status;
           }
         } else if (msg.method === 'Fetch.requestPaused') {
@@ -715,7 +805,7 @@ class PooledCdpBrowser {
       this.eventListeners.add(listener);
       removeListener = () => this.eventListeners.delete(listener);
 
-      // Parallelize initial CDP domain setup to eliminate 6 sequential round-trips
+      // Parallelize initial CDP domain setup to eliminate sequential round-trips
       await Promise.all([
         this.send('Page.enable', {}, sessionId),
         this.send('Network.enable', {}, sessionId),
@@ -731,11 +821,39 @@ class PooledCdpBrowser {
           sessionId
         ),
         this.send(
+          'Emulation.setUserAgentOverride',
+          {
+            userAgent: DEFAULT_DESKTOP_CHROME_UA,
+            acceptLanguage: 'en-US,en;q=0.9',
+            platform: 'Win32',
+            userAgentMetadata: {
+              brands: [
+                { brand: 'Chromium', version: '134' },
+                { brand: 'Not:A-Brand', version: '24' },
+                { brand: 'Google Chrome', version: '134' },
+              ],
+              fullVersionList: [
+                { brand: 'Chromium', version: '134.0.6998.89' },
+                { brand: 'Not:A-Brand', version: '24.0.0.0' },
+                { brand: 'Google Chrome', version: '134.0.6998.89' },
+              ],
+              fullVersion: '134.0.6998.89',
+              platform: 'Windows',
+              platformVersion: '15.0.0',
+              architecture: 'x86',
+              model: '',
+              mobile: false,
+              bitness: '64',
+              wow64: false,
+            },
+          },
+          sessionId
+        ),
+        this.send(
           'Network.setExtraHTTPHeaders',
           {
             headers: {
               'Accept-Language': 'en-US,en;q=0.9',
-              'Upgrade-Insecure-Requests': '1',
             },
           },
           sessionId
@@ -746,6 +864,8 @@ class PooledCdpBrowser {
             source: `
               try {
                 Object.defineProperty(navigator, 'webdriver', { get: () => false });
+                Object.defineProperty(navigator, 'languages', { get: () => ['en-US', 'en'] });
+                Object.defineProperty(navigator, 'vendor', { get: () => 'Google Inc.' });
                 if (!window.chrome) window.chrome = { runtime: {} };
               } catch (e) {}
             `,
@@ -784,9 +904,12 @@ class PooledCdpBrowser {
         );
       }
 
-      await this.send('Page.navigate', { url: targetUrl }, sessionId, 8000);
+      const navRes = await this.send<{ frameId?: string }>('Page.navigate', { url: targetUrl }, sessionId, 8000);
+      if (navRes?.frameId) {
+        mainFrameId = navRes.frameId;
+      }
 
-      const totalBudgetMs = Math.min(Math.max(options?.timeoutMs ?? 8500, 3500), 14_000);
+      const totalBudgetMs = Math.min(Math.max(options?.timeoutMs ?? 11_000, 3500), 16_000);
       const startedAt = Date.now();
 
       // Wait briefly for DOMContentLoaded (do not stall on slow subresources)
@@ -795,17 +918,13 @@ class PooledCdpBrowser {
         await new Promise((r) => setTimeout(r, 60));
       }
 
-      // Phase 1: Lightweight readiness poll (~100 bytes over CDP) instead of serializing 1.7MB HTML every tick
-      const settleDeadline = Math.min(startedAt + totalBudgetMs, Date.now() + (isGoogleSearch ? 3600 : 4200));
-      type ReadyProbe = {
-        finalUrl: string;
-        title: string;
-        textLen: number;
-        htmlLen: number;
-        hasSearchResults: boolean;
-        hasChallengeMarker: boolean;
-      };
-      let readyProbe: ReadyProbe | null = null;
+      // Phase 1: Lightweight readiness poll (~100 bytes over CDP) instead of serializing 1.7MB HTML every tick.
+      // When a WAF/anti-bot challenge (Cloudflare or AWS WAF gokuProps) is detected, extend the settle window
+      // within totalBudgetMs so challenge.js / Turnstile can finish and auto-reload to the real page.
+      let settleDeadline = Math.min(startedAt + totalBudgetMs, Date.now() + (isGoogleSearch ? 3600 : 4500));
+      let extendedForChallenge = false;
+      let clickedAmazonContinue = false;
+      let readyProbe: BridgeReadyProbe | null = null;
 
       while (Date.now() < settleDeadline) {
         const probeRes = await this.send<{ result?: { value?: string } }>(
@@ -817,8 +936,14 @@ class PooledCdpBrowser {
               textLen: (document.body && document.body.innerText ? document.body.innerText.trim().length : 0),
               htmlLen: (document.documentElement ? document.documentElement.innerHTML.length : 0),
               hasSearchResults: Boolean(document.querySelector('#search h3, #rso h3, #main a h3, #b_results li')),
+              hasAmazonContinue: Boolean(
+                document.querySelector('form[action*="validateCaptcha"] button[type="submit"]') &&
+                /continue shopping/i.test((document.body && document.body.innerText) || '')
+              ),
               hasChallengeMarker: Boolean(
-                document.querySelector('#cf-challenge-running, #challenge-running, #challenge-stage, .cf-browser-verification, #px-captcha, [data-sitekey]') ||
+                typeof window.gokuProps !== 'undefined' ||
+                typeof window.awsWafCookieDomainList !== 'undefined' ||
+                document.querySelector('#cf-challenge-running, #challenge-running, #challenge-stage, .cf-browser-verification, #px-captcha, [data-sitekey], #challenge-container, script[src*="awswaf"], script[src*="token.awswaf.com"], script[src*="challenge.js"], form[action*="validateCaptcha"]') ||
                 /just a moment|checking your browser|verifying you are human|enablejs/i.test((document.title || '') + ' ' + location.pathname)
               )
             })`,
@@ -830,10 +955,34 @@ class PooledCdpBrowser {
 
         if (probeRes?.result?.value) {
           try {
-            const parsed = JSON.parse(probeRes.result.value) as ReadyProbe;
+            const parsed = JSON.parse(probeRes.result.value) as BridgeReadyProbe & { hasAmazonContinue?: boolean };
             readyProbe = parsed;
+            if (/google\.[^/]+\/sorry\//i.test(parsed.finalUrl || '')) {
+              break;
+            }
+            if (parsed.hasAmazonContinue && !clickedAmazonContinue) {
+              clickedAmazonContinue = true;
+              extendedForChallenge = true;
+              settleDeadline = Math.min(startedAt + totalBudgetMs, Date.now() + 9000);
+              await this.send(
+                'Runtime.evaluate',
+                {
+                  expression: `(function(){var btn=document.querySelector('form[action*="validateCaptcha"] button[type="submit"]');if(btn){btn.click();return true;}return false;})()`,
+                  returnByValue: true,
+                },
+                sessionId,
+                1500
+              ).catch(() => null);
+              await new Promise((r) => setTimeout(r, 400));
+              continue;
+            }
+            const challengeActive = isChallengeProbeActive(parsed, mainResponseStatus);
+            if (challengeActive && !extendedForChallenge) {
+              extendedForChallenge = true;
+              settleDeadline = Math.min(startedAt + totalBudgetMs, Date.now() + 9500);
+            }
             if (
-              !parsed.hasChallengeMarker &&
+              !challengeActive &&
               parsed.htmlLen >= 1500 &&
               (parsed.hasSearchResults || (!isGoogleSearch && parsed.textLen > 120))
             ) {
@@ -841,7 +990,7 @@ class PooledCdpBrowser {
             }
           } catch {}
         }
-        await new Promise((r) => setTimeout(r, 90));
+        await new Promise((r) => setTimeout(r, 110));
       }
 
       // Phase 2: Serialize full outerHTML ONCE when page is settled
@@ -889,11 +1038,13 @@ class PooledCdpBrowser {
         status: mainResponseStatus,
       };
 
-      if (this.responseCache.size >= this.cacheMaxEntries) {
-        const oldestKey = this.responseCache.keys().next().value;
-        if (oldestKey) this.responseCache.delete(oldestKey);
+      if (shouldCacheBridgeResult(mainResponseStatus, finalHtml)) {
+        if (this.responseCache.size >= this.cacheMaxEntries) {
+          const oldestKey = this.responseCache.keys().next().value;
+          if (oldestKey) this.responseCache.delete(oldestKey);
+        }
+        this.responseCache.set(targetUrl, { result, expiresAt: Date.now() + this.cacheTtlMs });
       }
-      this.responseCache.set(targetUrl, { result, expiresAt: Date.now() + this.cacheTtlMs });
 
       return result;
     } catch {
@@ -907,6 +1058,216 @@ class PooledCdpBrowser {
         await this.send('Target.disposeBrowserContext', { browserContextId }, undefined, 1500).catch(() => {});
       }
       this.activePages = Math.max(0, this.activePages - 1);
+      this.scheduleIdleShutdown();
+    }
+  }
+
+  private async ensureAssetSession(): Promise<{ targetId: string; sessionId: string; frameId: string }> {
+    await this.ensureConnected();
+    if (this.assetSession && this.ws && this.ws.readyState === WebSocket.OPEN) {
+      return this.assetSession;
+    }
+    if (this.assetSessionPromise) {
+      return this.assetSessionPromise;
+    }
+    this.assetSessionPromise = (async () => {
+      const targetRes = await this.send<{ targetId: string }>('Target.createTarget', {
+        url: 'about:blank',
+      });
+      const attachRes = await this.send<{ sessionId: string }>('Target.attachToTarget', {
+        targetId: targetRes.targetId,
+        flatten: true,
+      });
+      const sessionId = attachRes.sessionId;
+      await Promise.all([
+        this.send('Page.enable', {}, sessionId),
+        this.send('Network.enable', {}, sessionId),
+        this.send(
+          'Emulation.setUserAgentOverride',
+          {
+            userAgent: DEFAULT_DESKTOP_CHROME_UA,
+            acceptLanguage: 'en-US,en;q=0.9',
+            platform: 'Win32',
+            userAgentMetadata: {
+              brands: [
+                { brand: 'Chromium', version: '134' },
+                { brand: 'Not:A-Brand', version: '24' },
+                { brand: 'Google Chrome', version: '134' },
+              ],
+              fullVersionList: [
+                { brand: 'Chromium', version: '134.0.6998.89' },
+                { brand: 'Not:A-Brand', version: '24.0.0.0' },
+                { brand: 'Google Chrome', version: '134.0.6998.89' },
+              ],
+              fullVersion: '134.0.6998.89',
+              platform: 'Windows',
+              platformVersion: '15.0.0',
+              architecture: 'x86',
+              model: '',
+              mobile: false,
+              bitness: '64',
+              wow64: false,
+            },
+          },
+          sessionId
+        ),
+      ]);
+      const treeRes = await this.send<{ frameTree?: { frame?: { id?: string } } }>(
+        'Page.getFrameTree',
+        {},
+        sessionId
+      );
+      const frameId = treeRes.frameTree?.frame?.id || '';
+      if (!frameId) {
+        throw new Error('Could not resolve asset session frameId');
+      }
+      const created = { targetId: targetRes.targetId, sessionId, frameId };
+      this.assetSession = created;
+      return created;
+    })();
+    try {
+      return await this.assetSessionPromise;
+    } catch (err) {
+      this.assetSession = null;
+      throw err;
+    } finally {
+      this.assetSessionPromise = null;
+    }
+  }
+
+  public async fetchSubresource(
+    targetUrl: string,
+    options?: { maxBytes?: number; timeoutMs?: number }
+  ): Promise<ChromiumBridgeSubresourceResult | null> {
+    if (!isSafeBridgeTargetUrl(targetUrl)) return null;
+
+    const cached = this.subresourceCache.get(targetUrl);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.result;
+    } else if (cached) {
+      this.subresourceCache.delete(targetUrl);
+    }
+
+    const existing = this.inFlightSubresources.get(targetUrl);
+    if (existing) {
+      return existing;
+    }
+
+    const runPromise = this.fetchSubresourceInternal(targetUrl, options);
+    this.inFlightSubresources.set(targetUrl, runPromise);
+    try {
+      return await runPromise;
+    } finally {
+      if (this.inFlightSubresources.get(targetUrl) === runPromise) {
+        this.inFlightSubresources.delete(targetUrl);
+      }
+    }
+  }
+
+  private async fetchSubresourceInternal(
+    targetUrl: string,
+    options?: { maxBytes?: number; timeoutMs?: number }
+  ): Promise<ChromiumBridgeSubresourceResult | null> {
+    // Wait briefly if many parallel subresources arrive together
+    const queueStart = Date.now();
+    while (this.activeSubresources >= this.maxConcurrentSubresources && Date.now() - queueStart < 3500) {
+      await new Promise((r) => setTimeout(r, 45));
+    }
+    if (this.activeSubresources >= this.maxConcurrentSubresources) {
+      return null;
+    }
+
+    this.clearIdleTimer();
+    this.activeSubresources++;
+    const maxBytes = Math.min(Math.max(options?.maxBytes ?? 5 * 1024 * 1024, 64 * 1024), 8 * 1024 * 1024);
+    const timeoutMs = Math.min(Math.max(options?.timeoutMs ?? 8000, 2000), 12_000);
+    let streamHandle = '';
+    let activeSessionId = '';
+
+    try {
+      const session = await this.ensureAssetSession();
+      activeSessionId = session.sessionId;
+      const res = await this.send<{
+        resource?: {
+          success?: boolean;
+          httpStatusCode?: number;
+          headers?: Record<string, string>;
+          stream?: string;
+        };
+      }>(
+        'Network.loadNetworkResource',
+        {
+          frameId: session.frameId,
+          url: targetUrl,
+          options: { disableCache: false, includeCredentials: true },
+        },
+        session.sessionId,
+        timeoutMs
+      );
+
+      const resource = res?.resource;
+      const status = typeof resource?.httpStatusCode === 'number' ? resource.httpStatusCode : 0;
+      if (!resource?.success || status < 200 || status >= 400 || !resource.stream) {
+        return null;
+      }
+      streamHandle = resource.stream;
+
+      const chunks: Buffer[] = [];
+      let totalBytes = 0;
+      while (true) {
+        const readRes = await this.send<{
+          data?: string;
+          base64Encoded?: boolean;
+          eof?: boolean;
+        }>('IO.read', { handle: streamHandle, size: 131_072 }, session.sessionId, timeoutMs);
+        if (readRes.data) {
+          const buf = readRes.base64Encoded
+            ? Buffer.from(readRes.data, 'base64')
+            : Buffer.from(readRes.data, 'utf8');
+          totalBytes += buf.length;
+          if (totalBytes > maxBytes) {
+            return null;
+          }
+          chunks.push(buf);
+        }
+        if (readRes.eof) break;
+      }
+
+      const normalizedHeaders: Record<string, string> = {};
+      if (resource.headers && typeof resource.headers === 'object') {
+        for (const [k, v] of Object.entries(resource.headers)) {
+          if (typeof v === 'string') {
+            normalizedHeaders[k.toLowerCase()] = v;
+          }
+        }
+      }
+
+      const result: ChromiumBridgeSubresourceResult = {
+        status,
+        headers: normalizedHeaders,
+        body: Buffer.concat(chunks),
+      };
+
+      if (result.body.length > 0 && result.body.length <= 1_500_000) {
+        if (this.subresourceCache.size >= this.subresourceCacheMaxEntries) {
+          const oldestKey = this.subresourceCache.keys().next().value;
+          if (oldestKey) this.subresourceCache.delete(oldestKey);
+        }
+        this.subresourceCache.set(targetUrl, {
+          result,
+          expiresAt: Date.now() + this.subresourceCacheTtlMs,
+        });
+      }
+
+      return result;
+    } catch {
+      this.assetSession = null;
+      return null;
+    } finally {
+      if (streamHandle && activeSessionId) {
+        await this.send('IO.close', { handle: streamHandle }, activeSessionId, 1500).catch(() => {});
+      }
+      this.activeSubresources = Math.max(0, this.activeSubresources - 1);
       this.scheduleIdleShutdown();
     }
   }
@@ -926,4 +1287,11 @@ export async function fetchViaChromiumBridge(
   }
 ): Promise<ChromiumBridgeResult | null> {
   return sharedCdpBrowser.fetchPage(targetUrl, options);
+}
+
+export async function fetchSubresourceViaChromiumBridge(
+  targetUrl: string,
+  options?: { maxBytes?: number; timeoutMs?: number }
+): Promise<ChromiumBridgeSubresourceResult | null> {
+  return sharedCdpBrowser.fetchSubresource(targetUrl, options);
 }

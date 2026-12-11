@@ -135,7 +135,7 @@ export const ClipboardFlyout: React.FC<ClipboardFlyoutProps> = ({
             onClick={() => setActiveTab('clipboard')}
             className={`flex items-center gap-1 px-2 py-1 rounded-[4px] text-[11px] font-medium transition-colors duration-75 cursor-pointer shrink-0 ${
               activeTab === 'clipboard'
-                ? 'bg-white/85 dark:bg-white/[0.1] shadow-xs text-neutral-900 dark:text-white'
+                ? 'bg-white dark:bg-[#333333] border border-[#e2e2e2] dark:border-[#444444] shadow-2xs text-neutral-900 dark:text-white'
                 : 'win11-menu-item text-neutral-500 dark:text-neutral-400'
             }`}
           >
@@ -148,7 +148,7 @@ export const ClipboardFlyout: React.FC<ClipboardFlyoutProps> = ({
             onClick={() => setActiveTab('emoji')}
             className={`flex items-center gap-1 px-2 py-1 rounded-[4px] text-[11px] font-medium transition-colors duration-75 cursor-pointer shrink-0 ${
               activeTab === 'emoji'
-                ? 'bg-white/85 dark:bg-white/[0.1] shadow-xs text-neutral-900 dark:text-white'
+                ? 'bg-white dark:bg-[#333333] border border-[#e2e2e2] dark:border-[#444444] shadow-2xs text-neutral-900 dark:text-white'
                 : 'win11-menu-item text-neutral-500 dark:text-neutral-400'
             }`}
           >
@@ -161,7 +161,7 @@ export const ClipboardFlyout: React.FC<ClipboardFlyoutProps> = ({
             onClick={() => setActiveTab('kaomoji')}
             className={`flex items-center gap-1 px-2 py-1 rounded-[4px] text-[11px] font-medium transition-colors duration-75 cursor-pointer shrink-0 ${
               activeTab === 'kaomoji'
-                ? 'bg-white/85 dark:bg-white/[0.1] shadow-xs text-neutral-900 dark:text-white'
+                ? 'bg-white dark:bg-[#333333] border border-[#e2e2e2] dark:border-[#444444] shadow-2xs text-neutral-900 dark:text-white'
                 : 'win11-menu-item text-neutral-500 dark:text-neutral-400'
             }`}
           >
@@ -174,7 +174,7 @@ export const ClipboardFlyout: React.FC<ClipboardFlyoutProps> = ({
             onClick={() => setActiveTab('symbols')}
             className={`flex items-center gap-1 px-2 py-1 rounded-[4px] text-[11px] font-medium transition-colors duration-75 cursor-pointer shrink-0 ${
               activeTab === 'symbols'
-                ? 'bg-white/85 dark:bg-white/[0.1] shadow-xs text-neutral-900 dark:text-white'
+                ? 'bg-white dark:bg-[#333333] border border-[#e2e2e2] dark:border-[#444444] shadow-2xs text-neutral-900 dark:text-white'
                 : 'win11-menu-item text-neutral-500 dark:text-neutral-400'
             }`}
           >
@@ -218,7 +218,7 @@ export const ClipboardFlyout: React.FC<ClipboardFlyoutProps> = ({
               <div
                 key={item.id}
                 onClick={() => handleCopy(item.id, item.text)}
-                className="group p-2.5 rounded-[6px] border border-black/[0.06] dark:border-white/[0.07] bg-white/75 dark:bg-white/[0.05] hover:bg-white dark:hover:bg-white/[0.09] hover:border-black/[0.12] dark:hover:border-white/[0.15] transition-[background-color,border-color] duration-75 cursor-pointer flex items-start justify-between gap-2"
+                className="group p-2.5 rounded-[6px] border border-[#e5e5e5] dark:border-[#3a3a3a] bg-white dark:bg-[#2b2b2b] hover:bg-[#fafafa] dark:hover:bg-[#323232] hover:border-[#d0d0d0] dark:hover:border-[#4c4c4c] transition-[background-color,border-color] duration-75 cursor-pointer flex items-start justify-between gap-2"
               >
                 <div className="min-w-0 flex-1">
                   <p className="text-xs leading-snug line-clamp-3 break-words text-neutral-800 dark:text-neutral-100">
@@ -279,7 +279,7 @@ export const ClipboardFlyout: React.FC<ClipboardFlyoutProps> = ({
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder={`Search ${activeTab}...`}
-                className="w-full pl-7 pr-2.5 py-1 text-xs rounded-[4px] bg-white/80 dark:bg-black/25 border border-black/[0.08] dark:border-white/[0.1] outline-none win11-input-focus text-neutral-800 dark:text-neutral-100"
+                className="w-full pl-7 pr-2.5 py-1 text-xs rounded-[4px] bg-white dark:bg-[#1f1f1f] border border-[#d6d6d6] dark:border-[#454545] outline-none win11-input-focus text-neutral-800 dark:text-neutral-100"
               />
             </div>
             <div className="flex items-center gap-1 overflow-x-auto no-scrollbar pb-0.5">

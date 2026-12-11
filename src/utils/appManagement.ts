@@ -361,7 +361,7 @@ export const MANAGED_APP_CATALOG: ManagedAppCatalogEntry[] = [
     iconName: 'vscode',
     shortcutId: 'sc-vscode',
     appId: 'browser',
-    launchParams: { url: 'chrome://code/editor' },
+    launchParams: { url: 'https://vscode.dev' },
     isBuiltIn: false,
     defaultInstalled: false,
     isStoreApp: true,
@@ -379,7 +379,7 @@ export const MANAGED_APP_CATALOG: ManagedAppCatalogEntry[] = [
     iconName: 'solitaire',
     shortcutId: 'sc-solitaire',
     appId: 'browser',
-    launchParams: { url: 'chrome://games/2048' },
+    launchParams: { url: 'https://www.google.com/logos/fnbx/solitaire/standalone.html' },
     isBuiltIn: false,
     defaultInstalled: false,
     isStoreApp: true,
@@ -529,6 +529,7 @@ export function getVisibleDesktopShortcuts(
       appId: entry.appId,
       name: entry.name,
       iconName: entry.iconName,
+      ...(entry.launchParams?.url ? { launchUrl: entry.launchParams.url } : {}),
       ...(entry.launchParams?.initialFolderId ? { targetFolderId: entry.launchParams.initialFolderId } : {}),
       ...(entry.launchParams?.filePath ? { targetFilePath: entry.launchParams.filePath } : {}),
     });
@@ -547,6 +548,7 @@ export function getVisibleDesktopShortcuts(
       appId: entry.appId,
       name: entry.name,
       iconName: entry.iconName,
+      ...(entry.launchParams?.url ? { launchUrl: entry.launchParams.url } : {}),
       ...(entry.launchParams?.initialFolderId ? { targetFolderId: entry.launchParams.initialFolderId } : {}),
       ...(entry.launchParams?.filePath ? { targetFilePath: entry.launchParams.filePath } : {}),
     });

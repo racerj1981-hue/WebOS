@@ -350,3 +350,19 @@ test('isSearchEngineHomeUrl recognizes search engine homepages without queries',
   assert.equal(isSearchEngineHomeUrl('https://example.com'), null);
 });
 
+test('plain keywords like code, 2048, and dino route to real web search rather than simulated internal pages', () => {
+  assert.equal(resolveBrowserDestination('code')?.type, 'web');
+  assert.equal(resolveBrowserDestination('2048')?.type, 'web');
+  assert.equal(resolveBrowserDestination('dino')?.type, 'web');
+  assert.equal(resolveBrowserDestination('https://vscode.dev')?.type, 'web');
+});
+
+
+test('plain keywords like code, 2048, and dino route to real web search rather than simulated internal pages', () => {
+  assert.equal(resolveBrowserDestination('code')?.type, 'web');
+  assert.equal(resolveBrowserDestination('2048')?.type, 'web');
+  assert.equal(resolveBrowserDestination('dino')?.type, 'web');
+  assert.equal(resolveBrowserDestination('https://vscode.dev')?.type, 'web');
+});
+
+

@@ -109,11 +109,27 @@ export function resolvePublicAssetUrl(
  */
 export function normalizeBackendBaseUrl(raw?: string | null): string {
   const trimmed = String(raw || '').trim();
-  if (!trimmed) return '';
+  if (!trimmed || /\s/.test(trimmed)) return '';
+
+  let candidate = trimmed;
+  if (/^https?:\/\//i.test(candidate)) {
+    // Explicit http/https URL
+  } else if (/^(?:localhost|127\.0\.0\.1)(?::\d+)?(?:[/?#].*)?$/i.test(candidate)) {
+    candidate = `http://${candidate}`;
+  } else if (/^[a-z][a-z0-9+.-]*:/i.test(candidate)) {
+    // Reject non-http(s) schemes such as javascript:, data:, ftp:, file:
+    return '';
+  } else if (/^[a-z0-9-]+(?:\.[a-z0-9-]+)+(?::\d+)?(?:[/?#].*)?$/i.test(candidate)) {
+    candidate = `https://${candidate}`;
+  } else {
+    return '';
+  }
+
   try {
-    const parsed = new URL(trimmed);
+    const parsed = new URL(candidate);
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return '';
-    return `${parsed.origin}${parsed.pathname.replace(/\/+$/, '')}`;
+    if (!parsed.hostname) return '';
+    return parsed.origin;
   } catch {
     return '';
   }
@@ -256,12 +272,136 @@ export function isExplicitStaticModeQuery(): boolean {
   }
 }
 
+export interface BackendProbeOutcome {
+  ok: boolean;
+  blockedOrOffline: boolean;
+  coldStartLikely: boolean;
+}
+
+export interface BackendProbeTransitionInput {
+  hasRemoteBackend: boolean;
+  probe: BackendProbeOutcome;
+  attemptIndex: number;
+  maxWakeAttempts: number;
+  consecutiveBlockedCount: number;
+}
+
+export interface BackendProbeTransitionResult {
+  nextState: BackendConnectionState;
+  shouldContinueWaking: boolean;
+  nextConsecutiveBlockedCount: number;
+}
+
+/**
+ * Pure state-transition decision for probing the proxy backend.
+ * On static hosts with a remote companion server (GitHub Pages -> Render), cold starts
+ * take 20–45s; this keeps Chrome in `'waking'` (real proxy mode active, NOT fake serverless
+ * fallback) throughout the cold-start window, only falling back to `'unavailable'` after
+ * confirmed consecutive hard blocks (e.g. school Chromebook filter) or full wake exhaustion.
+ */
+export function decideBackendProbeTransition(
+  input: BackendProbeTransitionInput
+): BackendProbeTransitionResult {
+  const { hasRemoteBackend, probe, attemptIndex, maxWakeAttempts, consecutiveBlockedCount } = input;
+  if (probe.ok) {
+    return {
+      nextState: 'ready',
+      shouldContinueWaking: false,
+      nextConsecutiveBlockedCount: 0,
+    };
+  }
+
+  if (!hasRemoteBackend) {
+    return {
+      nextState: 'unavailable',
+      shouldContinueWaking: false,
+      nextConsecutiveBlockedCount: consecutiveBlockedCount + 1,
+    };
+  }
+
+  const hasMoreAttempts = attemptIndex + 1 < Math.max(1, maxWakeAttempts);
+  if (probe.blockedOrOffline) {
+    const nextBlocked = consecutiveBlockedCount + 1;
+    // Require 2 consecutive fast hard blocks (or wake exhaustion) before dropping real proxy mode
+    if (nextBlocked >= 2 || !hasMoreAttempts) {
+      return {
+        nextState: 'unavailable',
+        shouldContinueWaking: false,
+        nextConsecutiveBlockedCount: nextBlocked,
+      };
+    }
+    return {
+      nextState: 'waking',
+      shouldContinueWaking: true,
+      nextConsecutiveBlockedCount: nextBlocked,
+    };
+  }
+
+  if (hasMoreAttempts) {
+    return {
+      nextState: 'waking',
+      shouldContinueWaking: true,
+      nextConsecutiveBlockedCount: 0,
+    };
+  }
+
+  return {
+    nextState: 'unavailable',
+    shouldContinueWaking: false,
+    nextConsecutiveBlockedCount: 0,
+  };
+}
+
+export interface AutoReloadWakeInput {
+  prevState: BackendConnectionState;
+  nextState: BackendConnectionState;
+  staticNoBackend: boolean;
+  isProxyFrame: boolean;
+  bridgeReadyReceived: boolean;
+  hasProxyError: boolean;
+}
+
+/**
+ * Determines whether a proxied tab iframe should automatically reload when a remote
+ * companion proxy server (e.g. Render free tier) finishes waking up.
+ * If the iframe's onLoad fired on a cold-start 502/503 page, LINWIZE_PROXY_READY never
+ * arrived (`bridgeReadyReceived === false`), so reloading seamlessly restores the real site.
+ */
+export function shouldAutoReloadOnBackendWake(input: AutoReloadWakeInput): boolean {
+  if (input.staticNoBackend || !input.isProxyFrame) return false;
+  if (input.nextState !== 'ready' || input.prevState === 'ready') return false;
+  return input.hasProxyError || !input.bridgeReadyReceived;
+}
+
 let warmupTriggeredForBase = '';
+let keepAliveIntervalId: number | null = null;
+const RENDER_KEEP_ALIVE_INTERVAL_MS = 9 * 60 * 1000;
+
+function pingCompanionBackendOnce(backend: string, timeoutMs: number): Promise<boolean> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  return fetch(`${backend}/s/cfg`, {
+    mode: 'cors',
+    cache: 'no-store',
+    signal: controller.signal,
+  })
+    .then((res) => {
+      if (res.ok && (res.headers.get('content-type') || '').includes('application/json')) {
+        resetRuntimeBackendUnavailable();
+        return true;
+      }
+      return false;
+    })
+    .catch(() => false)
+    .finally(() => {
+      window.clearTimeout(timer);
+    });
+}
 
 /**
  * Fires a lightweight non-blocking ping to the companion proxy server on static hosting
  * (e.g. GitHub Pages -> Render) right at app boot so cold-starting free-tier servers begin
- * waking up before the user even opens Chrome.
+ * waking up before the user even opens Chrome, and keeps it warm while the tab stays visible.
  */
 export function warmupCompanionBackend(): void {
   if (typeof window === 'undefined' || isExplicitStaticModeQuery()) return;
@@ -269,24 +409,25 @@ export function warmupCompanionBackend(): void {
   if (!backend || warmupTriggeredForBase === backend) return;
   warmupTriggeredForBase = backend;
   try {
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), 35000);
-    fetch(`${backend}/s/cfg`, {
-      mode: 'cors',
-      cache: 'no-store',
-      signal: controller.signal,
-    })
-      .then((res) => {
-        if (res.ok && (res.headers.get('content-type') || '').includes('application/json')) {
-          resetRuntimeBackendUnavailable();
-        }
-      })
-      .catch(() => {
-        // Chrome's own probe handles waking/fallback state transitions
-      })
-      .finally(() => {
-        window.clearTimeout(timer);
-      });
+    void pingCompanionBackendOnce(backend, 45000).then((ok) => {
+      if (!ok && getConfiguredBackendBaseUrl() === backend && getBackendConnectionState() !== 'ready') {
+        window.setTimeout(() => {
+          if (getConfiguredBackendBaseUrl() === backend && getBackendConnectionState() !== 'ready') {
+            void pingCompanionBackendOnce(backend, 30000);
+          }
+        }, 3000);
+      }
+    });
+    if (keepAliveIntervalId !== null) {
+      window.clearInterval(keepAliveIntervalId);
+    }
+    keepAliveIntervalId = window.setInterval(() => {
+      if (isExplicitStaticModeQuery()) return;
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+      const activeBackend = getConfiguredBackendBaseUrl();
+      if (!activeBackend) return;
+      void pingCompanionBackendOnce(activeBackend, 15000);
+    }, RENDER_KEEP_ALIVE_INTERVAL_MS);
   } catch {
     // ignore
   }

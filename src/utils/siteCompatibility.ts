@@ -256,11 +256,13 @@ export function looksLikeBinaryPayload(bytes: Uint8Array | Buffer): boolean {
 export function normalizeProxiedContentType(
   pathname: string,
   upstreamContentType: string,
-  upstreamContentEncoding?: string | null
+  upstreamContentEncoding?: string | null,
+  reqSecFetchDest?: string | null
 ): string {
   const cleanPath = String(pathname || '').split(/[?#]/)[0].toLowerCase();
   const rawCt = String(upstreamContentType || '').trim();
   const baseCt = rawCt.split(';')[0].trim().toLowerCase();
+  const dest = String(reqSecFetchDest || '').trim().toLowerCase();
 
   // If the file is a pre-compressed .br/.gz/.unityweb asset served WITHOUT Content-Encoding,
   // it is raw compressed binary for Unity/Godot's JS decompressor — preserve binary MIME.
@@ -285,7 +287,12 @@ export function normalizeProxiedContentType(
     baseCt === 'text/plain';
 
   if (effectivePath.endsWith('.mjs') || effectivePath.endsWith('.js') || effectivePath.endsWith('.cjs')) {
-    if (isGenericCt || baseCt === 'application/x-javascript') {
+    if (
+      isGenericCt ||
+      baseCt === 'application/x-javascript' ||
+      baseCt === 'application/json' ||
+      (dest === 'script' && baseCt !== 'text/javascript' && baseCt !== 'application/javascript')
+    ) {
       return 'application/javascript; charset=utf-8';
     }
   }
@@ -798,6 +805,18 @@ export function rewriteJsModuleImports(
       return rewritten === spec ? match : `import${sep}${quote}${rewritten}${quote}`;
     }
   );
+
+  // 3. Vite / Rollup / Webpack `new URL("./chunk.js", import.meta.url)` relative asset/worker constructors
+  if (out.includes('import.meta.url')) {
+    out = out.replace(
+      /\bnew\s+URL\(\s*(["'])((?:\.\.?\/|\/)[^"'\s]+)\1\s*,\s*import\.meta\.url\s*\)/g,
+      (match, quote: string, spec: string) => {
+        if (isAlreadyProxiedOrInternalSpecifier(spec)) return match;
+        const rewritten = toProxyPathFn(spec, scriptUrl);
+        return rewritten === spec ? match : `new URL(${quote}${rewritten}${quote}, location.origin)`;
+      }
+    );
+  }
 
   return out;
 }
@@ -1553,6 +1572,43 @@ export function isPokiGameHost(rawUrl: string): boolean {
  * proxied localhost previews as local developer mode (which draws fake "A banner would be
  * displayed here" placeholders over live games).
  */
+/**
+ * Neutralizes classic JavaScript frame-busters (e.g. Stack Overflow's `top !== self ... throw top.location.replace(...)`)
+ * so proxied websites initialize normally inside the browser tab instead of wiping their own body or attempting to
+ * hijack the top-level desktop window.
+ */
+export function neutralizeFrameBusterJavaScript(code: string): string {
+  if (!code || (!code.includes('top') && !code.includes('framing is not allowed'))) {
+    return code;
+  }
+  if (
+    !/(?:window\.)?top\.location\b/i.test(code) &&
+    !/framing is not allowed/i.test(code)
+  ) {
+    return code;
+  }
+
+  // 1. Neutralize `top !== self` / `self !== top` / `window.top !== window` guards immediately preceding a frame-buster action
+  let out = code.replace(
+    /\b(?:(?:window\.)?top\s*!==?\s*(?:window\.)?(?:self|window)|(?:window\.)?(?:self|window)\s*!==?\s*(?:window\.)?top)\b/g,
+    (match, offset: number, full: string) => {
+      const lookahead = full.slice(offset, offset + 320);
+      if (/(?:window\.)?top\.location\b|framing is not allowed/i.test(lookahead)) {
+        return 'false';
+      }
+      return match;
+    }
+  );
+
+  // 2. Neutralize direct `top.location.replace(...)` / `top.location.assign(...)` calls as a second layer of defense
+  out = out.replace(
+    /\b(?:window\.)?top\.location\.(?:replace|assign)\s*\([^()]*\)/g,
+    '(void 0)'
+  );
+
+  return out;
+}
+
 export function patchGameSdkJavaScript(jsCode: string, upstreamUrl: string): string {
   if (!jsCode || !upstreamUrl) return jsCode;
   try {
@@ -2035,6 +2091,62 @@ export function resolveCloakedRelativeAssetUrl(
 }
 
 /**
+ * Chooses the best upstream base URL when a proxied ES module or bundler requests a bare
+ * relative asset under `/c/<filename>` (e.g. `/c/init.6086ecc1.chunk.js`).
+ * Browsers send `Referer` as the page URL (such as `https://www.chess.com/`), NOT the JS
+ * directory (`https://www.chess.com/r2/assets-chess/vite/`). For bare bundled chunk filenames
+ * without subdirectories, prefer `recentAssetBase` whenever it shares the same site/origin
+ * or when `refererBase` is missing/root-only.
+ */
+export function selectCloakedAssetBaseUrl(options: {
+  pathPart: string;
+  refererBase?: string;
+  recentAssetBase?: string;
+  recentOrigin?: string;
+}): string {
+  const cleanPath = String(options.pathPart || '').replace(/^\/+/, '');
+  const refererBase = String(options.refererBase || '').trim();
+  const recentAssetBase = String(options.recentAssetBase || '').trim();
+  const recentOrigin = String(options.recentOrigin || '').trim();
+
+  const isBareBundledChunk =
+    !cleanPath.includes('/') && /\.(?:m?js|css|map|wasm)(?:[?#]|$)/i.test(cleanPath);
+
+  if (isBareBundledChunk && recentAssetBase) {
+    try {
+      const assetUrl = new URL(recentAssetBase);
+      const assetHasSubdir = assetUrl.pathname.split('/').filter(Boolean).length > 0;
+      if (!refererBase) {
+        return recentAssetBase;
+      }
+      const refUrl = new URL(refererBase);
+      const refHost = refUrl.hostname.toLowerCase();
+      const assetHost = assetUrl.hostname.toLowerCase();
+      // Preserve GitHub's dedicated githubassets mapping when referer is github.com
+      if (refHost === 'github.com' || refHost === 'www.github.com') {
+        return refererBase;
+      }
+      const refRoot = refHost.split('.').slice(-2).join('.');
+      const assetRoot = assetHost.split('.').slice(-2).join('.');
+      const sameSite = refHost === assetHost || (Boolean(refRoot) && refRoot === assetRoot);
+      const refIsPageRoot = refUrl.pathname === '/' || !refUrl.pathname.includes('/assets');
+      if (assetHasSubdir && (sameSite || refIsPageRoot)) {
+        return recentAssetBase;
+      }
+    } catch {}
+  }
+
+  if (refererBase) return refererBase;
+  if (recentAssetBase && /\.(?:m?js|css|map|wasm)(?:[?#]|$)/i.test(cleanPath)) {
+    return recentAssetBase;
+  }
+  if (recentOrigin) {
+    return recentOrigin.endsWith('/') ? recentOrigin : `${recentOrigin}/`;
+  }
+  return '';
+}
+
+/**
  * Maps unambiguous upstream root-relative asset/API paths (such as YouTube's `/s/player/...`,
  * `/s/desktop/...`, `/s/search/...`, `/youtubei/...`, `/yts/...`, `/generate_204`) directly
  * to their authoritative upstream origin so they NEVER get misrouted to a previously visited
@@ -2056,8 +2168,301 @@ export function resolveKnownUpstreamAssetOrigin(reqPath: string): string | null 
   return null;
 }
 
+/**
+ * Rewrites URL values inside `<script type="importmap">` JSON payloads through the proxy
+ * so modern ES-module websites (CodePen, Three.js, JSPM, web apps) load dependencies cleanly.
+ */
+export function rewriteImportMapJson(
+  rawJson: string,
+  baseUrl: string,
+  toProxy: (absUrl: string) => string
+): string {
+  if (!rawJson || !rawJson.trim()) return rawJson;
+  try {
+    const parsed = JSON.parse(rawJson);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return rawJson;
 
+    const rewriteUrlValue = (val: string): string => {
+      const trimmed = val.trim();
+      if (!trimmed || /^(?:data:|blob:|javascript:)/i.test(trimmed)) return val;
+      if (trimmed.startsWith('/c/') || trimmed.startsWith('/proxy/')) return val;
+      if (!/^(?:https?:)?\/\/|^(?:\/|\.\/|\.\.\/)/i.test(trimmed)) return val;
+      try {
+        const abs = new URL(trimmed, baseUrl).toString();
+        if (!/^https?:\/\//i.test(abs)) return val;
+        return toProxy(abs);
+      } catch {
+        return val;
+      }
+    };
 
+    let mutated = false;
+    const rewriteMapObject = (obj: Record<string, unknown>) => {
+      for (const key of Object.keys(obj)) {
+        const v = obj[key];
+        if (typeof v === 'string') {
+          const next = rewriteUrlValue(v);
+          if (next !== v) {
+            obj[key] = next;
+            mutated = true;
+          }
+        }
+      }
+    };
 
+    if (parsed.imports && typeof parsed.imports === 'object' && !Array.isArray(parsed.imports)) {
+      rewriteMapObject(parsed.imports as Record<string, unknown>);
+    }
+    if (parsed.scopes && typeof parsed.scopes === 'object' && !Array.isArray(parsed.scopes)) {
+      const nextScopes: Record<string, unknown> = {};
+      for (const [scopeKey, scopeVal] of Object.entries(parsed.scopes as Record<string, unknown>)) {
+        const nextScopeKey = rewriteUrlValue(scopeKey);
+        if (nextScopeKey !== scopeKey) mutated = true;
+        if (scopeVal && typeof scopeVal === 'object' && !Array.isArray(scopeVal)) {
+          rewriteMapObject(scopeVal as Record<string, unknown>);
+        }
+        nextScopes[nextScopeKey] = scopeVal;
+      }
+      parsed.scopes = nextScopes;
+    }
+
+    return mutated ? JSON.stringify(parsed) : rawJson;
+  } catch {
+    return rawJson;
+  }
+}
+
+/**
+ * Unwraps click-tracking search result redirects from real Google (`/url?q=...`) and
+ * real Bing (`/ck/a?...&u=a1<base64url>`) so clicking search results opens the real
+ * destination website cleanly and immediately.
+ */
+export function unwrapSearchRedirectUrl(rawUrl: string): string {
+  if (!rawUrl || typeof rawUrl !== 'string') return rawUrl;
+  try {
+    const parsed = new URL(rawUrl);
+    const host = parsed.hostname.toLowerCase();
+    if (
+      /(?:^|\.)google\.[a-z.]+$/i.test(host) &&
+      (parsed.pathname === '/url' || parsed.pathname === '/aclk')
+    ) {
+      const dest =
+        parsed.searchParams.get('q') ||
+        parsed.searchParams.get('url') ||
+        parsed.searchParams.get('adurl') ||
+        '';
+      if (/^https?:\/\//i.test(dest)) return dest;
+    }
+    if (/(?:^|\.)bing\.com$/i.test(host) && parsed.pathname === '/ck/a') {
+      const uParam = parsed.searchParams.get('u') || '';
+      if (uParam.startsWith('a1') && uParam.length > 6) {
+        const b64 = uParam
+          .slice(2)
+          .replace(/-/g, '+')
+          .replace(/_/g, '/');
+        const padded = b64 + '='.repeat((4 - (b64.length % 4)) % 4);
+        const decoded =
+          typeof Buffer !== 'undefined'
+            ? Buffer.from(padded, 'base64').toString('utf8')
+            : atob(padded);
+        if (/^https?:\/\//i.test(decoded)) return decoded;
+      }
+    }
+  } catch {
+    // keep original URL
+  }
+  return rawUrl;
+}
+
+/**
+ * Detects whether an upstream search engine HTML response was actually blocked by a
+ * CAPTCHA, rate-limit, or JS-required gate (as opposed to returning the real search page).
+ */
+export function isRealSearchPageBlocked(
+  resolvedUrl: string,
+  status: number,
+  html: string
+): boolean {
+  if (status === 403 || status === 429 || status === 503 || status >= 500) return true;
+  if (/google\.[^/]+\/sorry\//i.test(resolvedUrl)) return true;
+  const sample = String(html || '').slice(0, 24000);
+  if (sample.length < 300) return true;
+  if (
+    /\/httpservice\/retry\/enablejs/i.test(sample) ||
+    /Please click <a[^>]*>here<\/a> if you are not redirected within a few seconds/i.test(sample) ||
+    /Our systems have detected unusual traffic/i.test(sample) ||
+    /g-recaptcha|cf-browser-verification|captcha-form/i.test(sample)
+  ) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Neutralizes Bing SERP inline client-side auto-reload and visibility-hiding scripts
+ * (`dmreloadlight` `_w.location.replace("?"+n)`, `ajaxserp` `location.replace(n+"&ajf=100")`,
+ * and HV `t.style.visibility="hidden"`) so Bing renders immediately on the first response
+ * without triggering a 5-second frame detach / reload loop inside the proxy.
+ */
+export function neutralizeBingClientReloadScript(scriptBody: string): string {
+  if (!scriptBody || typeof scriptBody !== 'string') return scriptBody;
+  let out = scriptBody;
+  if (out.includes('b_content')) {
+    out = out.replace(
+      /\(\s*([a-zA-Z_$][\w$]*)\.style\.visibility\s*=\s*["']hidden["']\s*\)/g,
+      '($1.style.visibility="visible")'
+    );
+  }
+  if (out.includes('dmreloadlight') || out.includes('location.replace("?"')) {
+    out = out.replace(
+      /\b(?:_w|window)\.location\.replace\(\s*["']\?["']\s*\+\s*[a-zA-Z_$][\w$]*\s*\)/g,
+      'void 0'
+    );
+  }
+  if (out.includes('ajaxserp') && out.includes('ajf=100')) {
+    out = out.replace(
+      /\b(?:(?:_w|window)\.)?location\.replace\(\s*[a-zA-Z_$][\w$]*\s*\+\s*["']&ajf=100["']\s*\)/g,
+      'void 0'
+    );
+  }
+  return out;
+}
+
+/**
+ * Returns true when a same-origin `reload` navigation targets a spoofed virtual SPA path
+ * (e.g. `/` or `/search?q=...` set via `history.replaceState`) rather than a real proxy
+ * route (`/c/...`, `/proxy/...`, `/api/...`). Intercepting these prevents `location.reload()`
+ * on a proxied website from accidentally reloading the host OS desktop inside the iframe.
+ */
+export function shouldInterceptVirtualPathReload(pathname: string): boolean {
+  const path = String(pathname || '/');
+  if (path.startsWith('/c/') || path.startsWith('/proxy/') || path.startsWith('/api/')) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Identifies Bing background widget / async telemetry sub-frame URLs (`/rewardsapp/`,
+ * `/images/sbi`, `/fd/ls/`, `/geolocation/`) that should never overwrite the browser tab's visible address bar.
+ */
+export function isBingBackgroundWidgetUrl(url: string): boolean {
+  return /bing\.com\/(?:rewardsapp\/|images\/sbi\b|fd\/ls\/|geolocation\/)/i.test(String(url || ''));
+}
+
+/**
+ * Decodes HTML named, decimal (`&#61;`), and hexadecimal (`&#x3D;`) character references inside
+ * URL-bearing HTML attributes before parsing with `new URL(...)` so query strings like
+ * `?sdkName&#x3D;js-sdk-client` are never split on `#`.
+ */
+export function decodeHtmlAttrEntities(val: string): string {
+  if (!val || typeof val !== 'string' || !val.includes('&')) return val;
+  return val.replace(/&(?:#x([0-9a-fA-F]{1,6})|#([0-9]{1,7})|(amp|quot|apos|lt|gt));/gi, (match, hex, dec, named) => {
+    if (named) {
+      switch (named.toLowerCase()) {
+        case 'amp':
+          return '&';
+        case 'quot':
+          return '"';
+        case 'apos':
+          return "'";
+        case 'lt':
+          return '<';
+        case 'gt':
+          return '>';
+        default:
+          return match;
+      }
+    }
+    const codePoint = hex ? parseInt(hex, 16) : parseInt(dec, 10);
+    if (!Number.isFinite(codePoint) || codePoint < 0x20 || codePoint > 0x10ffff || (codePoint >= 0xd800 && codePoint <= 0xdfff)) {
+      return match;
+    }
+    try {
+      return String.fromCodePoint(codePoint);
+    } catch {
+      return match;
+    }
+  });
+}
+
+export interface DocumentNavigationFetchMetadata {
+  isDocumentNavigation: boolean;
+  headers: Record<string, string>;
+  omitDefaultReferer: boolean;
+}
+
+/**
+ * Builds authentic top-level browser Fetch Metadata headers (`Sec-Fetch-Dest: document`,
+ * `Sec-Fetch-Mode: navigate`, `Sec-Fetch-Site`, `Sec-Fetch-User: ?1`, `Upgrade-Insecure-Requests: 1`)
+ * for proxied HTML document loads (including loads originating from our browser's `<iframe>` where the
+ * browser sends `Sec-Fetch-Dest: iframe`). Sites such as Instagram/Meta reject missing or `iframe`
+ * Fetch Metadata with server-side error shells (`PolarisErrorRoot`).
+ */
+export function buildDocumentNavigationFetchMetadata(
+  method: string,
+  targetUrl: string,
+  pageContextUrl?: string,
+  reqSecFetchDest?: string | null,
+  acceptHeader?: string | null
+): DocumentNavigationFetchMetadata {
+  const upperMethod = String(method || 'GET').toUpperCase();
+  const dest = String(reqSecFetchDest || '').trim().toLowerCase();
+  const accept = String(acceptHeader || '').toLowerCase();
+
+  let targetOrigin = '';
+  let targetPathname = '';
+  try {
+    const u = new URL(targetUrl);
+    targetOrigin = u.origin.toLowerCase();
+    targetPathname = u.pathname.toLowerCase();
+  } catch {
+    return { isDocumentNavigation: false, headers: {}, omitDefaultReferer: false };
+  }
+
+  const looksLikeNonHtmlAsset = /\.(?:m?js|cjs|css|png|jpe?g|gif|webp|avif|svg|ico|woff2?|ttf|otf|wasm|mp4|webm|mp3|ogg|wav|json|xml|map)$/i.test(
+    targetPathname
+  );
+
+  const isDocumentNavigation =
+    (upperMethod === 'GET' || upperMethod === 'HEAD') &&
+    !looksLikeNonHtmlAsset &&
+    (dest === 'document' ||
+      dest === 'iframe' ||
+      (dest === '' && accept.includes('text/html')));
+
+  if (!isDocumentNavigation) {
+    return { isDocumentNavigation: false, headers: {}, omitDefaultReferer: false };
+  }
+
+  let fetchSite: 'none' | 'same-origin' | 'cross-site' = 'none';
+  let hasExternalContext = false;
+  if (pageContextUrl) {
+    try {
+      const refUrl = new URL(pageContextUrl);
+      const refHost = refUrl.hostname.toLowerCase();
+      const isLocalPreview =
+        refHost === 'localhost' || refHost === '127.0.0.1' || refHost.endsWith('.run.app');
+      if (!isLocalPreview && (refUrl.protocol === 'http:' || refUrl.protocol === 'https:')) {
+        hasExternalContext = true;
+        fetchSite = refUrl.origin.toLowerCase() === targetOrigin ? 'same-origin' : 'cross-site';
+      }
+    } catch {}
+  }
+
+  const headers: Record<string, string> = {
+    'Sec-Fetch-Dest': 'document',
+    'Sec-Fetch-Mode': 'navigate',
+    'Sec-Fetch-Site': fetchSite,
+    'Sec-Fetch-User': '?1',
+    'Upgrade-Insecure-Requests': '1',
+  };
+
+  return {
+    isDocumentNavigation: true,
+    headers,
+    omitDefaultReferer: !hasExternalContext,
+  };
+}
 
 

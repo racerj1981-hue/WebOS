@@ -40,7 +40,7 @@ test('stepGameBarMetrics produces bounded realistic telemetry values', () => {
   assert.ok(sample.ram >= 22 && sample.ram <= 92);
 });
 
-test('detectActiveMediaSession identifies YouTube and Chrome windows cleanly', () => {
+test('detectActiveMediaSession identifies YouTube and Google Chrome browser windows cleanly', () => {
   const yt = detectActiveMediaSession([
     { id: 'w1', appId: 'explorer', title: 'File Explorer' },
     { id: 'w2', appId: 'browser', title: 'Rick Astley - Never Gonna Give You Up - YouTube - Google Chrome' },

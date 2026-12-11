@@ -23,34 +23,18 @@ export const Win11Logo: React.FC<IconProps> = ({ className = '', size = 20 }) =>
       aria-hidden="true"
     >
       <defs>
-        <linearGradient id={`win11-tl-${uid}`} x1="2" y1="2" x2="11.5" y2="11.5" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#6CE0FF" />
-          <stop offset="55%" stopColor="#35B8FA" />
-          <stop offset="100%" stopColor="#1B9BF0" />
-        </linearGradient>
-        <linearGradient id={`win11-tr-${uid}`} x1="12.5" y1="2" x2="22" y2="11.5" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#48C9FE" />
-          <stop offset="55%" stopColor="#1E9EEB" />
-          <stop offset="100%" stopColor="#0E84D8" />
-        </linearGradient>
-        <linearGradient id={`win11-bl-${uid}`} x1="2" y1="12.5" x2="11.5" y2="22" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#2DAEF6" />
-          <stop offset="55%" stopColor="#1088DF" />
-          <stop offset="100%" stopColor="#066FC7" />
-        </linearGradient>
-        <linearGradient id={`win11-br-${uid}`} x1="12.5" y1="12.5" x2="22" y2="22" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#1692E3" />
-          <stop offset="55%" stopColor="#0876CC" />
-          <stop offset="100%" stopColor="#005CB3" />
+        {/* Official Windows 11 24H2 seamless diagonal Fluent Blue gradient across all 4 panes */}
+        <linearGradient id={`win11-fluent-${uid}`} x1="2" y1="2" x2="22" y2="22" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#4CC2FF" />
+          <stop offset="46%" stopColor="#1A94E6" />
+          <stop offset="78%" stopColor="#0078D4" />
+          <stop offset="100%" stopColor="#005FB8" />
         </linearGradient>
       </defs>
-      <rect x="2" y="2" width="9.45" height="9.45" rx="0.65" fill={`url(#win11-tl-${uid})`} />
-      <rect x="12.55" y="2" width="9.45" height="9.45" rx="0.65" fill={`url(#win11-tr-${uid})`} />
-      <rect x="2" y="12.55" width="9.45" height="9.45" rx="0.65" fill={`url(#win11-bl-${uid})`} />
-      <rect x="12.55" y="12.55" width="9.45" height="9.45" rx="0.65" fill={`url(#win11-br-${uid})`} />
-      {/* Subtle Fluent glass specular edge along top panes */}
-      <rect x="2.35" y="2.35" width="8.75" height="0.7" rx="0.35" fill="#FFFFFF" fillOpacity="0.32" />
-      <rect x="12.9" y="2.35" width="8.75" height="0.7" rx="0.35" fill="#FFFFFF" fillOpacity="0.24" />
+      <rect x="2" y="2" width="9.35" height="9.35" rx="0.45" fill={`url(#win11-fluent-${uid})`} />
+      <rect x="12.65" y="2" width="9.35" height="9.35" rx="0.45" fill={`url(#win11-fluent-${uid})`} />
+      <rect x="2" y="12.65" width="9.35" height="9.35" rx="0.45" fill={`url(#win11-fluent-${uid})`} />
+      <rect x="12.65" y="12.65" width="9.35" height="9.35" rx="0.45" fill={`url(#win11-fluent-${uid})`} />
     </svg>
   );
 };
@@ -392,37 +376,37 @@ export const TaskViewIcon: React.FC<IconProps & { isDark?: boolean }> = ({
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={`select-none shrink-0 ${className}`} aria-hidden="true">
       <defs>
-        <linearGradient id={`tv-back-${uid}`} x1="2.5" y1="7.5" x2="15" y2="20.5" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor={isDark ? '#7B8594' : '#3C4047'} />
-          <stop offset="100%" stopColor={isDark ? '#545D6A' : '#1E2126'} />
+        <linearGradient id={`tv-back-${uid}`} x1="3" y1="8.5" x2="14.5" y2="20" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor={isDark ? '#707987' : '#585F6B'} />
+          <stop offset="100%" stopColor={isDark ? '#4B5360' : '#3A404A'} />
         </linearGradient>
-        <linearGradient id={`tv-front-${uid}`} x1="8.5" y1="3" x2="21.5" y2="16" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor={isDark ? '#F3F6FA' : '#E2E8F0'} stopOpacity={isDark ? '0.94' : '0.95'} />
-          <stop offset="100%" stopColor={isDark ? '#C3CDD9' : '#B9C4D2'} stopOpacity={isDark ? '0.86' : '0.9'} />
+        <linearGradient id={`tv-front-${uid}`} x1="9" y1="4" x2="20.5" y2="15.5" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor={isDark ? '#F5F8FC' : '#FFFFFF'} stopOpacity="0.96" />
+          <stop offset="100%" stopColor={isDark ? '#C5CFDC' : '#DCE4EF'} stopOpacity="0.92" />
         </linearGradient>
       </defs>
-      {/* Official Windows 11 Task View: solid dark bottom-left square + high-contrast frosted top-right square */}
+      {/* Official Windows 11 24H2 Task View: sleek slate back window + frosted crisp front window */}
       <rect
-        x="2.25"
-        y="7.75"
-        width="12.75"
-        height="12.75"
+        x="3.25"
+        y="8.25"
+        width="11.5"
+        height="11.5"
         rx="2"
         fill={`url(#tv-back-${uid})`}
       />
       <rect
-        x="8.75"
-        y="3.25"
-        width="12.75"
-        height="12.75"
+        x="9.25"
+        y="4.25"
+        width="11.5"
+        height="11.5"
         rx="2"
         fill={`url(#tv-front-${uid})`}
-        stroke={isDark ? 'rgba(255,255,255,0.45)' : 'rgba(66,76,92,0.42)'}
-        strokeWidth="0.9"
+        stroke={isDark ? 'rgba(255,255,255,0.42)' : 'rgba(66,76,92,0.34)'}
+        strokeWidth="0.85"
       />
       <path
-        d="M10.5 4.25h9.25"
-        stroke={isDark ? 'rgba(255,255,255,0.65)' : 'rgba(255,255,255,0.8)'}
+        d="M11 5.25h8"
+        stroke={isDark ? 'rgba(255,255,255,0.72)' : 'rgba(255,255,255,0.92)'}
         strokeWidth="0.7"
         strokeLinecap="round"
       />
@@ -1184,7 +1168,7 @@ export const Win11BatteryIcon: React.FC<IconProps & { level?: number; charging?:
   charging = false,
 }) => {
   const clamped = Math.max(5, Math.min(100, Math.round(level)));
-  const fillWidth = Number(((clamped / 100) * 8.6).toFixed(2));
+  const fillWidth = Number(((clamped / 100) * 7.8).toFixed(2));
   return (
     <svg
       width={size}
@@ -1195,10 +1179,10 @@ export const Win11BatteryIcon: React.FC<IconProps & { level?: number; charging?:
       className={`select-none shrink-0 ${className}`}
       aria-hidden="true"
     >
-      {/* Authentic Windows 11 Segoe Fluent horizontal battery glyph */}
-      <rect x="1.25" y="4.25" width="11.5" height="7.5" rx="1.6" stroke="currentColor" strokeWidth="1.15" />
-      <rect x="2.7" y="5.7" width={fillWidth} height="4.6" rx="0.7" fill="currentColor" />
-      <path d="M14.15 6.6V9.4" stroke="currentColor" strokeWidth="1.35" strokeLinecap="round" />
+      {/* Authentic Windows 11 Segoe Fluent horizontal battery glyph with clean inner margin */}
+      <rect x="1.25" y="4.35" width="11.5" height="7.3" rx="1.65" stroke="currentColor" strokeWidth="1.05" />
+      <rect x="3.1" y="6.15" width={fillWidth} height="3.7" rx="0.6" fill="currentColor" />
+      <path d="M14.2 6.75V9.25" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" />
       {charging && (
         <path
           d="M7.7 4.4L5.5 8.1H7.3L6.6 11.6L9.1 7.6H7.2L7.7 4.4Z"
@@ -1592,3 +1576,336 @@ export const renderAppIcon = (iconName: string, size = 28, className = '') => {
       return <ExplorerIcon size={size} className={className} />;
   }
 };
+
+/* ============================================================================
+ * Authentic Windows 11 24H2 Razor-Sharp Segoe Fluent 1.25px System Glyphs
+ * (Quick Settings tiles, Desktop Context Menu, Taskbar Context Menu)
+ * ============================================================================ */
+
+export const FluentBluetoothGlyph: React.FC<IconProps> = ({ className = '', size = 16 }) => (
+  <svg width={size} height={size} viewBox="0 0 16 16" fill="none" className={`shrink-0 ${className}`} aria-hidden="true">
+    <path
+      d="M4.25 4.75L11.5 11.25L8 14.25V1.75L11.5 4.75L4.25 11.25"
+      stroke="currentColor"
+      strokeWidth="1.2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </svg>
+);
+
+export const FluentDarkModeGlyph: React.FC<IconProps> = ({ className = '', size = 16 }) => (
+  <svg width={size} height={size} viewBox="0 0 16 16" fill="none" className={`shrink-0 ${className}`} aria-hidden="true">
+    <circle cx="8" cy="8" r="5.8" stroke="currentColor" strokeWidth="1.2" />
+    <path d="M8 2.2A5.8 5.8 0 0 1 8 13.8V2.2Z" fill="currentColor" />
+  </svg>
+);
+
+export const FluentEnergySaverGlyph: React.FC<IconProps> = ({ className = '', size = 16 }) => (
+  <svg width={size} height={size} viewBox="0 0 16 16" fill="none" className={`shrink-0 ${className}`} aria-hidden="true">
+    <path
+      d="M9.7 11.3H3.2C2.35 11.3 1.7 10.65 1.7 9.8V6.2C1.7 5.35 2.35 4.7 3.2 4.7H11.6C12.45 4.7 13.1 5.35 13.1 6.2V7.1"
+      stroke="currentColor"
+      strokeWidth="1.2"
+      strokeLinecap="round"
+    />
+    <path d="M14.4 6.9V9.1" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" />
+    <rect x="3.4" y="6.4" width="4.4" height="3.2" rx="0.5" fill="currentColor" />
+    {/* Windows 11 24H2 Energy Saver leaf badge */}
+    <path
+      d="M14.2 9.1C12.1 9.1 10.7 10.4 10.6 12.6C10.6 13.3 11.1 13.8 11.8 13.8C13.6 13.8 14.5 12.2 14.4 9.5C14.4 9.25 14.3 9.1 14.2 9.1Z"
+      fill="currentColor"
+    />
+    <path d="M10.1 14.2L12.6 11.5" stroke="currentColor" strokeWidth="1.1" strokeLinecap="round" />
+  </svg>
+);
+
+export const FluentNightLightGlyph: React.FC<IconProps> = ({ className = '', size = 16 }) => (
+  <svg width={size} height={size} viewBox="0 0 16 16" fill="none" className={`shrink-0 ${className}`} aria-hidden="true">
+    <path
+      d="M12.9 10.2A5.3 5.3 0 0 1 6.3 3.1A5.3 5.3 0 1 0 12.9 10.2Z"
+      stroke="currentColor"
+      strokeWidth="1.2"
+      strokeLinejoin="round"
+    />
+    <path
+      d="M11.2 2.4V4.2M10.3 3.3H12.1M13.3 5.3V6.5M12.7 5.9H13.9"
+      stroke="currentColor"
+      strokeWidth="1.1"
+      strokeLinecap="round"
+    />
+  </svg>
+);
+
+export const FluentAccessibilityGlyph: React.FC<IconProps> = ({ className = '', size = 16 }) => (
+  <svg width={size} height={size} viewBox="0 0 16 16" fill="none" className={`shrink-0 ${className}`} aria-hidden="true">
+    <circle cx="8" cy="8" r="6.3" stroke="currentColor" strokeWidth="1.15" />
+    <circle cx="8" cy="4.7" r="1.05" fill="currentColor" />
+    <path
+      d="M4.6 6.8H11.4M8 6.8V9.4M8 9.4L6.25 12.3M8 9.4L9.75 12.3"
+      stroke="currentColor"
+      strokeWidth="1.15"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </svg>
+);
+
+export const FluentAirplaneGlyph: React.FC<IconProps> = ({ className = '', size = 16 }) => (
+  <svg width={size} height={size} viewBox="0 0 16 16" fill="none" className={`shrink-0 ${className}`} aria-hidden="true">
+    <path
+      d="M14.2 8.2L9.4 6.6L9.4 2.7C9.4 2.1 8.8 1.6 8 1.6C7.2 1.6 6.6 2.1 6.6 2.7V6.6L1.8 8.2V9.5L6.6 8.6V12.1L4.9 13.2V14.2L8 13.4L11.1 14.2V13.2L9.4 12.1V8.6L14.2 9.5V8.2Z"
+      stroke="currentColor"
+      strokeWidth="1.15"
+      strokeLinejoin="round"
+    />
+  </svg>
+);
+
+export const FluentNearbyShareGlyph: React.FC<IconProps> = ({ className = '', size = 16 }) => (
+  <svg width={size} height={size} viewBox="0 0 16 16" fill="none" className={`shrink-0 ${className}`} aria-hidden="true">
+    <path d="M2.2 6.8L11.8 2.4L8.6 13.4L6.8 8.7L2.2 6.8Z" stroke="currentColor" strokeWidth="1.2" strokeLinejoin="round" />
+  </svg>
+);
+
+export const FluentLiveCaptionsGlyph: React.FC<IconProps> = ({ className = '', size = 16 }) => (
+  <svg width={size} height={size} viewBox="0 0 16 16" fill="none" className={`shrink-0 ${className}`} aria-hidden="true">
+    <rect x="1.6" y="3.1" width="12.8" height="9.8" rx="1.7" stroke="currentColor" strokeWidth="1.2" />
+    <path d="M4.2 7.1H7.5M9.1 7.1H11.8M4.2 9.6H6.2M7.8 9.6H11.8" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
+  </svg>
+);
+
+export const FluentCastGlyph: React.FC<IconProps> = ({ className = '', size = 16 }) => (
+  <svg width={size} height={size} viewBox="0 0 16 16" fill="none" className={`shrink-0 ${className}`} aria-hidden="true">
+    <path d="M2 5.2V4.1C2 3.25 2.65 2.6 3.5 2.6H12.5C13.35 2.6 14 3.25 14 4.1V11.1C14 11.95 13.35 12.6 12.5 12.6H9.8" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
+    <path d="M2 12.6H2.05M2 10.2A2.4 2.4 0 0 1 4.4 12.6M2 7.7A4.9 4.9 0 0 1 6.9 12.6" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
+  </svg>
+);
+
+export const FluentProjectGlyph: React.FC<IconProps> = ({ className = '', size = 16 }) => (
+  <svg width={size} height={size} viewBox="0 0 16 16" fill="none" className={`shrink-0 ${className}`} aria-hidden="true">
+    <rect x="1.6" y="3.1" width="8.8" height="6.8" rx="1.2" stroke="currentColor" strokeWidth="1.2" />
+    <path d="M6 12.6H12.8C13.65 12.6 14.3 11.95 14.3 11.1V6.2" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
+    <path d="M4.2 12.6H7.8" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
+  </svg>
+);
+
+export const FluentEditGlyph: React.FC<IconProps> = ({ className = '', size = 15 }) => (
+  <svg width={size} height={size} viewBox="0 0 16 16" fill="none" className={`shrink-0 ${className}`} aria-hidden="true">
+    <path
+      d="M11.15 2.35L13.65 4.85L5.2 13.3L2.2 13.8L2.7 10.8L11.15 2.35Z"
+      stroke="currentColor"
+      strokeWidth="1.2"
+      strokeLinejoin="round"
+    />
+    <path d="M9.6 3.9L12.1 6.4" stroke="currentColor" strokeWidth="1.15" />
+  </svg>
+);
+
+export const FluentSettingsGearGlyph: React.FC<IconProps> = ({ className = '', size = 15 }) => (
+  <svg width={size} height={size} viewBox="0 0 16 16" fill="none" className={`shrink-0 ${className}`} aria-hidden="true">
+    <circle cx="8" cy="8" r="2.25" stroke="currentColor" strokeWidth="1.2" />
+    <path
+      d="M6.7 1.85H9.3L9.7 3.45C10.1 3.6 10.48 3.82 10.82 4.1L12.4 3.55L13.7 5.8L12.45 6.92C12.52 7.27 12.55 7.63 12.55 8C12.55 8.37 12.52 8.73 12.45 9.08L13.7 10.2L12.4 12.45L10.82 11.9C10.48 12.18 10.1 12.4 9.7 12.55L9.3 14.15H6.7L6.3 12.55C5.9 12.4 5.52 12.18 5.18 11.9L3.6 12.45L2.3 10.2L3.55 9.08C3.48 8.73 3.45 8.37 3.45 8C3.45 7.63 3.48 7.27 3.55 6.92L2.3 5.8L3.6 3.55L5.18 4.1C5.52 3.82 5.9 3.6 6.3 3.45L6.7 1.85Z"
+      stroke="currentColor"
+      strokeWidth="1.15"
+      strokeLinejoin="round"
+    />
+  </svg>
+);
+
+export const FluentViewGlyph: React.FC<IconProps> = ({ className = '', size = 15 }) => (
+  <svg width={size} height={size} viewBox="0 0 16 16" fill="none" className={`shrink-0 ${className}`} aria-hidden="true">
+    <rect x="2" y="2" width="5.2" height="5.2" rx="1" stroke="currentColor" strokeWidth="1.2" />
+    <rect x="8.8" y="2" width="5.2" height="5.2" rx="1" stroke="currentColor" strokeWidth="1.2" />
+    <rect x="2" y="8.8" width="5.2" height="5.2" rx="1" stroke="currentColor" strokeWidth="1.2" />
+    <rect x="8.8" y="8.8" width="5.2" height="5.2" rx="1" stroke="currentColor" strokeWidth="1.2" />
+  </svg>
+);
+
+export const FluentSortGlyph: React.FC<IconProps> = ({ className = '', size = 15 }) => (
+  <svg width={size} height={size} viewBox="0 0 16 16" fill="none" className={`shrink-0 ${className}`} aria-hidden="true">
+    <path d="M5.2 2.4V13.4M5.2 2.4L2.9 4.7M5.2 2.4L7.5 4.7" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" />
+    <path d="M10.8 13.6V2.6M10.8 13.6L8.5 11.3M10.8 13.6L13.1 11.3" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>
+);
+
+export const FluentRefreshGlyph: React.FC<IconProps> = ({ className = '', size = 15 }) => (
+  <svg width={size} height={size} viewBox="0 0 16 16" fill="none" className={`shrink-0 ${className}`} aria-hidden="true">
+    <path d="M13.2 7.9A5.2 5.2 0 1 1 11.6 4.2" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
+    <path d="M11.9 2.1V4.5H9.5" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>
+);
+
+export const FluentNewGlyph: React.FC<IconProps> = ({ className = '', size = 15 }) => (
+  <svg width={size} height={size} viewBox="0 0 16 16" fill="none" className={`shrink-0 ${className}`} aria-hidden="true">
+    <circle cx="8" cy="8" r="6" stroke="currentColor" strokeWidth="1.2" />
+    <path d="M8 5V11M5 8H11" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
+  </svg>
+);
+
+export const FluentDisplayGlyph: React.FC<IconProps> = ({ className = '', size = 15 }) => (
+  <svg width={size} height={size} viewBox="0 0 16 16" fill="none" className={`shrink-0 ${className}`} aria-hidden="true">
+    <rect x="1.8" y="2.6" width="12.4" height="8.4" rx="1.4" stroke="currentColor" strokeWidth="1.2" />
+    <path d="M5.4 13.4H10.6M8 11V13.4" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
+  </svg>
+);
+
+export const FluentPersonalizeColorGlyph: React.FC<IconProps> = ({ className = '', size = 15 }) => (
+  <svg width={size} height={size} viewBox="0 0 16 16" fill="none" className={`shrink-0 ${className}`} aria-hidden="true">
+    <rect x="1.6" y="2.4" width="12.8" height="8.6" rx="1.6" fill="#0078D4" />
+    <path d="M1.6 8.4L5.4 5.5L8.9 8.2L11.4 6.2L14.4 8.7V9.4C14.4 10.3 13.7 11 12.8 11H3.2C2.3 11 1.6 10.3 1.6 9.4V8.4Z" fill="#50E6FF" />
+    <path d="M5.5 13.4H10.5M8 11V13.4" stroke="#6E7887" strokeWidth="1.25" strokeLinecap="round" />
+    <path d="M11.6 2.1L14.2 4.7L10.3 8.6L8.2 9.1L8.7 7L11.6 2.1Z" fill="#FFB900" stroke="#CA5010" strokeWidth="0.6" strokeLinejoin="round" />
+  </svg>
+);
+
+export const FluentSpotlightPhotoGlyph: React.FC<IconProps> = ({ className = '', size = 15 }) => (
+  <svg width={size} height={size} viewBox="0 0 16 16" fill="none" className={`shrink-0 ${className}`} aria-hidden="true">
+    <rect x="1.8" y="2.6" width="12.4" height="10.8" rx="1.7" fill="#0078D4" />
+    <circle cx="5.4" cy="6.1" r="1.3" fill="#FFF199" />
+    <path d="M2.2 11.9L6.4 8.2L9.3 10.6L11.5 8.8L13.8 11.9V12.2C13.8 12.8 13.3 13.2 12.7 13.2H3.3C2.7 13.2 2.2 12.8 2.2 12.2V11.9Z" fill="#6CE0FF" />
+  </svg>
+);
+
+export const FluentShowMoreGlyph: React.FC<IconProps> = ({ className = '', size = 15 }) => (
+  <svg width={size} height={size} viewBox="0 0 16 16" fill="none" className={`shrink-0 ${className}`} aria-hidden="true">
+    <rect x="2.2" y="2.6" width="11.6" height="10.8" rx="1.6" stroke="currentColor" strokeWidth="1.15" />
+    <path d="M4.6 6H11.4M4.6 8.6H9.6M4.6 11.2H8.2" stroke="currentColor" strokeWidth="1.15" strokeLinecap="round" />
+  </svg>
+);
+
+/* ============================================================================
+ * Official Windows 11 24H2 Full-Color Fluent 2 Settings Sidebar Category Icons
+ * ============================================================================ */
+
+export type Win11SettingsCategoryId =
+  | 'home'
+  | 'system'
+  | 'bluetooth'
+  | 'network'
+  | 'personalization'
+  | 'apps'
+  | 'accounts'
+  | 'time'
+  | 'gaming'
+  | 'accessibility'
+  | 'privacy'
+  | 'performance'
+  | 'update';
+
+export const Win11SettingsCategoryIcon: React.FC<{
+  category: Win11SettingsCategoryId;
+  size?: number;
+  className?: string;
+}> = ({ category, size = 17, className = '' }) => {
+  switch (category) {
+    case 'home':
+      return (
+        <svg width={size} height={size} viewBox="0 0 18 18" fill="none" className={`shrink-0 ${className}`} aria-hidden="true">
+          <path d="M3.2 8.2L9 3.1L14.8 8.2V14.5C14.8 15.1 14.3 15.6 13.7 15.6H4.3C3.7 15.6 3.2 15.1 3.2 14.5V8.2Z" fill="#32A8FF" />
+          <path d="M2 8.7L9 2.6L16 8.7" stroke="#0078D4" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+          <rect x="7.2" y="10.2" width="3.6" height="5.4" rx="0.8" fill="#005A9E" />
+        </svg>
+      );
+    case 'system':
+      return (
+        <svg width={size} height={size} viewBox="0 0 18 18" fill="none" className={`shrink-0 ${className}`} aria-hidden="true">
+          <rect x="2.2" y="3.2" width="13.6" height="9.2" rx="1.6" fill="#0078D4" />
+          <rect x="3.5" y="4.5" width="11" height="6.6" rx="0.8" fill="#50D2FF" />
+          <path d="M3.5 9.2L7.4 6.8L10.8 9.4L14.5 7.4V10.3C14.5 10.75 14.15 11.1 13.7 11.1H4.3C3.85 11.1 3.5 10.75 3.5 10.3V9.2Z" fill="#1D9BF0" />
+          <rect x="6.5" y="13.6" width="5" height="1.5" rx="0.75" fill="#6B7280" />
+          <rect x="8.2" y="12.2" width="1.6" height="1.8" fill="#6B7280" />
+        </svg>
+      );
+    case 'bluetooth':
+      return (
+        <svg width={size} height={size} viewBox="0 0 18 18" fill="none" className={`shrink-0 ${className}`} aria-hidden="true">
+          <rect x="2.4" y="1.8" width="13.2" height="14.4" rx="4.5" fill="#0078D4" />
+          <path d="M6.2 6.2L11.8 11.4L9 13.9V4.1L11.8 6.6L6.2 11.8" stroke="#FFFFFF" strokeWidth="1.45" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      );
+    case 'network':
+      return (
+        <svg width={size} height={size} viewBox="0 0 18 18" fill="none" className={`shrink-0 ${className}`} aria-hidden="true">
+          <circle cx="9" cy="9" r="6.8" fill="#0078D4" />
+          <ellipse cx="9" cy="9" rx="3.2" ry="6.6" stroke="#7CE5FF" strokeWidth="1.15" />
+          <path d="M2.5 9H15.5M3.5 5.8H14.5M3.5 12.2H14.5" stroke="#7CE5FF" strokeWidth="1.1" />
+        </svg>
+      );
+    case 'personalization':
+      return (
+        <svg width={size} height={size} viewBox="0 0 18 18" fill="none" className={`shrink-0 ${className}`} aria-hidden="true">
+          <path d="M9 2.2C5.1 2.2 2 5.1 2 8.7C2 12.3 5 15.2 8.8 15.2C10.1 15.2 10.9 14.3 10.9 13.3C10.9 12.8 10.7 12.4 10.4 12C10.1 11.7 10.3 11.1 10.8 11.1H12.3C14.3 11.1 16 9.5 16 7.5C16 4.5 12.9 2.2 9 2.2Z" fill="#0078D4" />
+          <circle cx="5.8" cy="7.6" r="1.2" fill="#FF6B6B" />
+          <circle cx="8.2" cy="5.2" r="1.2" fill="#FFD43B" />
+          <circle cx="11.4" cy="5.6" r="1.2" fill="#51CF66" />
+          <circle cx="13.2" cy="8.2" r="1.15" fill="#74C0FC" />
+        </svg>
+      );
+    case 'apps':
+      return (
+        <svg width={size} height={size} viewBox="0 0 18 18" fill="none" className={`shrink-0 ${className}`} aria-hidden="true">
+          <rect x="2.2" y="2.2" width="6" height="6" rx="1.4" fill="#0078D4" />
+          <rect x="9.8" y="2.2" width="6" height="6" rx="1.4" fill="#38BDF8" />
+          <rect x="2.2" y="9.8" width="6" height="6" rx="1.4" fill="#38BDF8" />
+          <rect x="9.8" y="9.8" width="6" height="6" rx="1.4" fill="#0284C7" />
+        </svg>
+      );
+    case 'accounts':
+      return (
+        <svg width={size} height={size} viewBox="0 0 18 18" fill="none" className={`shrink-0 ${className}`} aria-hidden="true">
+          <circle cx="9" cy="9" r="7" fill="#0078D4" />
+          <circle cx="9" cy="6.6" r="2.5" fill="#E0F4FF" />
+          <path d="M4.6 14.1C5.2 11.9 6.9 10.6 9 10.6C11.1 10.6 12.8 11.9 13.4 14.1" fill="#7CE5FF" />
+        </svg>
+      );
+    case 'time':
+      return (
+        <svg width={size} height={size} viewBox="0 0 18 18" fill="none" className={`shrink-0 ${className}`} aria-hidden="true">
+          <circle cx="9" cy="9" r="6.8" fill="#0078D4" />
+          <circle cx="9" cy="9" r="5.3" fill="#E8F6FF" />
+          <path d="M9 5.5V9.2L11.7 10.8" stroke="#005FB8" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      );
+    case 'gaming':
+      return (
+        <svg width={size} height={size} viewBox="0 0 18 18" fill="none" className={`shrink-0 ${className}`} aria-hidden="true">
+          <circle cx="9" cy="9" r="7" fill="#107C10" />
+          <path d="M5.4 5.4C7.5 6.8 10.5 9.6 12.4 12.6M12.6 5.4C10.5 6.8 7.5 9.6 5.6 12.6" stroke="#FFFFFF" strokeWidth="1.55" strokeLinecap="round" />
+        </svg>
+      );
+    case 'accessibility':
+      return (
+        <svg width={size} height={size} viewBox="0 0 18 18" fill="none" className={`shrink-0 ${className}`} aria-hidden="true">
+          <circle cx="9" cy="9" r="7" fill="#0078D4" />
+          <circle cx="9" cy="5.4" r="1.25" fill="#FFFFFF" />
+          <path d="M5.2 7.8H12.8M9 7.8V10.6M9 10.6L7.1 13.7M9 10.6L10.9 13.7" stroke="#FFFFFF" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      );
+    case 'privacy':
+      return (
+        <svg width={size} height={size} viewBox="0 0 18 18" fill="none" className={`shrink-0 ${className}`} aria-hidden="true">
+          <path d="M9 2L15 4.4V8.8C15 12.4 12.4 15.1 9 16.2C5.6 15.1 3 12.4 3 8.8V4.4L9 2Z" fill="#0078D4" />
+          <path d="M9 2L15 4.4V8.8C15 12.4 12.4 15.1 9 16.2V2Z" fill="#28A8EA" />
+          <path d="M6.4 9.1L8.1 10.8L11.8 7.1" stroke="#FFFFFF" strokeWidth="1.55" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      );
+    case 'performance':
+      return (
+        <svg width={size} height={size} viewBox="0 0 18 18" fill="none" className={`shrink-0 ${className}`} aria-hidden="true">
+          <circle cx="9" cy="9" r="7" fill="#0EA5E9" />
+          <path d="M9.9 3.6L5.7 9.6H8.9L8.1 14.4L12.3 8.4H9.1L9.9 3.6Z" fill="#FEF08A" />
+        </svg>
+      );
+    case 'update':
+      return (
+        <svg width={size} height={size} viewBox="0 0 18 18" fill="none" className={`shrink-0 ${className}`} aria-hidden="true">
+          <circle cx="9" cy="9" r="7" fill="#0078D4" />
+          <path d="M12.8 8.9A3.8 3.8 0 1 1 11.4 5.9" stroke="#FFFFFF" strokeWidth="1.5" strokeLinecap="round" />
+          <path d="M11.9 4.2V6.4H9.7" stroke="#FFFFFF" strokeWidth="1.45" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      );
+  }
+};
+

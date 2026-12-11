@@ -78,8 +78,8 @@ test('resolveGlassSurfaceProfile respects FPS boost and transparency overrides',
   assert.equal(resolveGlassSurfaceProfile({ glassMaterial: 'mica', reduceBlur: true }), 'solid');
 });
 
-test('Windows 11 starts with solid non-transparent surfaces by default', () => {
-  assert.equal(DEFAULT_SETTINGS.transparencyEnabled, false);
-  assert.equal(DEFAULT_SETTINGS.reduceBlur, true);
-  assert.equal(resolveGlassSurfaceProfile(DEFAULT_SETTINGS), 'solid');
+test('Windows 11 starts with authentic Mica and Acrylic transparency enabled by default', () => {
+  assert.equal(DEFAULT_SETTINGS.transparencyEnabled, true);
+  assert.equal(DEFAULT_SETTINGS.reduceBlur, false);
+  assert.equal(resolveGlassSurfaceProfile(DEFAULT_SETTINGS), 'mica');
 });

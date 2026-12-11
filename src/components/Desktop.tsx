@@ -58,7 +58,18 @@ import {
   shouldShowDesktopShortcutArrow,
   toggleUserDesktopShortcutId,
 } from '../utils/startMenuPins';
-import { renderAppIcon, WindowsShortcutArrowBadge } from './Win11Icons';
+import {
+  renderAppIcon,
+  WindowsShortcutArrowBadge,
+  FluentViewGlyph,
+  FluentSortGlyph,
+  FluentRefreshGlyph,
+  FluentNewGlyph,
+  FluentDisplayGlyph,
+  FluentPersonalizeColorGlyph,
+  FluentSpotlightPhotoGlyph,
+  FluentShowMoreGlyph,
+} from './Win11Icons';
 import { VirtualFileSystem, FSItem } from '../utils/fileSystem';
 import { TopSnapBarPhase } from '../utils/win11Shell';
 import { WindowFrame } from './WindowFrame';
@@ -952,7 +963,8 @@ export const Desktop: React.FC<DesktopProps> = ({
       return;
     }
     const managed = findManagedAppById(sc.id);
-    onLaunchApp(sc.appId, managed?.launchParams);
+    const launchParams = managed?.launchParams || (sc.launchUrl ? { url: sc.launchUrl } : undefined);
+    onLaunchApp(sc.appId, launchParams);
   };
 
   const handleShortcutDoubleClickRef = useRef(handleShortcutDoubleClick);
@@ -1455,7 +1467,7 @@ export const Desktop: React.FC<DesktopProps> = ({
                     className="w-full h-[20px] px-1 py-0 text-[11px] leading-[18px] text-center bg-white dark:bg-[#1e1e1e] text-neutral-900 dark:text-white rounded-[3px] border border-[var(--win-accent)] outline-none shadow-sm box-border"
                   />
                 ) : (
-                  <span className="text-white [text-shadow:0_1px_2px_rgba(0,0,0,0.92),0_0_4px_rgba(0,0,0,0.58),0_1px_1px_rgba(0,0,0,0.72)] leading-[15px] font-normal tracking-[-0.005em] line-clamp-2 px-0.5 pointer-events-none">
+                  <span className="text-white [text-shadow:0_1px_2px_rgba(0,0,0,0.78),0_0_1px_rgba(0,0,0,0.45)] leading-[15px] font-normal tracking-[-0.005em] line-clamp-2 px-0.5 pointer-events-none">
                     {displayName}
                   </span>
                 )}
@@ -1511,7 +1523,7 @@ export const Desktop: React.FC<DesktopProps> = ({
                         )}
                       </div>
                       <div className="w-full flex items-center justify-center overflow-hidden">
-                        <span className="text-white [text-shadow:0_1px_2px_rgba(0,0,0,0.92),0_0_4px_rgba(0,0,0,0.55)] leading-[14px] font-normal line-clamp-2 px-0.5 pointer-events-none">
+                        <span className="text-white [text-shadow:0_1px_2px_rgba(0,0,0,0.78),0_0_1px_rgba(0,0,0,0.45)] leading-[14px] font-normal line-clamp-2 px-0.5 pointer-events-none">
                           {displayName}
                         </span>
                       </div>
@@ -1587,7 +1599,11 @@ export const Desktop: React.FC<DesktopProps> = ({
               width: `${Math.max(120, bounds.width - 16)}px`,
               height: `${Math.max(120, bounds.height - 16)}px`,
             }}
-            className="pointer-events-none fixed z-30 rounded-[12px] border border-white/65 dark:border-white/25 bg-white/30 dark:bg-white/14 backdrop-blur-2xl shadow-[0_24px_60px_rgba(0,0,0,0.28),inset_0_1px_0_rgba(255,255,255,0.55)] ring-1 ring-black/[0.06] dark:ring-white/[0.08] transition-all duration-150 ease-[cubic-bezier(0.1,0.9,0.2,1)] win11-snap-preview"
+            className={`pointer-events-none fixed z-30 rounded-[8px] border transition-all duration-150 ease-[cubic-bezier(0.1,0.9,0.2,1)] win11-snap-preview ${
+              settings.transparencyEnabled
+                ? 'border-white/65 dark:border-white/25 bg-white/30 dark:bg-white/14 backdrop-blur-2xl shadow-[0_24px_60px_rgba(0,0,0,0.28),inset_0_1px_0_rgba(255,255,255,0.55)] ring-1 ring-black/[0.06] dark:ring-white/[0.08]'
+                : 'border-[var(--win-accent)]/70 bg-[#e8f2fc]/85 dark:bg-[#223447]/85 shadow-[0_18px_42px_rgba(0,0,0,0.24)]'
+            }`}
           />
         );
       })()}
@@ -1598,7 +1614,7 @@ export const Desktop: React.FC<DesktopProps> = ({
           {windowDragSnap.topBarPhase === 'expanded' || topBarSnapZone !== null ? (
             <div
               data-top-snap-bar="true"
-              className="px-2.5 py-2 rounded-b-[10px] border-x border-b border-[#d6d6d6] dark:border-[#3d3d3d] bg-[#f3f3f3] dark:bg-[#242424] shadow-[0_14px_34px_rgba(0,0,0,0.24)] flex items-center gap-2 win11-topbar-drop"
+              className="px-2.5 py-2 rounded-b-[10px] border-x border-b border-black/[0.085] dark:border-white/[0.10] win11-acrylic shadow-[0_14px_36px_rgba(0,0,0,0.22)] flex items-center gap-2 win11-topbar-drop"
             >
               {/* 50 / 50 Split */}
               <div className="flex gap-1 w-14 h-9 p-1 rounded-[6px] border border-neutral-300/75 dark:border-neutral-600/60 bg-black/[0.04] dark:bg-white/[0.05]">
@@ -1671,7 +1687,7 @@ export const Desktop: React.FC<DesktopProps> = ({
           ) : (
             <div
               data-top-snap-peek="true"
-              className="w-40 h-5 rounded-b-[10px] border-x border-b border-[#d6d6d6] dark:border-[#3d3d3d] bg-[#f3f3f3] dark:bg-[#242424] win11-acrylic shadow-md flex items-center justify-center pointer-events-none"
+              className="w-40 h-5 rounded-b-[10px] border-x border-b border-black/[0.085] dark:border-white/[0.10] win11-acrylic shadow-md flex items-center justify-center pointer-events-none"
             >
               <span className="w-8 h-1 rounded-full bg-neutral-400/70 dark:bg-neutral-500/70" />
             </div>
@@ -1697,7 +1713,7 @@ export const Desktop: React.FC<DesktopProps> = ({
               width: `${Math.max(240, bounds.width - 16)}px`,
               height: `${Math.max(200, bounds.height - 16)}px`,
             }}
-            className="fixed z-40 rounded-[12px] border border-[#dcdcdc] dark:border-[#383838] bg-[#f3f3f3] dark:bg-[#202020] shadow-[0_24px_64px_rgba(0,0,0,0.34)] flex flex-col p-4 win11-menu-pop text-neutral-900 dark:text-neutral-100"
+            className="fixed z-40 rounded-[12px] border border-black/[0.085] dark:border-white/[0.10] win11-acrylic shadow-[0_24px_64px_rgba(0,0,0,0.34)] flex flex-col p-4 win11-menu-pop text-neutral-900 dark:text-neutral-100"
           >
             <div className="flex items-center justify-between mb-3">
               <div>
@@ -1790,7 +1806,8 @@ export const Desktop: React.FC<DesktopProps> = ({
             win.appId === 'photos' ||
             win.appId === 'clock' ||
             win.appId === 'stickynotes' ||
-            win.appId === 'chat'
+            win.appId === 'chat' ||
+            win.appId === 'three3d'
           }
           animationsEnabled={!resolvePerformanceFlags(settings).reduceAnimations}
           accentColor={settings.accentColor}
@@ -1807,7 +1824,7 @@ export const Desktop: React.FC<DesktopProps> = ({
           data-desktop-context-menu="true"
           onClick={(e) => e.stopPropagation()}
           onMouseLeave={() => setActiveDesktopSubmenu(null)}
-          className="fixed w-[236px] p-1 rounded-[8px] border border-black/[0.09] dark:border-white/[0.11] win11-acrylic shadow-[0_16px_40px_rgba(0,0,0,0.20)] dark:shadow-[0_20px_48px_rgba(0,0,0,0.58)] z-50 text-[12.5px] flex flex-col gap-0.5 win11-menu-pop text-neutral-900 dark:text-neutral-100"
+          className="fixed w-[236px] p-1 rounded-[8px] border border-black/[0.085] dark:border-white/[0.10] win11-acrylic shadow-[0_18px_42px_rgba(0,0,0,0.20),0_2px_8px_rgba(0,0,0,0.08)] dark:shadow-[0_22px_50px_rgba(0,0,0,0.62)] z-50 text-[12.5px] flex flex-col gap-0.5 win11-menu-pop text-neutral-900 dark:text-neutral-100"
           style={{
             top: Math.min(contextMenu.y, window.innerHeight - 280),
             left: Math.min(contextMenu.x, window.innerWidth - 252),
@@ -1826,7 +1843,7 @@ export const Desktop: React.FC<DesktopProps> = ({
               }`}
             >
               <span className="flex items-center gap-2.5">
-                <LayoutGrid size={14} className="text-neutral-500 dark:text-neutral-400" />
+                <FluentViewGlyph size={15} className="text-neutral-600 dark:text-neutral-300" />
                 <span>View</span>
               </span>
               <ChevronRight size={13} className="text-neutral-400" />
@@ -1836,7 +1853,7 @@ export const Desktop: React.FC<DesktopProps> = ({
               <div
                 className={`absolute top-0 ${
                   contextMenu.x > window.innerWidth - 440 ? 'right-full mr-1' : 'left-full ml-1'
-                } w-52 p-1 rounded-[8px] border border-[#d6d6d6] dark:border-[#3d3d3d] win11-acrylic shadow-[0_14px_34px_rgba(0,0,0,0.22)] flex flex-col gap-0.5 z-50 win11-menu-pop`}
+                } w-52 p-1 rounded-[8px] border border-black/[0.085] dark:border-white/[0.10] win11-acrylic shadow-[0_16px_38px_rgba(0,0,0,0.20)] dark:shadow-[0_18px_42px_rgba(0,0,0,0.60)] flex flex-col gap-0.5 z-50 win11-menu-pop`}
               >
                 {(['large', 'medium', 'small'] as const).map((sz) => (
                   <button
@@ -1925,7 +1942,7 @@ export const Desktop: React.FC<DesktopProps> = ({
               }`}
             >
               <span className="flex items-center gap-2.5">
-                <ArrowUpDown size={14} className="text-neutral-500 dark:text-neutral-400" />
+                <FluentSortGlyph size={15} className="text-neutral-600 dark:text-neutral-300" />
                 <span>Sort by</span>
               </span>
               <ChevronRight size={13} className="text-neutral-400" />
@@ -1935,7 +1952,7 @@ export const Desktop: React.FC<DesktopProps> = ({
               <div
                 className={`absolute top-0 ${
                   contextMenu.x > window.innerWidth - 440 ? 'right-full mr-1' : 'left-full ml-1'
-                } w-44 p-1 rounded-[8px] border border-[#dcdcdc] dark:border-[#3d3d3d] bg-[#f9f9f9] dark:bg-[#2c2c2c] shadow-[0_14px_36px_rgba(0,0,0,0.24)] flex flex-col gap-0.5 z-50 win11-menu-pop`}
+                } w-44 p-1 rounded-[8px] border border-black/[0.085] dark:border-white/[0.10] win11-acrylic shadow-[0_16px_38px_rgba(0,0,0,0.20)] dark:shadow-[0_18px_42px_rgba(0,0,0,0.60)] flex flex-col gap-0.5 z-50 win11-menu-pop`}
               >
                 <button
                   type="button"
@@ -1975,7 +1992,7 @@ export const Desktop: React.FC<DesktopProps> = ({
             }}
             className="flex items-center gap-2.5 px-2.5 py-1.5 win11-menu-item text-left cursor-pointer"
           >
-            <RefreshCw size={14} className="text-neutral-500 dark:text-neutral-400" />
+            <FluentRefreshGlyph size={15} className="text-neutral-600 dark:text-neutral-300" />
             <span>Refresh</span>
           </button>
 
@@ -1994,7 +2011,7 @@ export const Desktop: React.FC<DesktopProps> = ({
               }`}
             >
               <span className="flex items-center gap-2.5">
-                <PlusCircle size={14} className="text-neutral-500 dark:text-neutral-400" />
+                <FluentNewGlyph size={15} className="text-neutral-600 dark:text-neutral-300" />
                 <span>New</span>
               </span>
               <ChevronRight size={13} className="text-neutral-400" />
@@ -2004,7 +2021,7 @@ export const Desktop: React.FC<DesktopProps> = ({
               <div
                 className={`absolute top-0 ${
                   contextMenu.x > window.innerWidth - 440 ? 'right-full mr-1' : 'left-full ml-1'
-                } w-48 p-1 rounded-[8px] border border-[#dcdcdc] dark:border-[#3d3d3d] bg-[#f9f9f9] dark:bg-[#2c2c2c] shadow-[0_14px_36px_rgba(0,0,0,0.24)] flex flex-col gap-0.5 z-50 win11-menu-pop`}
+                } w-48 p-1 rounded-[8px] border border-black/[0.085] dark:border-white/[0.10] win11-acrylic shadow-[0_16px_38px_rgba(0,0,0,0.20)] dark:shadow-[0_18px_42px_rgba(0,0,0,0.60)] flex flex-col gap-0.5 z-50 win11-menu-pop`}
               >
                 <button
                   type="button"
@@ -2046,7 +2063,7 @@ export const Desktop: React.FC<DesktopProps> = ({
             }}
             className="flex items-center gap-2.5 px-2.5 py-1.5 win11-menu-item text-left cursor-pointer"
           >
-            <Monitor size={14} className="text-neutral-500 dark:text-neutral-400" />
+            <FluentDisplayGlyph size={15} className="text-neutral-600 dark:text-neutral-300" />
             <span>Display settings</span>
           </button>
 
@@ -2060,7 +2077,7 @@ export const Desktop: React.FC<DesktopProps> = ({
             }}
             className="flex items-center gap-2.5 px-2.5 py-1.5 win11-menu-item text-left cursor-pointer"
           >
-            <Palette size={14} className="text-neutral-500 dark:text-neutral-400" />
+            <FluentPersonalizeColorGlyph size={15} />
             <span>Personalize</span>
           </button>
 
@@ -2079,7 +2096,7 @@ export const Desktop: React.FC<DesktopProps> = ({
             }}
             className="flex items-center gap-2.5 px-2.5 py-1.5 win11-menu-item text-left cursor-pointer"
           >
-            <Monitor size={14} className="text-sky-500" />
+            <FluentSpotlightPhotoGlyph size={15} />
             <span>Next desktop background</span>
           </button>
 
@@ -2093,7 +2110,7 @@ export const Desktop: React.FC<DesktopProps> = ({
             }}
             className="flex items-center gap-2.5 px-2.5 py-1.5 win11-menu-item text-left cursor-pointer"
           >
-            <Terminal size={14} className="text-neutral-500 dark:text-neutral-400" />
+            {renderAppIcon('terminal', 15)}
             <span>Open in Terminal</span>
           </button>
 
@@ -2112,7 +2129,7 @@ export const Desktop: React.FC<DesktopProps> = ({
               }`}
             >
               <span className="flex items-center gap-2.5">
-                <MoreHorizontal size={14} className="text-neutral-500 dark:text-neutral-400" />
+                <FluentShowMoreGlyph size={15} className="text-neutral-600 dark:text-neutral-300" />
                 <span>Show more options</span>
               </span>
               <span className="text-[10px] text-neutral-400">Shift+F10</span>
@@ -2122,7 +2139,7 @@ export const Desktop: React.FC<DesktopProps> = ({
               <div
                 className={`absolute bottom-0 ${
                   contextMenu.x > window.innerWidth - 440 ? 'right-full mr-1' : 'left-full ml-1'
-                } w-52 p-1 rounded-[8px] border border-[#dcdcdc] dark:border-[#3d3d3d] bg-[#f9f9f9] dark:bg-[#2c2c2c] shadow-[0_14px_36px_rgba(0,0,0,0.24)] flex flex-col gap-0.5 z-50 win11-menu-pop`}
+                } w-52 p-1 rounded-[8px] border border-black/[0.085] dark:border-white/[0.10] win11-acrylic shadow-[0_16px_38px_rgba(0,0,0,0.20)] dark:shadow-[0_18px_42px_rgba(0,0,0,0.60)] flex flex-col gap-0.5 z-50 win11-menu-pop`}
               >
                 <button
                   type="button"
@@ -2185,7 +2202,7 @@ export const Desktop: React.FC<DesktopProps> = ({
           data-shortcut-context-menu="true"
           onClick={(e) => e.stopPropagation()}
           onPointerDown={(e) => e.stopPropagation()}
-          className="fixed w-56 p-1 rounded-[8px] border border-[#dcdcdc] dark:border-[#3d3d3d] bg-[#f9f9f9] dark:bg-[#2c2c2c] shadow-[0_12px_32px_rgba(0,0,0,0.22)] z-50 text-xs flex flex-col gap-0.5 win11-menu-pop text-neutral-800 dark:text-neutral-100"
+          className="fixed w-56 p-1 rounded-[8px] border border-black/[0.085] dark:border-white/[0.10] win11-acrylic shadow-[0_16px_38px_rgba(0,0,0,0.20)] dark:shadow-[0_18px_44px_rgba(0,0,0,0.62)] z-50 text-xs flex flex-col gap-0.5 win11-menu-pop text-neutral-900 dark:text-neutral-100"
           style={{
             top: Math.min(shortcutContextMenu.y, window.innerHeight - 260),
             left: Math.min(shortcutContextMenu.x, window.innerWidth - 240),

@@ -403,10 +403,20 @@ export function isBotChallengePage(status: number, html: string): boolean {
       return true;
     }
   }
+  if (/You(?:['’]|&#39;|&#x27;|&rsquo;)ve been blocked by network security|whoa there, pardner/i.test(body)) {
+    return true;
+  }
   if (
-    /You['’]ve been blocked by network security|whoa there, pardner|Please wait a moment and try again.*reddit/i.test(
+    body.length < 30000 &&
+    /Click the button below to continue shopping|\/errors\/validateCaptcha|Enter the characters you see below/i.test(
       body
     )
+  ) {
+    return true;
+  }
+  if (
+    (status === 403 || status === 429 || status === 503 || body.length < 45000) &&
+    /Please wait a moment and try again.{0,120}reddit/i.test(body)
   ) {
     return true;
   }
@@ -420,7 +430,16 @@ export function isBotChallengePage(status: number, html: string): boolean {
       return true;
     }
   }
-  return /__cf_chl_rt_tk|cf_chl_opt|challenge-platform/i.test(body);
+  if (
+    body.length < 16000 &&
+    /window\.gokuProps\b|awsWafCookieDomainList|awswafintegration|\/challenge\.js["']/i.test(body)
+  ) {
+    return true;
+  }
+  if (/<title[^>]*>\s*(?:Just a moment\.\.\.|Attention Required! \| Cloudflare|Checking your browser)/i.test(body)) {
+    return true;
+  }
+  return body.length < 40000 && /__cf_chl_rt_tk|cf_chl_opt|challenge-platform/i.test(body);
 }
 
 export function parseBingSearchResults(html: string, limit = 10): SearchResultItem[] {

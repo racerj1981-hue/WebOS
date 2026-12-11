@@ -14,6 +14,9 @@ import {
   isGoogleSearchUrl,
   unwrapGoogleSearchResultUrl,
   cleanHydratedGoogleSearchHtml,
+  isChallengeProbeActive,
+  shouldCacheBridgeResult,
+  shouldEscalateSubresourceToChromiumBridge,
 } from './linwizeChromiumBridge';
 
 test('isSafeBridgeTargetUrl allows public HTTP(S) websites and blocks loopback, private, metadata, and non-HTTP schemes', () => {
@@ -87,6 +90,15 @@ test('shouldEscalateToChromiumBridge triggers on Turnstile/WAF/JS gates and skip
     false
   );
 
+  assert.equal(
+    shouldEscalateToChromiumBridge(
+      'https://scratch.mit.edu/',
+      429,
+      '<html><head><title>429 Too many requests</title></head><body><h1>Error 429 Too many requests</h1></body></html>'
+    ),
+    true
+  );
+
   // Never escalate private or loopback URLs
   assert.equal(
     shouldEscalateToChromiumBridge('http://127.0.0.1:3000/', 403, '<title>Just a moment...</title>'),
@@ -131,5 +143,90 @@ test('cleanHydratedGoogleSearchHtml strips duplicate xjs runtime scripts, unwrap
   assert.equal(cleaned.includes('window.google={}'), false);
   assert.equal(cleaned.includes('href="https://en.wikipedia.org/wiki/Windows_11"'), true);
   assert.equal(cleaned.includes('data-linwize-google-srp="true"'), true);
+});
+
+test('isChallengeProbeActive, shouldCacheBridgeResult, and AWS WAF escalation detect gokuProps and 202 shells', () => {
+  const awsWafShell =
+    '<!DOCTYPE html><html><head><script>window.gokuProps={key:"abc"};window.awsWafCookieDomainList=["espn.com"];</script><script src="https://token.awswaf.com/challenge.js"></script></head><body></body></html>';
+
+  assert.equal(shouldEscalateToChromiumBridge('https://www.espn.com/', 202, awsWafShell), true);
+  assert.equal(shouldEscalateToChromiumBridge('https://www.espn.com/', 200, awsWafShell), true);
+  assert.equal(shouldCacheBridgeResult(202, awsWafShell), false);
+  assert.equal(shouldCacheBridgeResult(200, awsWafShell), false);
+
+  const realPage =
+    '<!DOCTYPE html><html><head><title>ESPN - Serving Sports Fans</title></head><body><main><h1>Top Headlines</h1>' +
+    '<p>Live scores and breaking sports news.</p>'.repeat(25) +
+    '</main></body></html>';
+  assert.equal(shouldCacheBridgeResult(200, realPage), true);
+
+  assert.equal(
+    isChallengeProbeActive(
+      {
+        finalUrl: 'https://www.espn.com/',
+        title: '',
+        textLen: 0,
+        htmlLen: 2100,
+        hasSearchResults: false,
+        hasChallengeMarker: false,
+      },
+      202
+    ),
+    true
+  );
+  assert.equal(
+    isChallengeProbeActive(
+      {
+        finalUrl: 'https://www.espn.com/',
+        title: 'ESPN',
+        textLen: 1850,
+        htmlLen: 95000,
+        hasSearchResults: false,
+        hasChallengeMarker: false,
+      },
+      200
+    ),
+    false
+  );
+
+  // Real 200 OK Cloudflare-proxied pages (e.g. Stack Overflow) include passive /cdn-cgi/challenge-platform/scripts/jsd/
+  const realCloudflareProxiedPage =
+    '<!DOCTYPE html><html><head><title>Newest Questions - Stack Overflow</title></head><body><main><h1>Newest Questions</h1>' +
+    '<article class="s-post-summary">Question content and answers.</article>'.repeat(800) +
+    '<script src="/cdn-cgi/challenge-platform/scripts/jsd/main.js"></script></main></body></html>';
+  assert.equal(shouldEscalateToChromiumBridge('https://stackoverflow.com/questions', 200, realCloudflareProxiedPage), false);
+  assert.equal(shouldCacheBridgeResult(200, realCloudflareProxiedPage), true);
+});
+
+test('shouldEscalateSubresourceToChromiumBridge escalates 403/429/503 public CSS/JS/font/image CDNs while blocking private hosts and document requests', () => {
+  assert.equal(
+    shouldEscalateSubresourceToChromiumBridge('https://cdn.sstatic.net/Shared/stacks.css', 403, 'text/html', 'style'),
+    true
+  );
+  assert.equal(
+    shouldEscalateSubresourceToChromiumBridge('https://cdn.sstatic.net/Js/stub.en.js', 403, 'text/html', 'script'),
+    true
+  );
+  assert.equal(
+    shouldEscalateSubresourceToChromiumBridge('https://www.chess.com/r2/assets-chess/vite/vendors/vue.js', 403, 'text/html', ''),
+    true
+  );
+  assert.equal(
+    shouldEscalateSubresourceToChromiumBridge('https://cdn.sstatic.net/Shared/stacks.css', 200, 'text/css', 'style'),
+    false
+  );
+  assert.equal(
+    shouldEscalateSubresourceToChromiumBridge('https://stackoverflow.com/questions', 403, 'text/html', 'document'),
+    false
+  );
+  // Strict SSRF check on private/loopback URLs
+  assert.equal(
+    shouldEscalateSubresourceToChromiumBridge('http://127.0.0.1:3000/app.css', 403, 'text/html', 'style'),
+    false
+  );
+  assert.equal(
+    shouldEscalateSubresourceToChromiumBridge('http://169.254.169.254/latest/meta-data/app.js', 403, 'text/html', 'script'),
+    false
+  );
 });
 

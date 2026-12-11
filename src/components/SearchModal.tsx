@@ -218,12 +218,12 @@ export const SearchModal: React.FC<SearchModalProps> = ({
   };
 
   const micaBg = isDark
-    ? 'bg-[#242424] border-[#383838] text-neutral-100 shadow-[0_28px_64px_-12px_rgba(0,0,0,0.74)]'
-    : 'bg-[#f3f3f3] border-[#dcdcdc] text-neutral-900 shadow-[0_26px_60px_-12px_rgba(0,0,0,0.22)]';
+    ? 'win11-acrylic border-white/[0.10] text-neutral-100 shadow-[0_28px_64px_-12px_rgba(0,0,0,0.74)]'
+    : 'win11-acrylic border-black/[0.085] text-neutral-900 shadow-[0_26px_60px_-12px_rgba(0,0,0,0.22)]';
 
   const cardSurface = isDark
-    ? 'bg-[#2d2d2d] border-[#3a3a3a]'
-    : 'bg-white border-[#e5e5e5]';
+    ? 'bg-white/[0.055] border-white/[0.08]'
+    : 'bg-white/82 border-black/[0.065]';
 
   const scopeTabs: { id: 'all' | 'apps' | 'docs' | 'settings' | 'web'; label: string }[] = [
     { id: 'all', label: 'All' },

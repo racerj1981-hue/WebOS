@@ -36,10 +36,10 @@ export const AltTabOverlay: React.FC<AltTabOverlayProps> = ({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className={`max-w-[82vw] px-5 py-4 rounded-[8px] border win11-acrylic shadow-[0_24px_60px_rgba(0,0,0,0.34)] win11-menu-pop ${
+        className={`max-w-[82vw] px-5 py-4 rounded-[8px] border win11-acrylic win11-menu-pop ${
           isDark
-            ? 'bg-[#242424]/90 border-white/[0.09] text-neutral-100 shadow-[0_24px_60px_rgba(0,0,0,0.68),inset_0_1px_0_rgba(255,255,255,0.06)]'
-            : 'bg-[#f3f3f3]/90 border-black/[0.08] text-neutral-900 shadow-[0_24px_60px_rgba(0,0,0,0.22),inset_0_1px_0_rgba(255,255,255,0.74)]'
+            ? 'bg-[#242424] border-[#383838] text-neutral-100 shadow-[0_24px_60px_rgba(0,0,0,0.68)]'
+            : 'bg-[#f3f3f3] border-[#dcdcdc] text-neutral-900 shadow-[0_24px_60px_rgba(0,0,0,0.22)]'
         }`}
       >
         {windows.length === 0 ? (
@@ -69,11 +69,11 @@ export const AltTabOverlay: React.FC<AltTabOverlayProps> = ({
                   className={`w-44 p-2.5 rounded-[6px] border flex flex-col gap-2 text-left transition-colors duration-75 cursor-pointer ${
                     isSelected
                       ? isDark
-                        ? 'bg-white/[0.11]'
-                        : 'bg-white/95'
+                        ? 'bg-[#323232]'
+                        : 'bg-white'
                       : isDark
-                      ? 'bg-white/[0.04] border-white/[0.08] hover:bg-white/[0.08]'
-                      : 'bg-white/70 border-black/[0.06] hover:bg-white/90'
+                      ? 'bg-[#2b2b2b] border-[#3d3d3d] hover:bg-[#323232]'
+                      : 'bg-white border-[#e5e5e5] hover:bg-[#fafafa]'
                   }`}
                 >
                   <div className="flex items-center gap-2 min-w-0">
@@ -85,8 +85,8 @@ export const AltTabOverlay: React.FC<AltTabOverlayProps> = ({
                   <div
                     className={`h-24 rounded-[4px] border flex flex-col items-center justify-center gap-1.5 relative overflow-hidden ${
                       isDark
-                        ? 'bg-[#171717]/90 border-white/[0.06]'
-                        : 'bg-[#f8f9fb] border-black/[0.06]'
+                        ? 'bg-[#1c1c1c] border-[#383838]'
+                        : 'bg-[#f5f5f5] border-[#e5e5e5]'
                     }`}
                   >
                     {renderAppIcon(win.iconName, 36)}

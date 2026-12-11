@@ -42,7 +42,8 @@ export function normalizeStartPinnedNames(raw: unknown): string[] {
   const out: string[] = [];
   for (const item of raw) {
     if (typeof item === 'string') {
-      const trimmed = item.trim();
+      const rawTrimmed = item.trim();
+      const trimmed = rawTrimmed === 'DuckDuckGo' ? 'Google Chrome' : rawTrimmed;
       if (trimmed && trimmed !== 'InvisiProxy LTS' && !seen.has(trimmed)) {
         seen.add(trimmed);
         out.push(trimmed);

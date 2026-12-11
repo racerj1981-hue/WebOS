@@ -68,12 +68,12 @@ export const WidgetsFlyout: React.FC<WidgetsFlyoutProps> = ({
   if (!isOpen) return null;
 
   const micaBg = isDark
-    ? 'bg-[#242424] border-[#383838] text-neutral-100 shadow-[0_26px_60px_-12px_rgba(0,0,0,0.72)]'
-    : 'bg-[#f3f3f3] border-[#dcdcdc] text-neutral-900 shadow-[0_24px_56px_-12px_rgba(0,0,0,0.22)]';
+    ? 'win11-acrylic border-white/[0.10] text-neutral-100 shadow-[0_26px_60px_-12px_rgba(0,0,0,0.72)]'
+    : 'win11-acrylic border-black/[0.085] text-neutral-900 shadow-[0_24px_56px_-12px_rgba(0,0,0,0.22)]';
 
   const cardBg = isDark
     ? 'bg-white/[0.055] border-white/[0.08]'
-    : 'bg-white/84 border-black/[0.06] shadow-[0_1px_3px_rgba(0,0,0,0.03)]';
+    : 'bg-white/82 border-black/[0.065] shadow-[0_1px_2px_rgba(0,0,0,0.04)]';
 
   const accentFill = isDark ? '#60CDFF' : 'var(--win-accent)';
   const accentTextClass = isDark ? 'text-[#111111]' : 'text-white';
@@ -117,7 +117,7 @@ export const WidgetsFlyout: React.FC<WidgetsFlyoutProps> = ({
       onClick={(e) => e.stopPropagation()}
       onPointerDown={(e) => e.stopPropagation()}
       style={{ bottom: 'var(--win-flyout-bottom, 56px)' }}
-      className={`fixed top-3 left-3 w-96 max-w-[95vw] rounded-[10px] border p-5 z-40 flex flex-col gap-3.5 overflow-y-auto win11-flyout-left ${micaBg}`}
+      className={`fixed top-3 left-3 w-96 max-w-[95vw] rounded-[8px] border p-5 z-40 flex flex-col gap-3.5 overflow-y-auto win11-flyout-left ${micaBg}`}
     >
       {/* Header */}
       <div className="flex items-center justify-between">
@@ -138,7 +138,7 @@ export const WidgetsFlyout: React.FC<WidgetsFlyoutProps> = ({
       </div>
 
       {/* Weather Widget with °F / °C toggle & hourly forecast */}
-      <div className="p-4 rounded-[10px] border border-black/[0.06] dark:border-white/[0.1] bg-gradient-to-br from-[#e4f2ff]/92 via-[#f5faff]/90 to-white/90 dark:from-[#163150]/88 dark:via-[#1b293b]/88 dark:to-[#212630]/88 flex flex-col gap-3 shadow-[0_2px_8px_rgba(0,0,0,0.04)]">
+      <div className="p-4 rounded-[8px] border border-[#d6e4f0] dark:border-[#2c435c] bg-gradient-to-br from-[#e7f3ff] via-[#f4f9ff] to-white dark:from-[#1b334f] dark:via-[#202d3d] dark:to-[#262b33] flex flex-col gap-3 shadow-[0_1px_3px_rgba(0,0,0,0.04)]">
         <div className="flex items-center justify-between">
           <div>
             <div className="flex items-center gap-2">
@@ -147,7 +147,7 @@ export const WidgetsFlyout: React.FC<WidgetsFlyoutProps> = ({
                 type="button"
                 data-testid="weather-unit-toggle"
                 onClick={() => setUnit(saveWeatherUnit(unit === 'F' ? 'C' : 'F'))}
-                className="px-1.5 py-0.5 rounded-[4px] bg-black/[0.06] dark:bg-white/[0.12] text-[10px] font-semibold cursor-pointer hover:brightness-95"
+                className="px-1.5 py-0.5 rounded-[4px] bg-black/[0.07] dark:bg-white/[0.12] text-[10px] font-semibold cursor-pointer hover:brightness-95"
                 title="Switch °F / °C"
               >
                 °{unit}
@@ -164,7 +164,7 @@ export const WidgetsFlyout: React.FC<WidgetsFlyoutProps> = ({
         </div>
         <div className="grid grid-cols-4 gap-1.5 pt-2.5 border-t border-black/[0.06] dark:border-white/[0.08] text-center">
           {hourlyForecast.map((slot) => (
-            <div key={slot.hour} className="py-1 rounded-[6px] bg-white/65 dark:bg-white/[0.06]">
+            <div key={slot.hour} className="py-1 rounded-[6px] bg-white dark:bg-[#2b3440] border border-black/[0.05] dark:border-white/[0.06]">
               <div className="text-[10px] text-neutral-500 dark:text-neutral-400">{slot.hour}</div>
               <div className="text-xs font-semibold tabular-nums mt-0.5">{toDisplayTemp(slot.f)}°</div>
             </div>
@@ -173,7 +173,7 @@ export const WidgetsFlyout: React.FC<WidgetsFlyoutProps> = ({
       </div>
 
       {/* Microsoft To Do Interactive Widget */}
-      <div className={`p-3.5 rounded-[10px] border flex flex-col gap-2 ${cardBg}`} data-testid="widgets-todo-card">
+      <div className={`p-3.5 rounded-[8px] border flex flex-col gap-2 ${cardBg}`} data-testid="widgets-todo-card">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2 text-xs font-semibold text-neutral-600 dark:text-neutral-300">
             <CheckSquare size={14} style={{ color: accentFill }} />
@@ -191,7 +191,7 @@ export const WidgetsFlyout: React.FC<WidgetsFlyoutProps> = ({
             onChange={(e) => setTodoDraft(e.target.value)}
             placeholder="Add a task..."
             aria-label="Add a to-do task"
-            className="flex-1 px-2.5 py-1 rounded-[4px] border border-black/[0.1] dark:border-white/[0.1] bg-white/85 dark:bg-[#1f1f1f]/80 text-xs outline-none win11-input-focus"
+            className="flex-1 px-2.5 py-1 rounded-[4px] border border-[#d6d6d6] dark:border-[#454545] bg-white dark:bg-[#1f1f1f] text-xs outline-none win11-input-focus"
           />
           <button
             type="submit"

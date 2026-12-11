@@ -1291,17 +1291,17 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
     <div
       data-testid="win11-local-chat-app"
       className={`w-full h-full flex flex-col select-none font-sans overflow-hidden ${
-        isDark ? 'bg-[#1c1c1e] text-[#f3f4f6]' : 'bg-[#f3f5f8] text-[#111827]'
+        isDark ? 'bg-[#202020] text-[#f3f3f3]' : 'bg-[#f3f3f3] text-[#1a1a1a]'
       }`}
     >
-      {/* 1. Windows 11 Seamless Mica Titlebar */}
+      {/* 1. Windows 11 Seamless Titlebar */}
       <div
         onPointerDown={startWindowDrag}
         onDoubleClick={toggleMaximize}
         className={`h-[38px] pl-3.5 pr-[140px] flex items-center justify-between gap-3 shrink-0 cursor-default border-b ${
           isDark
-            ? 'bg-[#202022] border-white/[0.07]'
-            : 'bg-[#eff2f6] border-black/[0.07]'
+            ? 'bg-[#202020] border-[#383838]'
+            : 'bg-[#f3f3f3] border-[#e5e5e5]'
         }`}
       >
         <div className="flex items-center gap-2 min-w-0">
@@ -1320,10 +1320,10 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
         <div className="flex-1 overflow-y-auto flex items-center justify-center p-6 select-text">
           <div
             data-testid="local-chat-auth-gate"
-            className={`w-full max-w-[420px] rounded-xl border p-6 sm:p-7 flex flex-col gap-5 ${
+            className={`w-full max-w-[420px] rounded-[8px] border p-6 sm:p-7 flex flex-col gap-5 shadow-xs ${
               isDark
-                ? 'bg-[#252629] border-white/[0.09]'
-                : 'bg-white border-black/[0.09]'
+                ? 'bg-[#2b2b2b] border-[#383838]'
+                : 'bg-white border-[#e5e5e5]'
             }`}
           >
             <div className="flex items-center gap-3">
@@ -1342,8 +1342,8 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
             <div
               role="tablist"
               aria-label="Account mode"
-              className={`grid grid-cols-2 p-1 rounded-lg ${
-                isDark ? 'bg-[#1c1c1e]' : 'bg-[#f1f3f6]'
+              className={`grid grid-cols-2 p-1 rounded-[6px] border ${
+                isDark ? 'bg-[#202020] border-[#383838]' : 'bg-[#f3f3f3] border-[#e5e5e5]'
               }`}
             >
               <button
@@ -1354,11 +1354,11 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
                   setAuthTab('signin');
                   setAuthError(null);
                 }}
-                className={`py-2 px-3 rounded-md text-[13px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                className={`py-2 px-3 rounded-[4px] text-[13px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
                   authTab === 'signin'
                     ? isDark
-                      ? 'bg-[#32343a] text-white'
-                      : 'bg-white text-[#111827] shadow-2xs'
+                      ? 'bg-[#333333] text-white shadow-2xs'
+                      : 'bg-white text-[#1a1a1a] shadow-2xs'
                     : 'opacity-70 hover:opacity-100'
                 }`}
               >
@@ -1372,11 +1372,11 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
                   setAuthTab('signup');
                   setAuthError(null);
                 }}
-                className={`py-2 px-3 rounded-md text-[13px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                className={`py-2 px-3 rounded-[4px] text-[13px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
                   authTab === 'signup'
                     ? isDark
-                      ? 'bg-[#32343a] text-white'
-                      : 'bg-white text-[#111827] shadow-2xs'
+                      ? 'bg-[#333333] text-white shadow-2xs'
+                      : 'bg-white text-[#1a1a1a] shadow-2xs'
                     : 'opacity-70 hover:opacity-100'
                 }`}
               >

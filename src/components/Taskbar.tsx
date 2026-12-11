@@ -22,6 +22,7 @@ import {
   Win11BatteryIcon,
   Win11NotificationBellIcon,
   SearchHighlightsIcon,
+  FluentSettingsGearGlyph,
 } from './Win11Icons';
 import { handleFluentRevealMove } from '../utils/fluentHover';
 import { APPS } from '../utils/constants';
@@ -717,11 +718,11 @@ export const Taskbar: React.FC<TaskbarProps> = ({
     : 'win11-acrylic win11-taskbar-surface border-t border-black/[0.075] text-neutral-900';
 
   const flyoutPopoverBg = isDark
-    ? 'win11-acrylic border-[#383838] text-neutral-100 shadow-[0_18px_42px_rgba(0,0,0,0.62)]'
-    : 'win11-acrylic border-[#d6d6d6] text-neutral-900 shadow-[0_16px_38px_rgba(0,0,0,0.18)]';
+    ? 'win11-acrylic border-white/[0.10] text-neutral-100 shadow-[0_18px_44px_rgba(0,0,0,0.64)]'
+    : 'win11-acrylic border-black/[0.085] text-neutral-900 shadow-[0_16px_40px_rgba(0,0,0,0.18)]';
 
   const activePillClass =
-    'win11-solid-active-plate bg-white/80 hover:bg-white/95 dark:bg-white/[0.095] dark:hover:bg-white/[0.135] border border-black/[0.075] border-b-black/[0.13] dark:border-white/[0.09] dark:border-t-white/[0.15] shadow-[0_1px_2px_rgba(0,0,0,0.045)] dark:shadow-none';
+    'win11-solid-active-plate bg-white/82 hover:bg-white/95 dark:bg-white/[0.095] dark:hover:bg-white/[0.135] border border-black/[0.075] border-b-black/[0.13] dark:border-white/[0.09] dark:border-t-white/[0.15] shadow-[0_1px_2px_rgba(0,0,0,0.045)] dark:shadow-none';
 
   const [isHovered, setIsHovered] = useState<boolean>(false);
   const isAnyFlyoutOpen =
@@ -1073,7 +1074,7 @@ export const Taskbar: React.FC<TaskbarProps> = ({
                 }}
                 className="flex items-center gap-2.5 px-3 py-2 win11-menu-item text-left cursor-pointer"
               >
-                <Activity size={14} className="text-sky-500" />
+                {renderAppIcon('taskmgr', 15)}
                 <span>Task Manager</span>
               </button>
               <button
@@ -1084,7 +1085,7 @@ export const Taskbar: React.FC<TaskbarProps> = ({
                 }}
                 className="flex items-center gap-2.5 px-3 py-2 win11-menu-item text-left cursor-pointer"
               >
-                <Settings size={14} className="text-neutral-400" />
+                <FluentSettingsGearGlyph size={15} className="text-neutral-600 dark:text-neutral-300" />
                 <span>Taskbar settings</span>
               </button>
               <div className="h-px bg-black/[0.08] dark:bg-white/[0.08] my-1" />
@@ -1245,10 +1246,10 @@ export const Taskbar: React.FC<TaskbarProps> = ({
               data-testid="taskbar-search-pill"
               onClick={onToggleSearch}
               onMouseMove={handleFluentRevealMove}
-              className={`group win11-reveal win11-solid-search-pill h-[32px] w-9 md:w-[216px] md:pl-3 md:pr-2.5 mx-0.5 rounded-full flex items-center justify-center md:justify-between gap-2 border transition-[background-color,border-color,box-shadow] duration-120 cursor-pointer ${
+              className={`group win11-reveal win11-solid-search-pill h-[32px] w-9 md:w-[222px] md:pl-3 md:pr-2.5 mx-0.5 rounded-full flex items-center justify-center md:justify-between gap-2 border transition-[background-color,border-color,box-shadow] duration-120 cursor-pointer ${
                 isSearchOpen
-                  ? 'bg-white dark:bg-[#323232] border-black/[0.14] dark:border-white/[0.18] shadow-[0_1px_4px_rgba(0,0,0,0.08)]'
-                  : 'bg-white/85 hover:bg-white dark:bg-white/[0.08] dark:hover:bg-white/[0.12] border-black/[0.09] border-b-black/[0.15] hover:border-black/[0.13] hover:shadow-[0_1px_4px_rgba(0,0,0,0.07)] dark:border-white/[0.09] dark:border-t-white/[0.16] dark:hover:border-white/[0.16] shadow-[0_1px_2px_rgba(0,0,0,0.03)] dark:shadow-none'
+                  ? 'bg-white dark:bg-[#323232] border-black/[0.13] dark:border-white/[0.18] shadow-[0_1px_4px_rgba(0,0,0,0.08)]'
+                  : 'bg-white/95 hover:bg-white dark:bg-white/[0.095] dark:hover:bg-white/[0.135] border-black/[0.08] border-b-black/[0.15] hover:border-black/[0.12] hover:shadow-[0_1px_4px_rgba(0,0,0,0.08)] dark:border-white/[0.09] dark:border-t-white/[0.16] dark:hover:border-white/[0.16] shadow-[0_1px_2px_rgba(0,0,0,0.04)] dark:shadow-none'
               }`}
               title="Search (Win+S)"
               aria-label="Search"
@@ -1847,6 +1848,7 @@ export const Taskbar: React.FC<TaskbarProps> = ({
                 ? 'Wi-Fi: Disconnected'
                 : 'Wi-Fi: Connected'
             }\nSpeakers: ${Math.round(settings.volume)}% (Scroll to adjust)\nBattery: 96% remaining`}
+            aria-label="Quick Settings (Wi-Fi, Volume, Battery)"
           >
             <Win11WifiIcon
               size={16}
@@ -1869,6 +1871,7 @@ export const Taskbar: React.FC<TaskbarProps> = ({
               isCalendarOpen ? activePillClass : ''
             }`}
             title={focusSessionActive ? `Focus session active (${Math.floor(focusRemainingSeconds / 60)}:${String(focusRemainingSeconds % 60).padStart(2, '0')} remaining)` : 'Date, time, and notifications'}
+            aria-label="Date, time, and notifications"
           >
             {focusSessionActive && (
               <span

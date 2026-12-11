@@ -679,15 +679,15 @@ export function resolveBrowserDestination(
     targetType = 'web';
     targetTitle = customTitle || `view-source:${innerUrl}`;
     clean = `view-source:${innerUrl}`;
-  } else if (lower.includes('games/2048') || lower === '2048' || lower === 'chrome://2048') {
+  } else if (lower === 'chrome://games/2048' || lower === 'chrome://2048') {
     targetType = 'game';
     targetTitle = '2048 Unblocked';
     clean = 'chrome://games/2048';
-  } else if (lower.includes('games/dino') || lower === 'dino' || lower === 'chrome://dino') {
+  } else if (lower === 'chrome://games/dino' || lower === 'chrome://dino') {
     targetType = 'game';
     targetTitle = 'T-Rex Dino Runner';
     clean = 'chrome://games/dino';
-  } else if (lower.includes('code/editor') || lower === 'code') {
+  } else if (lower === 'chrome://code/editor') {
     targetType = 'code';
     targetTitle = 'Web Code Sandbox';
     clean = 'chrome://code/editor';
@@ -778,6 +778,30 @@ function extractUrlHost(rawUrl: string): string {
   } catch {
     return '';
   }
+}
+
+/**
+ * Upgrades any open tabs that were routed to client-only `'search'` or `'wiki'` fallback
+ * views during an offline/unavailable period back to real proxied `'web'` pages once the
+ * live proxy server comes back online.
+ */
+export function upgradeFallbackTabsForLiveProxy(tabs: BrowserTabState[]): {
+  tabs: BrowserTabState[];
+  changed: boolean;
+} {
+  let changed = false;
+  const nextTabs = tabs.map((tab) => {
+    if ((tab.type === 'search' || tab.type === 'wiki') && /^https?:\/\//i.test(tab.url)) {
+      changed = true;
+      return {
+        ...tab,
+        type: 'web' as BrowserTabType,
+        navVersion: (tab.navVersion ?? 0) + 1,
+      };
+    }
+    return tab;
+  });
+  return { tabs: changed ? nextTabs : tabs, changed };
 }
 
 export function pushTabNavigation(

@@ -667,6 +667,20 @@ test('Store catalog includes all uninstallable pre-installed apps and getVisible
       `Expected Store catalog to include ${id} so recycled apps can be redownloaded`
     );
   }
+  for (const webStoreId of ['spotify', 'vscode', 'solitaire']) {
+    const entry = storeEntries.find((item) => item.id === webStoreId);
+    assert.ok(
+      typeof entry?.launchParams?.url === 'string' && /^https:\/\//i.test(entry.launchParams.url),
+      `Expected Store app ${webStoreId} to launch a real https:// website, got ${entry?.launchParams?.url}`
+    );
+  }
+  for (const webStoreId of ['spotify', 'vscode', 'solitaire']) {
+    const entry = storeEntries.find((item) => item.id === webStoreId);
+    assert.ok(
+      typeof entry?.launchParams?.url === 'string' && /^https:\/\//i.test(entry.launchParams.url),
+      `Expected Store app ${webStoreId} to launch a real https:// website, got ${entry?.launchParams?.url}`
+    );
+  }
 
   // Restored Windows 11 desktop includes all built-in apps + default pre-installed apps + installed Store apps with zero duplicates
   const allInstalled = { ...getDefaultInstalledAppsMap(), spotify: true, vscode: true };
@@ -1345,4 +1359,14 @@ test('youtubeHomeFeed sets richGrid.targetId and supports multi-page dynamic inf
   );
 });
 
-
+test('getVisibleDesktopShortcuts preserves real launchUrl for installed Microsoft Store web apps', () => {
+  const installed = { ...getDefaultInstalledAppsMap(), spotify: true, vscode: true, solitaire: true };
+  const shortcuts = getVisibleDesktopShortcuts(installed);
+  const byId = new Map(shortcuts.map((sc) => [sc.id, sc]));
+  assert.equal(byId.get('sc-spotify')?.launchUrl, 'https://open.spotify.com');
+  assert.equal(byId.get('sc-vscode')?.launchUrl, 'https://vscode.dev');
+  assert.equal(
+    byId.get('sc-solitaire')?.launchUrl,
+    'https://www.google.com/logos/fnbx/solitaire/standalone.html'
+  );
+});

@@ -70,6 +70,33 @@ test('isBotChallengePage detects ESPN HTTP 202 AWS WAF, Reddit 403 security bloc
     isBotChallengePage(200, '<!DOCTYPE html><html><body><main><h1>Welcome to Roblox</h1><p>Millions of games.</p></main></body></html>'),
     false
   );
+  // HTML-entity encoded Reddit security block message
+  assert.equal(
+    isBotChallengePage(
+      200,
+      '<html><body><div>You&#39;ve been blocked by network security.</div></body></html>'
+    ),
+    true
+  );
+  // Amazon HTTP 200 Continue Shopping bot-check interstitial
+  assert.equal(
+    isBotChallengePage(
+      200,
+      '<!DOCTYPE html><html><head><title>Amazon.com</title></head><body><form action="/errors/validateCaptcha"><p>Click the button below to continue shopping</p><button type="submit">Continue shopping</button></form></body></html>'
+    ),
+    true
+  );
+  // Large 200 OK Brave Search HTML containing retry localization + Reddit result must NOT trigger bot challenge
+  assert.equal(
+    isBotChallengePage(
+      200,
+      '<!DOCTYPE html><html><body>' +
+        '{"retry":"Please wait a moment and try again."}' +
+        'x'.repeat(60000) +
+        '<a href="https://www.reddit.com/r/windows11">Windows 11 on Reddit</a></body></html>'
+    ),
+    false
+  );
 });
 
 test('parseBingSearchResults skips ad redirects and keeps organic results', () => {

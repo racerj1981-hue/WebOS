@@ -24,7 +24,7 @@ import {
 import { WALLPAPERS, ACCENT_COLORS } from '../../utils/constants';
 import { resolvePublicAssetUrl } from '../../utils/githubHosting';
 import { playSound } from '../../utils/soundEffects';
-import { renderAppIcon } from '../Win11Icons';
+import { renderAppIcon, Win11SettingsCategoryIcon } from '../Win11Icons';
 import { SmoothFluentSlider } from '../SmoothFluentSlider';
 import { useWindowChrome } from '../WindowFrame';
 import {
@@ -216,14 +216,14 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({
     : navItems;
 
   const themeBg = isDark
-    ? 'bg-[#202020] text-neutral-100'
-    : 'bg-[#f3f3f3] text-neutral-900';
+    ? 'bg-transparent text-neutral-100'
+    : 'bg-transparent text-neutral-900';
   const sidebarBg = isDark
-    ? 'bg-[#202020] border-[#2e2e2e]'
-    : 'bg-[#f3f3f3] border-[#e5e5e5]';
+    ? 'bg-transparent border-white/[0.06]'
+    : 'bg-transparent border-black/[0.06]';
   const cardBg = isDark
-    ? 'bg-[#2b2b2b] border-[#383838] shadow-[0_1px_3px_rgba(0,0,0,0.22)]'
-    : 'bg-white border-[#e5e5e5] shadow-[0_1px_2px_rgba(0,0,0,0.03)]';
+    ? 'bg-white/[0.05] border-white/[0.075] shadow-[0_1px_3px_rgba(0,0,0,0.20)]'
+    : 'bg-white/85 border-black/[0.06] shadow-[0_1px_2px_rgba(0,0,0,0.03)]';
 
   return (
     <div className={`flex flex-col h-full w-full select-none text-xs font-sans ${themeBg}`}>
@@ -305,9 +305,8 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({
         </div>
 
         {/* Navigation items */}
-        <div className="flex flex-col gap-1 overflow-y-auto">
+        <div className="flex flex-col gap-0.5 overflow-y-auto">
           {visibleNavItems.map((item) => {
-            const Icon = item.icon;
             const isActive = activeSection === item.id;
             return (
               <button
@@ -315,10 +314,10 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({
                 type="button"
                 onMouseMove={handleFluentRevealMove}
                 onClick={() => navigateSection(item.id)}
-                className={`relative flex items-center gap-3 px-3 py-2 text-left text-xs win11-menu-item win11-reveal cursor-pointer ${
+                className={`relative flex items-center gap-3 px-3 py-[7px] text-left text-[13px] leading-[18px] win11-menu-item win11-reveal cursor-pointer ${
                   isActive
-                    ? 'bg-black/[0.06] dark:bg-white/[0.08] text-neutral-900 dark:text-neutral-100 font-semibold'
-                    : 'text-neutral-700 dark:text-neutral-300'
+                    ? 'bg-black/[0.055] dark:bg-white/[0.075] text-neutral-900 dark:text-neutral-100 font-semibold'
+                    : 'text-neutral-800 dark:text-neutral-200 font-normal'
                 }`}
               >
                 {isActive && (
@@ -327,7 +326,7 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({
                     className="absolute left-0 top-1/2 -translate-y-1/2 w-[3px] h-4 rounded-full"
                   />
                 )}
-                <Icon size={16} style={isActive ? { color: 'var(--win-accent)' } : undefined} className={isActive ? '' : 'text-neutral-400'} />
+                <Win11SettingsCategoryIcon category={item.id} size={17} />
                 <span className="truncate">{item.name}</span>
               </button>
             );
@@ -681,7 +680,7 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({
             </div>
 
             {/* Curated Windows 11 Studio Themes Gallery */}
-            <div className={`p-4 rounded-[10px] border ${cardBg}`}>
+            <div className={`p-4 rounded-[8px] border ${cardBg}`}>
               <div className="flex items-center justify-between mb-3">
                 <div>
                   <h3 className="font-semibold text-sm">Studio Themes</h3>
@@ -705,10 +704,10 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({
                         const patch = buildStudioThemePatch(preset.id);
                         if (patch) onUpdateSettings(patch);
                       }}
-                      className={`group relative flex flex-col rounded-[10px] overflow-hidden border text-left transition-all duration-150 cursor-pointer ${
+                      className={`group relative flex flex-col rounded-[8px] overflow-hidden border text-left transition-all duration-150 cursor-pointer ${
                         isActive
                           ? 'border-[var(--win-accent)] ring-2 ring-[var(--win-accent)]/30 shadow-sm'
-                          : 'border-slate-900/[0.09] dark:border-white/[0.1] hover:border-slate-900/25 dark:hover:border-white/25'
+                          : 'border-[#dcdcdc] dark:border-[#3d3d3d] hover:border-[#b5b5b5] dark:hover:border-[#555555]'
                       }`}
                     >
                       <div className="h-24 w-full relative overflow-hidden bg-slate-900">
@@ -771,7 +770,7 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({
                           </span>
                         )}
                       </div>
-                      <div className="px-3 py-2 bg-white/85 dark:bg-[#20232b]/90 flex items-center justify-between gap-2">
+                      <div className="px-3 py-2 bg-white dark:bg-[#2b2b2b] flex items-center justify-between gap-2">
                         <div className="min-w-0">
                           <div className="font-semibold text-xs truncate text-neutral-900 dark:text-neutral-100">
                             {preset.name}
@@ -792,7 +791,7 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({
             </div>
 
             {/* Light / Dark Mode selector */}
-            <div className={`p-4 rounded-[10px] border ${cardBg}`}>
+            <div className={`p-4 rounded-[8px] border ${cardBg}`}>
               <h3 className="font-semibold text-sm mb-3">Choose your mode</h3>
               <div className="grid grid-cols-2 gap-3">
                 <button
@@ -853,7 +852,7 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({
             </div>
 
             {/* Accent Color Picker */}
-            <div className={`p-4 rounded-[6px] border ${cardBg}`}>
+            <div className={`p-4 rounded-[8px] border ${cardBg}`}>
               <h3 className="font-semibold text-sm mb-1">Accent color</h3>
               <p className="text-[11px] text-neutral-400 mb-3">
                 Applied to window focus, active toggles, and highlights
@@ -883,7 +882,7 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({
             </div>
 
             {/* Wallpaper selection */}
-            <div className={`p-4 rounded-[10px] border ${cardBg}`}>
+            <div className={`p-4 rounded-[8px] border ${cardBg}`}>
               <h3 className="font-semibold text-sm mb-1">Background Wallpaper</h3>
               <p className="text-[11px] text-neutral-500 dark:text-neutral-400 mb-3">
                 Choose from studio high-resolution Windows 11 wallpapers or enter an image URL

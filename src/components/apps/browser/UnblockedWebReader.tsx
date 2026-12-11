@@ -38,7 +38,6 @@ import {
   isStaticHostingWithoutBackend,
   isTrustedProxyMessageOrigin,
   isYouTubeHost,
-  markRuntimeBackendUnavailable,
   resetRuntimeBackendUnavailable,
   resolveBackendUrl,
   resolveFaviconUrl,
@@ -46,6 +45,7 @@ import {
   resolveStaticBrowserTarget,
   resolveStaticHostFrameStrategy,
   resolveStaticSiteAppMode,
+  shouldAutoReloadOnBackendWake,
   subscribeBackendAvailability,
 } from '../../../utils/githubHosting';
 import { encodeStealthProxyUrl } from '../../../utils/stealthTransport';
@@ -330,6 +330,14 @@ export const UnblockedWebReader: React.FC<UnblockedWebReaderProps> = ({
     onLoadingChange?.(isIframeViewMode && !showStaticBlockedCard && !staticSiteAppMode && proxyLoading);
   }, [proxyLoading, isIframeViewMode, showStaticBlockedCard, staticSiteAppMode, onLoadingChange]);
 
+  const [bridgeReadyReceived, setBridgeReadyReceived] = useState(false);
+  const bridgeReadyReceivedRef = useRef(false);
+
+  useEffect(() => {
+    bridgeReadyReceivedRef.current = false;
+    setBridgeReadyReceived(false);
+  }, [navSyncKey, resolvedEngine, staticNoBackend, activeBackendBase]);
+
   useEffect(() => {
     if (!isIframeViewMode) return;
     const onMsg = (ev: MessageEvent) => {
@@ -343,6 +351,9 @@ export const UnblockedWebReader: React.FC<UnblockedWebReaderProps> = ({
         d.type === 'LINWIZE_PROXY_URL_CHANGE' ||
         d.type === 'LINWIZE_AUDIO_STATE'
       ) {
+        bridgeReadyReceivedRef.current = true;
+        setBridgeReadyReceived(true);
+        resetRuntimeBackendUnavailable();
         setProxyLoading(false);
         setSlowRemoteLoad(false);
         setProxyError(null);
@@ -358,16 +369,41 @@ export const UnblockedWebReader: React.FC<UnblockedWebReaderProps> = ({
       }
     };
     window.addEventListener('message', onMsg);
+    const safetyTimeoutMs =
+      !staticNoBackend && activeBackendBase
+        ? backendConnState === 'waking'
+          ? 50000
+          : 20000
+        : 7000;
     const safetyTimer = proxyLoading
       ? window.setTimeout(() => {
           setProxyLoading(false);
-        }, 7000)
+        }, safetyTimeoutMs)
       : null;
     return () => {
       window.removeEventListener('message', onMsg);
       if (safetyTimer) window.clearTimeout(safetyTimer);
     };
-  }, [isIframeViewMode, proxyLoading, tabId, navVersion, effectiveReload]);
+  }, [isIframeViewMode, proxyLoading, tabId, navVersion, effectiveReload, staticNoBackend, activeBackendBase, backendConnState]);
+
+  const prevBackendConnRef = useRef(backendConnState);
+  useEffect(() => {
+    const prev = prevBackendConnRef.current;
+    prevBackendConnRef.current = backendConnState;
+    if (
+      shouldAutoReloadOnBackendWake({
+        prevState: prev,
+        nextState: backendConnState,
+        staticNoBackend,
+        isProxyFrame: isIframeViewMode && resolvedEngine !== 'direct',
+        bridgeReadyReceived: bridgeReadyReceivedRef.current,
+        hasProxyError: Boolean(proxyError),
+      })
+    ) {
+      setProxyError(null);
+      setLocalReloadCounter((c) => c + 1);
+    }
+  }, [backendConnState, proxyError, staticNoBackend, isIframeViewMode, resolvedEngine]);
 
   useEffect(() => {
     setSourceCode('');
@@ -800,7 +836,10 @@ export const UnblockedWebReader: React.FC<UnblockedWebReaderProps> = ({
             </div>
           )}
 
-          {!staticNoBackend && (backendConnState === 'waking' || slowRemoteLoad) && proxyLoading && (
+          {!staticNoBackend &&
+            resolvedEngine !== 'direct' &&
+            Boolean(activeBackendBase) &&
+            ((backendConnState === 'waking' && !bridgeReadyReceived) || (slowRemoteLoad && proxyLoading)) && (
             <div
               data-testid="remote-backend-waking-banner"
               className={`px-3 py-1.5 border-b text-[11.5px] flex flex-wrap items-center justify-between gap-2 shrink-0 z-20 ${
@@ -812,16 +851,19 @@ export const UnblockedWebReader: React.FC<UnblockedWebReaderProps> = ({
               <div className="flex items-center gap-2 min-w-0">
                 <Loader2 size={13} className="animate-spin text-[#1a73e8] dark:text-[#8ab4f8] shrink-0" />
                 <span className="truncate">
-                  Connecting to browser proxy for <strong>{domain}</strong> (server may be waking up)…
+                  Waking browser proxy server for <strong>{domain}</strong> (first load takes ~20–30s)…
                 </span>
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
                 <button
                   type="button"
-                  onClick={() => markRuntimeBackendUnavailable()}
+                  onClick={() => {
+                    resetRuntimeBackendUnavailable();
+                    handleReload();
+                  }}
                   className="px-2.5 py-0.5 rounded-full bg-[#1a73e8] hover:bg-[#1765cc] text-white font-medium text-[11px] cursor-pointer transition"
                 >
-                  Use Chromebook Direct Mode
+                  Retry Now
                 </button>
                 <a
                   href={cleanUrl}
@@ -1000,6 +1042,7 @@ export const UnblockedWebReader: React.FC<UnblockedWebReaderProps> = ({
                   setProxyError('Failed to load website');
                 }}
                 className="w-full h-full border-none bg-white"
+                sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads allow-pointer-lock allow-presentation"
                 allow={PLAYABLE_IFRAME_ALLOW_POLICY}
                 referrerPolicy="strict-origin-when-cross-origin"
               />

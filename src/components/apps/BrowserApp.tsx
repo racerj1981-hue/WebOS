@@ -113,6 +113,7 @@ import {
   TAB_CLOAK_PRESETS,
   resolveBrowserDestination,
   pushTabNavigation,
+  upgradeFallbackTabsForLiveProxy,
   stepTabHistory,
   buildDownloadFilename,
   buildYouTubeSearchUrl,
@@ -131,6 +132,7 @@ import {
   type DeviceEmulationId,
 } from '../../utils/linwizeFeatures';
 import {
+  decideBackendProbeTransition,
   getBackendConnectionState,
   getConfiguredBackendBaseUrl,
   getProxyFrameTargetOrigin,
@@ -250,8 +252,8 @@ const DEFAULT_BOOKMARKS: ChromeBookmarkEntry[] = [
 const DEFAULT_READING_LIST: ChromeReadingEntry[] = [
   {
     id: 'rl-1',
-    title: 'Linwize Browser Guide & Shortcuts',
-    url: 'chrome://settings',
+    title: 'GitHub Trending Repositories',
+    url: 'https://github.com/trending',
     read: false,
   },
   {
@@ -396,7 +398,18 @@ export const BrowserApp: React.FC<{
       const saved = localStorage.getItem(BOOKMARKS_STORAGE_KEY);
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          return parsed.map((entry: ChromeBookmarkEntry) => {
+            const lowerUrl = String(entry?.url || '').toLowerCase();
+            if (lowerUrl === 'chrome://code/editor') {
+              return { ...entry, name: 'VS Code', url: 'https://vscode.dev' };
+            }
+            if (lowerUrl === 'chrome://games/2048' || lowerUrl === 'chrome://2048') {
+              return { ...entry, name: 'Poki', url: 'https://poki.com' };
+            }
+            return entry;
+          });
+        }
       }
     } catch {}
     return DEFAULT_BOOKMARKS;
@@ -439,9 +452,15 @@ export const BrowserApp: React.FC<{
   const [reloadKeyByTab, setReloadKeyByTab] = useState<Record<string, number>>({});
 
   // Chrome & Linwize features state
-  const [searchEngine, setSearchEngine] = useState<SearchEngineId>(
-    initialProfile.searchEngine ?? 'Google'
-  );
+  const [searchEngine, setSearchEngine] = useState<SearchEngineId>(() => {
+    try {
+      if (localStorage.getItem('linwize_ddg_default_migrated_v1')) {
+        localStorage.removeItem('linwize_ddg_default_migrated_v1');
+        return 'Google';
+      }
+    } catch {}
+    return initialProfile.searchEngine ?? 'Google';
+  });
   const [cloakPresetId, setCloakPresetId] = useState<TabCloakPreset['id']>('off');
   const [quickProxyUrl, setQuickProxyUrl] = useState<string>('');
   const [tabSearchQuery, setTabSearchQuery] = useState<string>('');
@@ -558,6 +577,7 @@ export const BrowserApp: React.FC<{
   const [groupSubmenuOpen, setGroupSubmenuOpen] = useState<boolean>(false);
   const [newGroupName, setNewGroupName] = useState<string>('Work');
 
+  const browserRootRef = useRef<HTMLDivElement>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
   const omniboxRef = useRef<HTMLInputElement>(null);
   const tabIframesRef = useRef<Map<string, HTMLIFrameElement>>(new Map());
@@ -777,16 +797,29 @@ export const BrowserApp: React.FC<{
   }, [activeTabId, splitTabId]);
 
   const [, setBackendStatusTick] = useState(0);
+  const prevBackendConnStateRef = useRef(getBackendConnectionState());
+  const wakeProbeInFlightRef = useRef(false);
   useEffect(() => {
     return subscribeBackendAvailability(() => {
+      const nextState = getBackendConnectionState();
+      const prevState = prevBackendConnStateRef.current;
+      prevBackendConnStateRef.current = nextState;
       setBackendStatusTick((t) => t + 1);
+      // When the live proxy server comes back online, upgrade any fallback search/wiki tabs to real web tabs
+      if (nextState === 'ready' && prevState !== 'ready' && !isStaticHostingWithoutBackend()) {
+        setTabs((prev) => {
+          const upgraded = upgradeFallbackTabsForLiveProxy(prev);
+          return upgraded.changed ? upgraded.tabs : prev;
+        });
+      }
     });
   }, []);
 
-  // Sync Linwize Proxy Engine v5 runtime config & detect Render cold-start / Chromebook filter blocking
+  // Sync Linwize Proxy Engine v5 runtime config & patiently wake Render on GitHub Pages without dropping real Chrome mode
   const fetchLinwizeEngineConfig = async (options?: { forceProbe?: boolean; silent?: boolean }) => {
     const remoteBackend = getConfiguredBackendBaseUrl();
     if (!options?.forceProbe && !remoteBackend && isStaticHostingWithoutBackend()) return;
+    if (!options?.silent && !options?.forceProbe && wakeProbeInFlightRef.current) return;
 
     const applyEngineConfig = (data: any) => {
       resetRuntimeBackendUnavailable();
@@ -811,18 +844,24 @@ export const BrowserApp: React.FC<{
         });
         let contentType = res.headers.get('content-type') || '';
         if (!res.ok || !contentType.includes('application/json')) {
-          try {
-            const directRes = await fetch(resolveBackendUrl('/api/linwize-config'), {
-              signal: controller.signal,
-              mode: 'cors',
-              cache: 'no-store',
-            });
-            const directCt = directRes.headers.get('content-type') || '';
-            if (directRes.ok && directCt.includes('application/json')) {
-              res = directRes;
-              contentType = directCt;
-            }
-          } catch {}
+          for (const fallbackUrl of [
+            resolveBackendUrl('/api/linwize-config'),
+            resolveBackendUrl('/api/health'),
+          ]) {
+            try {
+              const directRes = await fetch(fallbackUrl, {
+                signal: controller.signal,
+                mode: 'cors',
+                cache: 'no-store',
+              });
+              const directCt = directRes.headers.get('content-type') || '';
+              if (directRes.ok && directCt.includes('application/json')) {
+                res = directRes;
+                contentType = directCt;
+                break;
+              }
+            } catch {}
+          }
         }
         if (res.ok && contentType.includes('application/json')) {
           const data = await res.json();
@@ -850,18 +889,23 @@ export const BrowserApp: React.FC<{
       }
     };
 
-    // If hitting a remote companion backend (GitHub Pages -> Render), mark 'waking' if it takes >2.2s
+    // If hitting a remote companion backend (GitHub Pages -> Render), mark 'waking' if it takes >2s
     let wakingTimer: number | null = null;
     if (!options?.silent && remoteBackend && getBackendConnectionState() !== 'unavailable') {
       wakingTimer = window.setTimeout(() => {
         if (getBackendConnectionState() === 'ready') {
           setBackendConnectionState('waking');
         }
-      }, 2200);
+      }, 2000);
+    }
+
+    const wakeScheduleMs = remoteBackend ? [12000, 16000, 20000, 22000, 24000] : [3500];
+    if (!options?.silent) {
+      wakeProbeInFlightRef.current = true;
     }
 
     try {
-      const first = await probeOnce(remoteBackend ? 4500 : 3500);
+      const first = await probeOnce(wakeScheduleMs[0]);
       if (wakingTimer) {
         window.clearTimeout(wakingTimer);
         wakingTimer = null;
@@ -876,32 +920,63 @@ export const BrowserApp: React.FC<{
         return;
       }
 
-      // Immediately enable Serverless Mode so the browser works right away even when the server is down or sleeping.
-      markRuntimeBackendUnavailable();
+      // On remote companion backends (e.g. GitHub Pages -> Render), a sleeping server can return
+      // a fast 502/CORS rejection before spinning up; treat early failures as cold-start waking.
+      const normalizedFirst = remoteBackend
+        ? { ...first, blockedOrOffline: false, coldStartLikely: true }
+        : first;
+      const firstDecision = decideBackendProbeTransition({
+        hasRemoteBackend: Boolean(remoteBackend),
+        probe: normalizedFirst,
+        attemptIndex: 0,
+        maxWakeAttempts: wakeScheduleMs.length,
+        consecutiveBlockedCount: 0,
+      });
 
-      // If this is a remote companion server (e.g. Render free tier cold-starting), keep probing silently
-      // in the background so full proxy mode restores automatically as soon as the server comes online.
-      if (remoteBackend && first.coldStartLikely) {
-        const bgWakeSteps = [
-          { delayMs: 6000, timeoutMs: 12000 },
-          { delayMs: 10000, timeoutMs: 15000 },
-          { delayMs: 12000, timeoutMs: 15000 },
-        ];
-        void (async () => {
-          for (const step of bgWakeSteps) {
-            await new Promise((r) => window.setTimeout(r, step.delayMs));
-            if (getBackendConnectionState() === 'ready') return;
-            const attempt = await probeOnce(step.timeoutMs);
-            if (attempt.ok && attempt.data) {
-              applyEngineConfig(attempt.data);
-              return;
-            }
-            if (attempt.blockedOrOffline) return;
+      if (firstDecision.nextState === 'unavailable') {
+        markRuntimeBackendUnavailable();
+        return;
+      }
+
+      // Keep Chrome in REAL proxied browser mode ('waking' keeps isStaticHostingWithoutBackend() === false)
+      // while the Render companion backend finishes its cold start (~20-55s).
+      setBackendConnectionState('waking');
+
+      let consecutiveBlocked = firstDecision.nextConsecutiveBlockedCount;
+      for (let idx = 1; idx < wakeScheduleMs.length; idx += 1) {
+        await new Promise((r) => window.setTimeout(r, 2500));
+        // Stop early if another probe or live iframe bridge already proved the server ready,
+        // or if the user manually switched to Direct/Offline mode while waiting.
+        if (getBackendConnectionState() !== 'waking') return;
+        const attempt = await probeOnce(wakeScheduleMs[idx]);
+        if (attempt.ok && attempt.data) {
+          applyEngineConfig(attempt.data);
+          return;
+        }
+        const normalizedAttempt =
+          remoteBackend && idx < 3
+            ? { ...attempt, blockedOrOffline: false, coldStartLikely: true }
+            : attempt;
+        const decision = decideBackendProbeTransition({
+          hasRemoteBackend: Boolean(remoteBackend),
+          probe: normalizedAttempt,
+          attemptIndex: idx,
+          maxWakeAttempts: wakeScheduleMs.length,
+          consecutiveBlockedCount: consecutiveBlocked,
+        });
+        consecutiveBlocked = decision.nextConsecutiveBlockedCount;
+        if (!decision.shouldContinueWaking) {
+          if (decision.nextState === 'unavailable') {
+            markRuntimeBackendUnavailable();
           }
-        })();
+          return;
+        }
       }
     } finally {
       if (wakingTimer) window.clearTimeout(wakingTimer);
+      if (!options?.silent) {
+        wakeProbeInFlightRef.current = false;
+      }
     }
   };
 
@@ -945,7 +1020,7 @@ export const BrowserApp: React.FC<{
       if (getBackendConnectionState() === 'unavailable') {
         void fetchLinwizeEngineConfig({ forceProbe: true, silent: true });
       }
-    }, 18000);
+    }, 10000);
     return () => window.clearInterval(timer);
   }, []);
 
@@ -1596,6 +1671,7 @@ export const BrowserApp: React.FC<{
   activeTabRef.current = activeTab;
   const searchEngineRef = useRef(searchEngine);
   searchEngineRef.current = searchEngine;
+  const lastOpenTabRef = useRef<{ url: string; at: number } | null>(null);
 
   // Listen for postMessage bridge events from ALL live mounted proxied iframes (attributed per tab!)
   useEffect(() => {
@@ -1620,6 +1696,15 @@ export const BrowserApp: React.FC<{
       const data = event.data;
       if (!data || typeof data !== 'object') return;
       const isFromActiveTab = sourceTabId === activeTabRef.current?.id;
+
+      // Any verified bridge message from the trusted proxy origin proves the live proxy backend is awake
+      if (
+        data.type === 'LINWIZE_PROXY_READY' ||
+        data.type === 'LINWIZE_PROXY_TITLE' ||
+        data.type === 'LINWIZE_PROXY_URL_CHANGE'
+      ) {
+        resetRuntimeBackendUnavailable();
+      }
 
       if (data.type === 'LINWIZE_PROXY_NAVIGATE' && typeof data.url === 'string') {
         navigateRef.current(
@@ -1747,7 +1832,13 @@ export const BrowserApp: React.FC<{
           searchEngineRef.current
         );
         if (resolved) {
-          const newId = 'tab-' + Date.now() + '-' + Math.floor(Math.random() * 1000);
+          const nowMs = Date.now();
+          const lastOpen = lastOpenTabRef.current;
+          if (lastOpen && lastOpen.url === resolved.url && nowMs - lastOpen.at < 1500) {
+            return;
+          }
+          lastOpenTabRef.current = { url: resolved.url, at: nowMs };
+          const newId = 'tab-' + nowMs + '-' + Math.floor(Math.random() * 1000);
           const nextTab: Tab = {
             id: newId,
             title: resolved.title,
@@ -1862,18 +1953,32 @@ export const BrowserApp: React.FC<{
     window.addEventListener('message', handleMessage);
     const onWindowKeyDown = (e: KeyboardEvent) => {
       if (e.defaultPrevented) return;
-      if (e.key === 'F12' || ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'i')) {
-        if (!viewportRef.current) return;
+      const rootEl = browserRootRef.current;
+      if (!viewportRef.current || !rootEl || rootEl.offsetParent === null) return;
+      const targetEl = e.target as HTMLElement | null;
+      const inOtherInput =
+        targetEl instanceof HTMLElement &&
+        !rootEl.contains(targetEl) &&
+        (targetEl.tagName === 'INPUT' || targetEl.tagName === 'TEXTAREA' || targetEl.isContentEditable);
+      if (inOtherInput) return;
+
+      const lower = e.key.toLowerCase();
+      const mod = e.ctrlKey || e.metaKey;
+      if (e.key === 'F12' || (mod && e.shiftKey && lower === 'i')) {
         e.preventDefault();
         setShowDevTools((v) => !v);
       } else if (e.shiftKey && e.key === 'Escape') {
-        if (!viewportRef.current) return;
         e.preventDefault();
         setShowTaskManager((v) => !v);
-      } else if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'x') {
-        if (!viewportRef.current) return;
+      } else if (mod && e.shiftKey && lower === 'x') {
         e.preventDefault();
         shortcutHandlerRef.current({ key: 'x', ctrlKey: true, shiftKey: true });
+      } else if (
+        e.key === 'F5' ||
+        (e.altKey && !mod && (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || lower === 'd')) ||
+        (mod && !e.altKey && ['d', 'f', 'h', 'j', 'l', 'r', 's', 't', 'u', 'w'].includes(lower))
+      ) {
+        shortcutHandlerRef.current(e);
       }
     };
     window.addEventListener('keydown', onWindowKeyDown);
@@ -2560,6 +2665,17 @@ export const BrowserApp: React.FC<{
       handleForward();
       return;
     }
+    if (ev.altKey && !mod && lower === 'd') {
+      ev.preventDefault?.();
+      omniboxRef.current?.focus();
+      omniboxRef.current?.select();
+      return;
+    }
+    if (ev.key === 'F5' && !ev.altKey) {
+      ev.preventDefault?.();
+      handleReload();
+      return;
+    }
     if (mod && !ev.shiftKey && lower === 'k') {
       ev.preventDefault?.();
       closeAllChromePopovers();
@@ -2636,6 +2752,26 @@ export const BrowserApp: React.FC<{
     } else if (mod && lower === 's') {
       ev.preventDefault?.();
       triggerSaveActivePage();
+    } else if (mod && !ev.shiftKey && lower === 'd') {
+      ev.preventDefault?.();
+      if (activeTab.type === 'web') {
+        const existing = bookmarks.find((b) => b.url === activeTab.url);
+        const cleanName = existing?.name || activeTab.title.slice(0, 28) || activeTab.url;
+        if (!existing) {
+          addBookmarkExplicit(cleanName, activeTab.url);
+        }
+        setBookmarkEditName(cleanName);
+        closeAllChromePopovers();
+        setShowBookmarkEditor(true);
+      }
+    } else if (mod && !ev.shiftKey && lower === 'u') {
+      ev.preventDefault?.();
+      if (activeTab.type === 'web') {
+        setViewModes((prev) => ({
+          ...prev,
+          [activeTab.id]: prev[activeTab.id] === 'source' ? 'proxy' : 'source',
+        }));
+      }
     } else if (mod && (ev.key === '=' || ev.key === '+')) {
       ev.preventDefault?.();
       setZoomByOrigin((prev) => stepZoomForUrl(prev, activeTab.url, 1).nextMap);
@@ -2680,6 +2816,7 @@ export const BrowserApp: React.FC<{
 
   return (
     <div
+      ref={browserRootRef}
       tabIndex={-1}
       onKeyDown={handleBrowserKeyDown}
       onClick={closeAllChromePopovers}

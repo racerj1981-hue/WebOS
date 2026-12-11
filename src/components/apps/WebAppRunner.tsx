@@ -41,6 +41,7 @@ import {
   isTrustedProxyMessageOrigin,
   resolveBackendUrl,
 } from '../../utils/githubHosting';
+import { encodeStealthProxyUrl } from '../../utils/stealthTransport';
 
 interface WebAppRunnerProps {
   app?: CustomInstalledApp;
@@ -75,8 +76,7 @@ function buildLinwizeProxyUrl(rawUrl: string): string {
   try {
     const parsed = new URL(rawUrl);
     if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
-      const proto = parsed.protocol.replace(':', '');
-      return resolveBackendUrl(`/proxy/${proto}/${parsed.host}${parsed.pathname}${parsed.search}${parsed.hash}`);
+      return resolveBackendUrl(encodeStealthProxyUrl(rawUrl));
     }
   } catch {}
   return resolveBackendUrl(`/api/proxy?url=${encodeURIComponent(rawUrl)}`);

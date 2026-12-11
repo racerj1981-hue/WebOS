@@ -764,11 +764,11 @@ export const WindowFrame: React.FC<WindowFrameProps> = React.memo(({
             : `flex items-center justify-between h-[34px] pl-3.5 pr-0 shrink-0 cursor-default select-none border-b ${
                 isDark
                   ? effectiveActive
-                    ? 'border-[#2f2f2f] bg-[#202020]'
-                    : 'border-[#2a2a2a] bg-[#1c1c1c]'
+                    ? 'border-white/[0.06] bg-[#202226]/95'
+                    : 'border-white/[0.04] bg-[#1c1d20]'
                   : effectiveActive
-                  ? 'border-[#e2e2e2] bg-[#f3f3f3]'
-                  : 'border-[#dcdcdc] bg-[#eaeaea]'
+                  ? 'border-black/[0.06] bg-[#eef3fa]/95'
+                  : 'border-black/[0.06] bg-[#eaecef]'
               }`
         }
       >
@@ -865,7 +865,7 @@ export const WindowFrame: React.FC<WindowFrameProps> = React.memo(({
             {showSnapMenu && (
               <div
                 data-snap-layouts-menu="true"
-                className="absolute top-[36px] right-0 w-[308px] p-2.5 bg-[#f9f9f9] dark:bg-[#2b2b2b] border border-[#d4d4d4] dark:border-[#424242] rounded-[8px] shadow-[0_18px_42px_rgba(0,0,0,0.26)] z-50 win11-menu-pop"
+                className="absolute top-[36px] right-0 w-[308px] p-2.5 win11-acrylic border border-black/[0.085] dark:border-white/[0.10] rounded-[8px] shadow-[0_18px_42px_rgba(0,0,0,0.24)] dark:shadow-[0_20px_48px_rgba(0,0,0,0.62)] z-50 win11-menu-pop"
                 onMouseEnter={() => setShowSnapMenu(true)}
                 onMouseLeave={() => setHoveredSnapZone(null)}
               >

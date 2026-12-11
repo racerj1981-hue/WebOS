@@ -121,10 +121,13 @@ export default function App() {
             localStorage.setItem('win11_official_bloom_v1', '1');
             localStorage.setItem('win11_settings_v1', JSON.stringify(merged));
           }
-          if (localStorage.getItem('win11_solid_default_v1') !== '1') {
-            merged.transparencyEnabled = false;
-            merged.reduceBlur = true;
-            localStorage.setItem('win11_solid_default_v1', '1');
+          if (localStorage.getItem('win11_acrylic_24h2_v1') !== '1') {
+            merged.transparencyEnabled = true;
+            merged.reduceBlur = false;
+            if (merged.performancePreset === 'custom' && !merged.fpsBoost) {
+              merged.performancePreset = 'balanced';
+            }
+            localStorage.setItem('win11_acrylic_24h2_v1', '1');
             localStorage.setItem('win11_settings_v1', JSON.stringify(merged));
           }
           return merged;
@@ -1108,6 +1111,19 @@ export default function App() {
         return;
       }
 
+      if (e.defaultPrevented) return;
+      const isBrowserActive = currentWins.some(
+        (w) => w.id === activeWindowId && !w.isMinimized && w.appId === 'browser'
+      );
+      const lowerKey = e.key.toLowerCase();
+      if (
+        isBrowserActive &&
+        e.ctrlKey &&
+        !e.metaKey &&
+        ['d', 'e', 'f', 'h', 'i', 'j', 'k', 'l', 'p', 'r', 's', 't', 'u', 'w'].includes(lowerKey)
+      ) {
+        return;
+      }
       const isMeta = e.metaKey || e.ctrlKey;
 
       if (e.key === 'Meta' && !e.ctrlKey && !e.altKey) {
@@ -1766,10 +1782,10 @@ export default function App() {
         >
           <div
             data-osd-hud={osdHud.type}
-            className={`px-4 py-2.5 rounded-[12px] border win11-acrylic flex items-center gap-3 min-w-[232px] win11-osd-pop ${
+            className={`px-4 py-2.5 rounded-[8px] border win11-acrylic flex items-center gap-3 min-w-[232px] win11-osd-pop ${
               isDark
-                ? 'bg-[#1c1e24]/84 border-white/[0.13] text-neutral-100 shadow-[0_18px_44px_rgba(0,0,0,0.48),inset_0_1px_0_rgba(255,255,255,0.09)]'
-                : 'bg-[#f4f7fb]/84 border-white/65 text-neutral-800 shadow-[0_16px_40px_rgba(15,23,42,0.18),inset_0_1px_0_rgba(255,255,255,0.75)]'
+                ? 'bg-[#242424] border-[#383838] text-neutral-100 shadow-[0_14px_36px_rgba(0,0,0,0.58)]'
+                : 'bg-[#f3f3f3] border-[#dcdcdc] text-neutral-900 shadow-[0_12px_32px_rgba(0,0,0,0.22)]'
             }`}
           >
             {osdHud.type === 'volume' && (

@@ -28,6 +28,7 @@ test('DEFAULT_START_PINNED_NAMES fills authentic Windows 11 6x3 Start grid clean
 test('pinAppToStart, unpinAppFromStart, moveStartPinToTop, and normalizeStartPinnedNames work cleanly', () => {
   assert.deepEqual(normalizeStartPinnedNames(null), DEFAULT_START_PINNED_NAMES);
   assert.deepEqual(normalizeStartPinnedNames(['Paint', '', 'Photos', 'Paint']), ['Paint', 'Photos']);
+  assert.deepEqual(normalizeStartPinnedNames(['DuckDuckGo', 'File Explorer']), ['Google Chrome', 'File Explorer']);
 
   const pinned = pinAppToStart(['Google Chrome', 'File Explorer'], 'Paint');
   assert.deepEqual(pinned, ['Google Chrome', 'File Explorer', 'Paint']);

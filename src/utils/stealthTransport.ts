@@ -38,6 +38,7 @@ export const STEALTH_API_ROUTE_MAP: Record<string, string> = {
   '/s/ws': '/api/wiki-summary',
   '/s/arc': '/api/site-archive',
   '/s/src': '/api/raw-source',
+  '/s/health': '/api/health',
   '/s/tr': '/api/translate',
 };
 
@@ -335,4 +336,40 @@ export function rewriteYouTubeMediaCdnUrls(text: string): string {
         `${lead}${encodeStealthProxyUrl(`https://${decodeJsEscapedUrl(rest)}`).replace(/\//g, '\\/')}`
     );
 }
+
+/**
+ * Merges extra query parameters appended to a cloaked `/c/<token>?...` request
+ * (e.g., from `<form method="GET">` submissions or dynamic API pagination) onto the
+ * decoded upstream URL while translating internal Linwize proxy flags (`m=1`,
+ * `__lw_worker=1`, `__lw_worker_mod=1`, `__lw_hls=1`).
+ */
+export function mergeStealthExtraQuery(decodedUrl: string, extraQuery: string): string {
+  const cleanExtra = String(extraQuery || '').replace(/^\?/, '');
+  if (!cleanExtra) return decodedUrl;
+  try {
+    const qp = new URLSearchParams(cleanExtra);
+    const parsedT = new URL(decodedUrl);
+    const seenKeys = new Set<string>();
+    qp.forEach((value, key) => {
+      if (key === 'm' && value === '1') {
+        parsedT.searchParams.set('__lw_mobile', '1');
+        return;
+      }
+      if (key === '__lw_worker' || key === '__lw_worker_mod' || key === '__lw_hls') {
+        if (value === '1') parsedT.searchParams.set(key, '1');
+        return;
+      }
+      if (!seenKeys.has(key)) {
+        seenKeys.add(key);
+        parsedT.searchParams.set(key, value);
+      } else {
+        parsedT.searchParams.append(key, value);
+      }
+    });
+    return parsedT.toString();
+  } catch {
+    return decodedUrl;
+  }
+}
+
 

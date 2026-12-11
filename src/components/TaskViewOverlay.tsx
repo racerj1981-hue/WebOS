@@ -99,12 +99,12 @@ export const TaskViewOverlay: React.FC<TaskViewOverlayProps> = ({
         className="relative z-10 flex-1 flex items-center justify-center overflow-y-auto py-4"
       >
         {visibleWindows.length === 0 ? (
-          <div className="text-center px-6 py-8 rounded-[10px] border border-white/25 bg-black/30 backdrop-blur-xl text-white shadow-xl">
+          <div className="text-center px-6 py-8 rounded-[8px] border border-[#dcdcdc] dark:border-[#383838] bg-[#f3f3f3] dark:bg-[#242424] text-neutral-900 dark:text-neutral-100 shadow-xl">
             <Monitor size={36} className="mx-auto mb-2 opacity-80" />
             <p className="text-sm font-medium">
               {activeDesktop?.name || 'Desktop'} has no open windows
             </p>
-            <p className="text-xs text-white/75 mt-1">
+            <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">
               Switch desktops below or click anywhere to start working here
             </p>
           </div>
@@ -118,8 +118,8 @@ export const TaskViewOverlay: React.FC<TaskViewOverlayProps> = ({
                   key={win.id}
                   className={`group relative rounded-[8px] border transition-[border-color,box-shadow] duration-100 overflow-visible cursor-pointer shadow-2xl ${
                     isDark
-                      ? 'bg-[#242424]/92 border-white/15 hover:border-white/45 text-neutral-100'
-                      : 'bg-white/92 border-white/75 hover:border-white hover:shadow-[0_24px_50px_-10px_rgba(0,0,0,0.42)] text-neutral-800'
+                      ? 'bg-[#242424] border-[#3d3d3d] hover:border-white/45 text-neutral-100'
+                      : 'bg-white border-[#dcdcdc] hover:border-[var(--win-accent)] hover:shadow-[0_24px_50px_-10px_rgba(0,0,0,0.34)] text-neutral-800'
                   }`}
                   style={
                     isFocused

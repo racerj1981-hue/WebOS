@@ -422,26 +422,34 @@ export const StartMenu: React.FC<StartMenuProps> = ({
   const recentFiles = [...desktopChildren, ...docChildren, ...downloadChildren, ...pictureChildren]
     .filter((c) => c.type === 'file')
     .sort((a, b) => new Date(b.updatedAt || 0).getTime() - new Date(a.updatedAt || 0).getTime())
-    .slice(0, 6);
+    .slice(0, 3);
+
+  const stockRelativeFallbacks = ['12m ago', '2h ago', 'Yesterday'];
 
   type StartRecommendedEntry =
-    | { kind: 'file'; id: string; file: FSItem }
+    | { kind: 'file'; id: string; file: FSItem; subtitle: string }
     | { kind: 'app'; id: string; app: StartAppTile; subtitle: string };
 
   const fallbackRecommendedApps: { name: string; subtitle: string }[] = [
-    { name: 'Task Manager', subtitle: 'Recently added' },
     { name: 'Google Chrome', subtitle: 'Frequently used' },
+    { name: 'Photos', subtitle: 'Recently added' },
+    { name: 'Microsoft Store', subtitle: 'Recommended' },
     { name: 'Notepad', subtitle: 'Recently opened' },
     { name: 'Settings', subtitle: 'Frequently used' },
-    { name: 'Microsoft Store', subtitle: 'Recommended' },
-    { name: 'File Explorer', subtitle: 'Frequently used' },
+    { name: 'Task Manager', subtitle: 'Recently added' },
   ];
 
-  const recommendedEntries: StartRecommendedEntry[] = recentFiles.map((file) => ({
-    kind: 'file',
-    id: `rec-file-${file.id}`,
-    file,
-  }));
+  const recommendedEntries: StartRecommendedEntry[] = recentFiles.map((file, idx) => {
+    const isStockDemoTimestamp = file.updatedAt?.startsWith('2026-11-10');
+    return {
+      kind: 'file',
+      id: `rec-file-${file.id}`,
+      file,
+      subtitle: isStockDemoTimestamp
+        ? stockRelativeFallbacks[idx] || 'Recently opened'
+        : formatWin11RelativeTime(file.updatedAt),
+    };
+  });
 
   for (const candidate of fallbackRecommendedApps) {
     if (recommendedEntries.length >= 6) break;
@@ -514,15 +522,15 @@ export const StartMenu: React.FC<StartMenuProps> = ({
   };
 
   const micaBg = isDark
-    ? 'win11-acrylic border-[#383838] text-neutral-100 shadow-[0_28px_68px_-12px_rgba(0,0,0,0.78),0_4px_16px_rgba(0,0,0,0.42)]'
-    : 'win11-acrylic border-[#d6d6d6] text-neutral-900 shadow-[0_28px_64px_-12px_rgba(0,0,0,0.22),0_4px_14px_rgba(0,0,0,0.08)]';
+    ? 'win11-acrylic border-white/[0.10] text-neutral-100 shadow-[0_28px_68px_-12px_rgba(0,0,0,0.78),0_4px_16px_rgba(0,0,0,0.42)]'
+    : 'win11-acrylic border-black/[0.085] text-neutral-900 shadow-[0_28px_64px_-12px_rgba(0,0,0,0.22),0_4px_14px_rgba(0,0,0,0.08)]';
 
   const bottomBg = isDark
-    ? 'win11-flyout-footer bg-black/[0.24] border-white/[0.07]'
-    : 'win11-flyout-footer bg-black/[0.035] border-black/[0.065]';
+    ? 'win11-flyout-footer border-white/[0.07]'
+    : 'win11-flyout-footer border-black/[0.065]';
   const popoverBg = isDark
-    ? 'win11-acrylic border-[#383838] text-neutral-100'
-    : 'win11-acrylic border-[#d6d6d6] text-neutral-900';
+    ? 'win11-acrylic border-white/[0.10] text-neutral-100'
+    : 'win11-acrylic border-black/[0.085] text-neutral-900';
 
   return (
     <div
@@ -546,7 +554,7 @@ export const StartMenu: React.FC<StartMenuProps> = ({
       >
       {/* Top Search Input (Authentic Windows 11 24H2 Pill Search Bar) */}
       <div className="px-8 pt-6 pb-4">
-        <div className="relative flex items-center bg-white dark:bg-[#1c1c1c] rounded-full border border-[#d6d6d6] border-b-[#a8a8a8] dark:border-[#3c3c3c] dark:border-b-[#5a5a5a] focus-within:border-b-[#0067c0] dark:focus-within:border-b-[#60cdff] shadow-[0_1px_2px_rgba(0,0,0,0.04)] win11-start-search px-4 h-[34px] transition-colors">
+        <div className="relative flex items-center bg-white/95 dark:bg-[#1e1f23]/92 rounded-full border border-black/[0.085] border-b-black/[0.18] dark:border-white/[0.09] dark:border-b-white/[0.18] focus-within:border-b-[#0067c0] dark:focus-within:border-b-[#60cdff] shadow-[0_1px_2px_rgba(0,0,0,0.04)] win11-start-search px-4 h-[34px] transition-colors">
           <Search size={14} strokeWidth={2} className="-scale-x-100 text-neutral-600 dark:text-neutral-300 mr-2.5 shrink-0" />
           <input
             type="text"
@@ -594,7 +602,7 @@ export const StartMenu: React.FC<StartMenuProps> = ({
                 type="button"
                 data-testid="start-all-apps-btn"
                 onClick={() => setViewMode('all')}
-                className="flex items-center gap-1 px-2.5 py-[3px] rounded-[4px] bg-white dark:bg-[#2d2d2d] border border-[#dcdcdc] border-b-[#c2c2c2] dark:border-[#3c3c3c] dark:border-t-[#484848] hover:bg-[#f9f9f9] dark:hover:bg-[#353535] active:scale-[0.98] shadow-[0_1px_1px_rgba(0,0,0,0.04)] text-[11.5px] font-medium text-neutral-800 dark:text-neutral-100 transition cursor-pointer"
+                className="flex items-center gap-1 px-2.5 py-[3px] rounded-[4px] bg-white/82 dark:bg-white/[0.065] border border-black/[0.075] border-b-black/[0.13] dark:border-white/[0.08] dark:border-t-white/[0.13] hover:bg-white/96 dark:hover:bg-white/[0.10] active:scale-[0.98] shadow-[0_1px_1px_rgba(0,0,0,0.04)] text-[11.5px] font-medium text-neutral-800 dark:text-neutral-100 transition cursor-pointer"
               >
                 <span>All</span>
                 <ChevronRight size={12} strokeWidth={2} />
@@ -994,7 +1002,7 @@ export const StartMenu: React.FC<StartMenuProps> = ({
                     onLaunchApp('explorer');
                     onClose();
                   }}
-                  className="flex items-center gap-1 px-2.5 py-[3px] rounded-[4px] bg-white dark:bg-[#2d2d2d] border border-[#dcdcdc] border-b-[#c2c2c2] dark:border-[#3c3c3c] dark:border-t-[#484848] hover:bg-[#f9f9f9] dark:hover:bg-[#353535] active:scale-[0.98] shadow-[0_1px_1px_rgba(0,0,0,0.04)] text-[11.5px] font-medium text-neutral-800 dark:text-neutral-100 transition cursor-pointer"
+                  className="flex items-center gap-1 px-2.5 py-[3px] rounded-[4px] bg-white/82 dark:bg-white/[0.065] border border-black/[0.075] border-b-black/[0.13] dark:border-white/[0.08] dark:border-t-white/[0.13] hover:bg-white/96 dark:hover:bg-white/[0.10] active:scale-[0.98] shadow-[0_1px_1px_rgba(0,0,0,0.04)] text-[11.5px] font-medium text-neutral-800 dark:text-neutral-100 transition cursor-pointer"
                 >
                   <span>More</span>
                   <ChevronRight size={12} strokeWidth={2} />
@@ -1029,7 +1037,7 @@ export const StartMenu: React.FC<StartMenuProps> = ({
                             {item.name}
                           </div>
                           <div className="text-[11px] text-neutral-500 dark:text-neutral-400 truncate">
-                            {formatWin11RelativeTime(item.updatedAt)}
+                            {entry.subtitle}
                           </div>
                         </div>
                       </button>

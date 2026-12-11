@@ -271,17 +271,27 @@ export const GoogleHome: React.FC<GoogleHomeProps> = ({
   });
 
   const [shortcuts, setShortcuts] = useState<ShortcutItem[]>(() => {
+    const migrateShortcut = (sc: ShortcutItem): ShortcutItem => {
+      const lower = String(sc?.url || '').toLowerCase();
+      if (lower === 'chrome://code/editor') {
+        return { ...sc, name: 'VS Code', icon: 'code', url: 'https://vscode.dev' };
+      }
+      if (lower === 'chrome://games/2048' || lower === 'chrome://2048') {
+        return { ...sc, name: 'Poki', icon: 'game', url: 'https://poki.com' };
+      }
+      return sc;
+    };
     try {
       const saved = localStorage.getItem('chrome_ntp_shortcuts_v3');
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed)) return parsed;
+        if (Array.isArray(parsed)) return parsed.map(migrateShortcut);
       }
       const legacy = localStorage.getItem('chrome_ntp_shortcuts_v1');
       if (legacy) {
         const parsedLegacy = JSON.parse(legacy);
         if (Array.isArray(parsedLegacy)) {
-          return [...DEFAULT_SHORTCUTS, ...parsedLegacy].slice(0, 9);
+          return [...DEFAULT_SHORTCUTS, ...parsedLegacy.map(migrateShortcut)].slice(0, 9);
         }
       }
     } catch {}

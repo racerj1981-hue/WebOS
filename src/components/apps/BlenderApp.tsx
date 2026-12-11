@@ -399,10 +399,14 @@ export const BlenderApp: React.FC<{ isDark?: boolean; fpsBoost?: boolean }> = ({
     scene.background = new THREE.Color(0x303030); // Authentic Blender Viewport Dark Grey
     sceneRef.current = scene;
 
-    // Studio Environment map
-    const pmremGenerator = new THREE.PMREMGenerator(renderer);
-    scene.environment = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
-    pmremGenerator.dispose();
+    // Studio Environment map (skip heavy PMREM bake on software WebGL so window opens instantaneously)
+    if (!isSoftwareGl) {
+      const pmremGenerator = new THREE.PMREMGenerator(renderer);
+      const roomEnv = new RoomEnvironment();
+      scene.environment = pmremGenerator.fromScene(roomEnv, 0.04).texture;
+      roomEnv.dispose();
+      pmremGenerator.dispose();
+    }
 
     // Perspective Camera at standard Blender angle
     const camera = new THREE.PerspectiveCamera(45, width / height, 0.1, 100);

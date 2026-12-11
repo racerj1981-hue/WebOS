@@ -17,20 +17,22 @@ export interface UserAgentPresetInfo {
   userAgent: string;
 }
 
+export const DEFAULT_DESKTOP_CHROME_UA =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36';
+
 export const USER_AGENT_PRESETS: UserAgentPresetInfo[] = [
   {
     id: 'chrome-desktop',
-    label: 'Chrome 131 (Windows Desktop)',
+    label: 'Chrome 134 (Windows Desktop)',
     shortLabel: 'Desktop Chrome',
-    userAgent:
-      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+    userAgent: DEFAULT_DESKTOP_CHROME_UA,
   },
   {
     id: 'edge-win11',
-    label: 'Microsoft Edge 131 (Windows 11)',
+    label: 'Microsoft Edge 134 (Windows 11)',
     shortLabel: 'Edge Win11',
     userAgent:
-      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0',
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36 Edg/134.0.0.0',
   },
   {
     id: 'iphone-safari',
@@ -41,10 +43,10 @@ export const USER_AGENT_PRESETS: UserAgentPresetInfo[] = [
   },
   {
     id: 'android-chrome',
-    label: 'Chrome 131 (Android Pixel)',
+    label: 'Chrome 134 (Android Pixel)',
     shortLabel: 'Android Mobile',
     userAgent:
-      'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36',
+      'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Mobile Safari/537.36',
   },
   {
     id: 'firefox-desktop',
@@ -67,6 +69,37 @@ export function resolveLinwizeUserAgent(
   }
   const found = USER_AGENT_PRESETS.find((p) => p.id === preset);
   return found ? found.userAgent : USER_AGENT_PRESETS[0].userAgent;
+}
+
+/**
+ * Generates matching Sec-CH-UA Client Hint headers for Chromium-based User-Agents so
+ * upstream WAFs/CDNs receive consistent UA + Client Hints signals across direct fetches
+ * and the headless Chromium bridge. Returns empty object for Safari/Firefox UAs.
+ */
+export function getClientHintHeadersForUserAgent(userAgent: string): Record<string, string> {
+  const ua = String(userAgent || '');
+  const chromeMatch = ua.match(/Chrome\/(\d+)/i);
+  if (!chromeMatch) {
+    return {};
+  }
+  const major = chromeMatch[1];
+  const isEdge = /\bEdg\/(\d+)/i.test(ua);
+  const edgeMajor = ua.match(/\bEdg\/(\d+)/i)?.[1] || major;
+  const isMobile = /\bMobile\b/i.test(ua);
+  const platform = /\bAndroid\b/i.test(ua)
+    ? '"Android"'
+    : /\bMac OS X\b/i.test(ua)
+    ? '"macOS"'
+    : /\bLinux\b/i.test(ua)
+    ? '"Linux"'
+    : '"Windows"';
+  const brand = isEdge ? 'Microsoft Edge' : 'Google Chrome';
+  const brandVer = isEdge ? edgeMajor : major;
+  return {
+    'Sec-CH-UA': `"Chromium";v="${major}", "Not:A-Brand";v="24", "${brand}";v="${brandVer}"`,
+    'Sec-CH-UA-Mobile': isMobile ? '?1' : '?0',
+    'Sec-CH-UA-Platform': platform,
+  };
 }
 
 export type DeviceEmulationId = 'responsive' | 'iphone-15' | 'pixel-8' | 'ipad-air';
@@ -189,6 +222,8 @@ const AD_AND_TRACKER_DOMAINS: string[] = [
   'geoedge.be',
   'ingest.sentry.io',
   'ingest.us.sentry.io',
+  'simpleanalyticscdn.com',
+  'imrworldwide.com',
 ];
 
 function hostMatchesDomain(hostname: string, domain: string): boolean {

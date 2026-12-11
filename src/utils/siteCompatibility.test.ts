@@ -35,6 +35,7 @@ import {
   buildGoogleImaCompatShim,
   isPokiGameHost,
   patchGameSdkJavaScript,
+  neutralizeFrameBusterJavaScript,
   parseWsProxyOriginParam,
   resolveProxiedClickAction,
   mergeFormQueryParams,
@@ -50,7 +51,16 @@ import {
   shouldPreserveProxyResponseUrl,
   normalizeGitHubAssetUrl,
   resolveCloakedRelativeAssetUrl,
+  selectCloakedAssetBaseUrl,
   resolveKnownUpstreamAssetOrigin,
+  rewriteImportMapJson,
+  unwrapSearchRedirectUrl,
+  isRealSearchPageBlocked,
+  neutralizeBingClientReloadScript,
+  shouldInterceptVirtualPathReload,
+  isBingBackgroundWidgetUrl,
+  decodeHtmlAttrEntities,
+  buildDocumentNavigationFetchMetadata,
 } from './siteCompatibility';
 import { isBlockedAdOrTrackerUrl } from './linwizeFeatures';
 
@@ -907,10 +917,253 @@ test('resolveKnownUpstreamAssetOrigin routes YouTube asset/API paths unambiguous
   assert.equal(resolveKnownUpstreamAssetOrigin('/index.html'), null);
 });
 
+test('rewriteImportMapJson rewrites absolute and relative ES module importmap URLs while skipping non-HTTP schemes', () => {
+  const input = JSON.stringify({
+    imports: {
+      three: 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js',
+      './local.js': '/scripts/local.js',
+      inline: 'data:text/javascript,export default 1',
+      bare: 'react',
+    },
+    scopes: {
+      '/app/': {
+        lodash: 'https://esm.sh/lodash-es',
+      },
+    },
+  });
+  const rewritten = rewriteImportMapJson(input, 'https://demo.example.com/app/index.html', (abs) =>
+    `/c/proxied?u=${encodeURIComponent(abs)}`
+  );
+  const parsed = JSON.parse(rewritten) as {
+    imports: Record<string, string>;
+    scopes: Record<string, Record<string, string>>;
+  };
+  assert.equal(
+    parsed.imports.three,
+    '/c/proxied?u=https%3A%2F%2Fcdn.jsdelivr.net%2Fnpm%2Fthree%400.170.0%2Fbuild%2Fthree.module.js'
+  );
+  assert.equal(parsed.imports['./local.js'], '/c/proxied?u=https%3A%2F%2Fdemo.example.com%2Fscripts%2Flocal.js');
+  assert.equal(parsed.imports.inline, 'data:text/javascript,export default 1');
+  assert.equal(parsed.imports.bare, 'react');
+  const rewrittenScope = parsed.scopes['/c/proxied?u=https%3A%2F%2Fdemo.example.com%2Fapp%2F'];
+  assert.ok(rewrittenScope);
+  assert.equal(rewrittenScope.lodash, '/c/proxied?u=https%3A%2F%2Fesm.sh%2Flodash-es');
+  assert.equal(rewriteImportMapJson('not-json', 'https://demo.example.com/', (u) => u), 'not-json');
+});
 
+test('unwrapSearchRedirectUrl cleanly unwraps Google /url and Bing /ck/a redirects and rejects javascript: schemes', () => {
+  assert.equal(
+    unwrapSearchRedirectUrl('https://www.google.com/url?q=https%3A%2F%2Fwww.microsoft.com%2Fwindows%2F&sa=U'),
+    'https://www.microsoft.com/windows/'
+  );
+  const b64Target = Buffer.from('https://en.wikipedia.org/wiki/Windows_11', 'utf8')
+    .toString('base64')
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/, '');
+  assert.equal(
+    unwrapSearchRedirectUrl(`https://www.bing.com/ck/a?p=1&u=a1${b64Target}&ntb=1`),
+    'https://en.wikipedia.org/wiki/Windows_11'
+  );
+  const evilB64 = Buffer.from('javascript:alert(1)', 'utf8').toString('base64');
+  const evilBing = `https://www.bing.com/ck/a?u=a1${evilB64}`;
+  assert.equal(unwrapSearchRedirectUrl(evilBing), evilBing);
+  assert.equal(unwrapSearchRedirectUrl('https://github.com/facebook/react'), 'https://github.com/facebook/react');
+});
 
+test('isRealSearchPageBlocked distinguishes genuine search HTML from Google JS gate, /sorry/, and HTTP 429/403', () => {
+  const realBingHtml =
+    '<!doctype html><html><head><title>windows 11 - Search</title></head><body><ol id="b_results">' +
+    '<li class="b_algo">Microsoft Windows 11</li>'.repeat(12) +
+    '</ol></body></html>';
+  assert.equal(isRealSearchPageBlocked('https://www.bing.com/search?q=windows+11', 200, realBingHtml), false);
 
+  const googleJsGate =
+    '<html><head><noscript><meta http-equiv="refresh" content="0;url=/httpservice/retry/enablejs?sei=abc"></noscript></head><body>Please click <a href="/httpservice/retry/enablejs">here</a> if you are not redirected within a few seconds.' +
+    ' '.repeat(300) +
+    '</body></html>';
+  assert.equal(isRealSearchPageBlocked('https://www.google.com/search?q=windows+11', 200, googleJsGate), true);
+  assert.equal(
+    isRealSearchPageBlocked('https://www.google.com/sorry/index?continue=https://www.google.com/search?q=test', 200, realBingHtml),
+    true
+  );
+  assert.equal(isRealSearchPageBlocked('https://www.bing.com/search?q=test', 429, realBingHtml), true);
+});
 
+test('rewriteJsModuleImports rewrites Vite/Webpack new URL(..., import.meta.url) relative assets to location.origin proxy paths', () => {
+  const source = `
+    const workerUrl = new URL("./worker-abc.js", import.meta.url);
+    const wasmUrl = new URL("../wasm/engine.wasm", import.meta.url);
+    const dynamicMod = import("./init.6086ecc1.chunk.js");
+  `;
+  const scriptUrl = 'https://www.chess.com/r2/assets-chess/vite/entry.js';
+  const rewritten = rewriteJsModuleImports(source, scriptUrl, (spec, base) => {
+    const abs = new URL(spec, base).toString();
+    return `/proxy/${abs.replace('://', '/')}`;
+  });
+  assert.equal(
+    rewritten.includes('new URL("/proxy/https/www.chess.com/r2/assets-chess/vite/worker-abc.js", location.origin)'),
+    true
+  );
+  assert.equal(
+    rewritten.includes('new URL("/proxy/https/www.chess.com/r2/assets-chess/wasm/engine.wasm", location.origin)'),
+    true
+  );
+  assert.equal(
+    rewritten.includes('import("/proxy/https/www.chess.com/r2/assets-chess/vite/init.6086ecc1.chunk.js")'),
+    true
+  );
+});
 
+test('selectCloakedAssetBaseUrl prefers same-site JS asset base directory over page-root referer for bare bundled chunks', () => {
+  // Chess.com Vite dynamic chunk requested under /c/init.6086ecc1.chunk.js with Referer: https://www.chess.com/
+  assert.equal(
+    selectCloakedAssetBaseUrl({
+      pathPart: 'init.6086ecc1.C_jCs6C0kI.chunk.js',
+      refererBase: 'https://www.chess.com/',
+      recentAssetBase: 'https://www.chess.com/r2/assets-chess/vite/',
+      recentOrigin: 'https://www.chess.com',
+    }),
+    'https://www.chess.com/r2/assets-chess/vite/'
+  );
 
+  // Preserve GitHub's dedicated githubassets mapping when referer is github.com
+  assert.equal(
+    selectCloakedAssetBaseUrl({
+      pathPart: 'wp-runtime-d3fffc1c0e1303a7.js',
+      refererBase: 'https://github.com/facebook/react',
+      recentAssetBase: 'https://www.chess.com/r2/assets-chess/vite/',
+      recentOrigin: 'https://github.com',
+    }),
+    'https://github.com/facebook/react'
+  );
+
+  // Non-chunk relative paths (like game subdirectories or images) keep page referer
+  assert.equal(
+    selectCloakedAssetBaseUrl({
+      pathPart: 'Build/game.data',
+      refererBase: 'https://cdn.example.com/games/runner/index.html',
+      recentAssetBase: 'https://cdn.example.com/other/js/',
+      recentOrigin: 'https://cdn.example.com',
+    }),
+    'https://cdn.example.com/games/runner/index.html'
+  );
+});
+
+test('neutralizeFrameBusterJavaScript bypasses Stack Overflow frame-buster while leaving normal iframe checks untouched', () => {
+  const soStub =
+    'if(top!==self&&0!==window.location.pathname.toLowerCase().indexOf("/integrations/embedded"))throw top.location.replace(document.location),n()(function(){n()("body").empty().text("For security reasons, framing is not allowed.")}),new Error;StackExchange.init=function(){};';
+  const cleaned = neutralizeFrameBusterJavaScript(soStub);
+  assert.equal(cleaned.includes('if(false&&0!==window.location.pathname'), true);
+  assert.equal(cleaned.includes('top.location.replace'), false);
+  assert.equal(cleaned.includes('StackExchange.init=function(){}'), true);
+
+  // Normal postMessage iframe check without frame-busting must remain unchanged
+  const benign = 'if(window.top!==window.self){window.parent.postMessage({ready:true},"*");}';
+  assert.equal(neutralizeFrameBusterJavaScript(benign), benign);
+});
+
+test('neutralizeBingClientReloadScript disables Bing dmreloadlight, ajaxserp, and b_content visibility hiding while leaving normal code untouched', () => {
+  const bingDmScript =
+    'u("dmreloadlight"+t),sb_st(function(){var n=new URLSearchParams(_w.location.search);n.set(h,"1");_w.location.replace("?"+n)},1);';
+  const cleanedDm = neutralizeBingClientReloadScript(bingDmScript);
+  assert.equal(cleanedDm.includes('_w.location.replace'), false);
+  assert.equal(cleanedDm.includes('void 0'), true);
+
+  const bingAjaxScript =
+    'function u(){var n=location.href;n.indexOf("ajaxserp=0")==-1&&r(n)!==r(i)&&location.replace(n+"&ajf=100")}';
+  const cleanedAjax = neutralizeBingClientReloadScript(bingAjaxScript);
+  assert.equal(cleanedAjax.includes('location.replace'), false);
+  assert.equal(cleanedAjax.includes('void 0'), true);
+
+  const bingVisScript =
+    'var t=document.getElementById("b_content");t&&(t.style.visibility="hidden");';
+  const cleanedVis = neutralizeBingClientReloadScript(bingVisScript);
+  assert.equal(cleanedVis.includes('visibility="visible"'), true);
+  assert.equal(cleanedVis.includes('visibility="hidden"'), false);
+
+  const normalScript = 'console.log("hello world");';
+  assert.equal(neutralizeBingClientReloadScript(normalScript), normalScript);
+});
+
+test('shouldInterceptVirtualPathReload intercepts spoofed virtual paths while allowing real proxy endpoints', () => {
+  assert.equal(shouldInterceptVirtualPathReload('/'), true);
+  assert.equal(shouldInterceptVirtualPathReload('/search'), true);
+  assert.equal(shouldInterceptVirtualPathReload('/wiki/Windows_11'), true);
+  assert.equal(shouldInterceptVirtualPathReload('/c/MkcFbx8XZFgt'), false);
+  assert.equal(shouldInterceptVirtualPathReload('/proxy/https/example.com/'), false);
+  assert.equal(shouldInterceptVirtualPathReload('/api/proxy'), false);
+});
+
+test('isBingBackgroundWidgetUrl ignores Bing rewardsapp, images/sbi, fd/ls, and geolocation widget URLs while keeping search URLs', () => {
+  assert.equal(isBingBackgroundWidgetUrl('https://www.bing.com/rewardsapp/ncheader'), true);
+  assert.equal(isBingBackgroundWidgetUrl('https://www.bing.com/images/sbi?mmasync=1&ig=123'), true);
+  assert.equal(isBingBackgroundWidgetUrl('https://www.bing.com/fd/ls/l?IG=abc'), true);
+  assert.equal(
+    isBingBackgroundWidgetUrl('https://www.bing.com/geolocation/write?isBlocked=true&ajaxreq=1'),
+    true
+  );
+  assert.equal(isBingBackgroundWidgetUrl('https://www.bing.com/search?q=windows+11'), false);
+  assert.equal(isBingBackgroundWidgetUrl('https://www.bing.com/images/search?q=cats'), false);
+});
+
+test('decodeHtmlAttrEntities decodes named, decimal, and hex entities in URL attributes', () => {
+  assert.equal(
+    decodeHtmlAttrEntities(
+      'https://assets.twitch.tv/eppo/api/flag-config/v1/config?sdkName&#x3D;js-sdk-client&amp;sdkVersion&#61;3.4.0'
+    ),
+    'https://assets.twitch.tv/eppo/api/flag-config/v1/config?sdkName=js-sdk-client&sdkVersion=3.4.0'
+  );
+  assert.equal(decodeHtmlAttrEntities('https://example.com/a&#x2F;b&#39;c&quot;d'), "https://example.com/a/b'c\"d");
+  // Preserves invalid or control character references unchanged
+  assert.equal(decodeHtmlAttrEntities('test&#0;ok&#x1F;end'), 'test&#0;ok&#x1F;end');
+});
+
+test('normalizeProxiedContentType normalizes misconfigured application/json on .js scripts', () => {
+  assert.equal(
+    normalizeProxiedContentType('/rewardsapp/widgetassets/prod/medallion/1.9.25/js/widget.js', 'application/json', null, 'script'),
+    'application/javascript; charset=utf-8'
+  );
+  assert.equal(
+    normalizeProxiedContentType('/api/data.json', 'application/json', null, 'empty'),
+    'application/json'
+  );
+});
+
+test('buildDocumentNavigationFetchMetadata synthesizes authentic top-level document Fetch Metadata headers', () => {
+  const igInitial = buildDocumentNavigationFetchMetadata(
+    'GET',
+    'https://www.instagram.com/',
+    undefined,
+    'iframe',
+    'text/html,application/xhtml+xml,*/*;q=0.8'
+  );
+  assert.equal(igInitial.isDocumentNavigation, true);
+  assert.equal(igInitial.omitDefaultReferer, true);
+  assert.equal(igInitial.headers['Sec-Fetch-Dest'], 'document');
+  assert.equal(igInitial.headers['Sec-Fetch-Mode'], 'navigate');
+  assert.equal(igInitial.headers['Sec-Fetch-Site'], 'none');
+  assert.equal(igInitial.headers['Sec-Fetch-User'], '?1');
+  assert.equal(igInitial.headers['Upgrade-Insecure-Requests'], '1');
+
+  const sameOriginNav = buildDocumentNavigationFetchMetadata(
+    'GET',
+    'https://www.instagram.com/explore/',
+    'https://www.instagram.com/',
+    'iframe',
+    'text/html'
+  );
+  assert.equal(sameOriginNav.isDocumentNavigation, true);
+  assert.equal(sameOriginNav.omitDefaultReferer, false);
+  assert.equal(sameOriginNav.headers['Sec-Fetch-Site'], 'same-origin');
+
+  const scriptReq = buildDocumentNavigationFetchMetadata(
+    'GET',
+    'https://static.cdninstagram.com/rsrc.php/v4/app.js',
+    'https://www.instagram.com/',
+    'script',
+    '*/*'
+  );
+  assert.equal(scriptReq.isDocumentNavigation, false);
+});
 

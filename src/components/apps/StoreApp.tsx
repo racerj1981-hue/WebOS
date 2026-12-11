@@ -1169,16 +1169,18 @@ export const StoreApp: React.FC<StoreAppProps> = ({
                                 >
                                   Open
                                 </button>
-                                <button
-                                  type="button"
-                                  data-testid={`store-uninstall-${app.id}`}
-                                  onClick={() => onUninstallApp?.(app.id)}
-                                  aria-label={`Uninstall ${app.name}`}
-                                  title={`Uninstall ${app.name}`}
-                                  className="p-1.5 rounded-[4px] border border-[#dcdcdc] dark:border-[#424242] text-neutral-600 dark:text-neutral-300 hover:border-[#c42b1c] hover:text-white hover:bg-[#c42b1c] transition-colors cursor-pointer"
-                                >
-                                  <Trash2 size={13} />
-                                </button>
+                                {!app.isBuiltIn && onUninstallApp && (
+                                  <button
+                                    type="button"
+                                    data-testid={`store-uninstall-${app.id}`}
+                                    onClick={() => onUninstallApp(app.id)}
+                                    aria-label={`Uninstall ${app.name}`}
+                                    title={`Uninstall ${app.name}`}
+                                    className="p-1.5 rounded-[4px] border border-[#dcdcdc] dark:border-[#424242] text-neutral-600 dark:text-neutral-300 hover:border-[#c42b1c] hover:text-white hover:bg-[#c42b1c] transition-colors cursor-pointer"
+                                  >
+                                    <Trash2 size={13} />
+                                  </button>
+                                )}
                               </>
                             ) : (
                               <button
