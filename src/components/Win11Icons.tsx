@@ -1459,7 +1459,11 @@ export const renderAppIcon = (iconName: string, size = 28, className = '') => {
     const [, rawColor = '%230067c0', rawLetter = 'A', rawFavicon = ''] = iconName.split(':');
     const bg = decodeURIComponent(rawColor) || '#0067c0';
     const letter = decodeURIComponent(rawLetter) || 'A';
-    const favicon = rawFavicon ? decodeURIComponent(rawFavicon) : '';
+    const rawDecodedFavicon = rawFavicon ? decodeURIComponent(rawFavicon) : '';
+    const favicon =
+      rawDecodedFavicon && rawDecodedFavicon.includes('/api/favicon?') && !rawDecodedFavicon.includes('fv=')
+        ? `${rawDecodedFavicon}&fv=2`
+        : rawDecodedFavicon;
     const iconPad = Math.max(2, Math.round(size * 0.16));
     return (
       <span
@@ -1480,8 +1484,20 @@ export const renderAppIcon = (iconName: string, size = 28, className = '') => {
             draggable={false}
             style={{ padding: `${iconPad}px` }}
             className="absolute inset-0 w-full h-full object-contain"
+            onLoad={(e) => {
+              const img = e.currentTarget as HTMLImageElement;
+              const letterEl = img.previousElementSibling as HTMLElement | null;
+              if (letterEl && img.naturalWidth > 0) {
+                letterEl.style.opacity = '0';
+              }
+            }}
             onError={(e) => {
-              (e.currentTarget as HTMLImageElement).style.display = 'none';
+              const img = e.currentTarget as HTMLImageElement;
+              img.style.display = 'none';
+              const letterEl = img.previousElementSibling as HTMLElement | null;
+              if (letterEl) {
+                letterEl.style.opacity = '1';
+              }
             }}
           />
         )}

@@ -2465,4 +2465,124 @@ export function buildDocumentNavigationFetchMetadata(
   };
 }
 
+/**
+ * Builds an ordered, deduplicated list of public raster favicon candidate URLs for a domain,
+ * combining explicit page-discovered icon links, Google faviconV2/S2, DuckDuckGo ip3, and
+ * direct site `/apple-touch-icon.png` + `/favicon.ico` endpoints.
+ */
+export function buildFaviconCandidateUrls(rawDomain: string, explicitIconUrl?: string): string[] {
+  const domain = String(rawDomain || '').trim().toLowerCase().replace(/^\.+|\.+$/g, '');
+  if (!domain || !/^[a-z0-9.-]+\.[a-z]{2,}$/.test(domain)) {
+    return [];
+  }
+
+  const candidates: string[] = [];
+  const pushUnique = (u: string) => {
+    const trimmed = String(u || '').trim();
+    if (!trimmed || !/^https?:\/\//i.test(trimmed)) return;
+    if (!candidates.includes(trimmed)) {
+      candidates.push(trimmed);
+    }
+  };
+
+  if (explicitIconUrl && /^https?:\/\//i.test(explicitIconUrl.trim())) {
+    pushUnique(explicitIconUrl.trim());
+  }
+
+  const isYouTubeHost =
+    domain === 'youtube.com' || domain.endsWith('.youtube.com') || domain === 'youtu.be';
+  if (isYouTubeHost) {
+    pushUnique('https://www.youtube.com/s/desktop/bf021a32/img/favicon_144x144.png');
+    pushUnique('https://www.youtube.com/s/desktop/bf021a32/img/favicon_96x96.png');
+    pushUnique('https://www.youtube.com/s/desktop/bf021a32/img/favicon_48x48.png');
+    pushUnique('https://www.youtube.com/favicon.ico');
+  }
+
+  if (domain === 'vscode.dev' || domain.endsWith('.vscode.dev')) {
+    pushUnique('https://code.visualstudio.com/favicon.ico');
+    pushUnique('https://vscode.dev/static/stable/favicon.ico');
+  }
+
+  const apexDomain = domain.startsWith('www.') ? domain.slice(4) : domain;
+  const wwwDomain = domain.startsWith('www.') ? domain : `www.${domain}`;
+
+  // Google faviconV2 + S2 (high-res real website icons for virtually every public domain)
+  pushUnique(
+    `https://t1.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&url=${encodeURIComponent(`https://${domain}`)}&size=128`
+  );
+  pushUnique(`https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=128`);
+  if (apexDomain !== domain) {
+    pushUnique(`https://www.google.com/s2/favicons?domain=${encodeURIComponent(apexDomain)}&sz=128`);
+  }
+
+  // DuckDuckGo icon mirror (reliable secondary cache)
+  pushUnique(`https://icons.duckduckgo.com/ip3/${encodeURIComponent(domain)}.ico`);
+  if (apexDomain !== domain) {
+    pushUnique(`https://icons.duckduckgo.com/ip3/${encodeURIComponent(apexDomain)}.ico`);
+  }
+
+  // Direct site icon paths
+  pushUnique(`https://${domain}/apple-touch-icon.png`);
+  pushUnique(`https://${domain}/favicon.ico`);
+  if (wwwDomain !== domain && domain.split('.').length === 2) {
+    pushUnique(`https://${wwwDomain}/favicon.ico`);
+  }
+
+  return candidates;
+}
+
+/**
+ * Extracts and ranks public raster favicon URLs from HTML `<link rel="...icon...">` tags.
+ * Skips inline `data:` URLs and `.svg` files so `/api/favicon` never proxies untrusted external SVG bytes.
+ */
+export function extractHtmlFaviconUrls(html: string, baseUrl: string): string[] {
+  if (!html || typeof html !== 'string') return [];
+  const headSlice = html.slice(0, 48_000);
+  const scored: Array<{ url: string; score: number }> = [];
+  const seen = new Set<string>();
+
+  const linkRegex = /<link\b[^>]*>/gi;
+  let m: RegExpExecArray | null;
+  while ((m = linkRegex.exec(headSlice)) !== null) {
+    const tag = m[0];
+    const relMatch = tag.match(/\brel\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/i);
+    const rel = (relMatch?.[1] ?? relMatch?.[2] ?? relMatch?.[3] ?? '').toLowerCase();
+    if (!rel || !/\bicon\b|apple-touch-icon/i.test(rel)) continue;
+
+    const hrefMatch = tag.match(/\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/i);
+    const rawHref = decodeHtmlAttrEntities((hrefMatch?.[1] ?? hrefMatch?.[2] ?? hrefMatch?.[3] ?? '').trim());
+    if (!rawHref || /^(?:data|javascript|blob):/i.test(rawHref)) continue;
+
+    const typeMatch = tag.match(/\btype\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/i);
+    const typeVal = (typeMatch?.[1] ?? typeMatch?.[2] ?? typeMatch?.[3] ?? '').toLowerCase();
+    if (typeVal.includes('svg')) continue;
+
+    let resolved = '';
+    try {
+      const parsed = new URL(rawHref, baseUrl);
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') continue;
+      if (/\.svg(?:[?#]|$)/i.test(parsed.pathname)) continue;
+      resolved = parsed.toString();
+    } catch {
+      continue;
+    }
+
+    if (seen.has(resolved)) continue;
+    seen.add(resolved);
+
+    const sizesMatch = tag.match(/\bsizes\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/i);
+    const sizesStr = (sizesMatch?.[1] ?? sizesMatch?.[2] ?? sizesMatch?.[3] ?? '').toLowerCase();
+    const sizeNum = parseInt(sizesStr, 10) || 0;
+
+    let score = rel.includes('apple-touch-icon') ? 60 : rel === 'icon' ? 50 : 35;
+    if (sizeNum > 0) score += Math.min(sizeNum, 192);
+    if (/\.png(?:[?#]|$)/i.test(resolved)) score += 15;
+    scored.push({ url: resolved, score });
+  }
+
+  scored.sort((a, b) => b.score - a.score);
+  return scored.slice(0, 6).map((item) => item.url);
+}
+
+
 

@@ -126,7 +126,7 @@ export const ChromeTaskManagerModal: React.FC<ChromeTaskManagerModalProps> = ({
                         className="flex items-center gap-2 text-left min-w-0 max-w-[300px] cursor-pointer"
                       >
                         <span className="shrink-0">
-                          {renderSiteFavicon(tab.url, tab.favicon, 14)}
+                          {renderSiteFavicon(tab.url, undefined, 14, tab.favicon)}
                         </span>
                         <span className="truncate font-medium">
                           Tab: {tab.title}

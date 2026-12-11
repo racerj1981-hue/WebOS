@@ -61,6 +61,8 @@ import {
   isBingBackgroundWidgetUrl,
   decodeHtmlAttrEntities,
   buildDocumentNavigationFetchMetadata,
+  buildFaviconCandidateUrls,
+  extractHtmlFaviconUrls,
 } from './siteCompatibility';
 import { isBlockedAdOrTrackerUrl } from './linwizeFeatures';
 
@@ -1167,3 +1169,49 @@ test('buildDocumentNavigationFetchMetadata synthesizes authentic top-level docum
   assert.equal(scriptReq.isDocumentNavigation, false);
 });
 
+test('buildFaviconCandidateUrls builds prioritized, deduplicated public raster icon candidates and rejects invalid domains', () => {
+  const cg = buildFaviconCandidateUrls('www.crazygames.com');
+  assert.equal(cg.length > 4, true);
+  assert.equal(cg[0].startsWith('https://t1.gstatic.com/faviconV2?'), true);
+  assert.equal(cg.includes('https://www.google.com/s2/favicons?domain=www.crazygames.com&sz=128'), true);
+  assert.equal(cg.includes('https://www.google.com/s2/favicons?domain=crazygames.com&sz=128'), true);
+  assert.equal(cg.includes('https://icons.duckduckgo.com/ip3/www.crazygames.com.ico'), true);
+  assert.equal(cg.includes('https://www.crazygames.com/apple-touch-icon.png'), true);
+  assert.equal(cg.includes('https://www.crazygames.com/favicon.ico'), true);
+  assert.equal(new Set(cg).size, cg.length);
+
+  const withExplicit = buildFaviconCandidateUrls('discord.com', 'https://cdn.discordapp.com/icon.png');
+  assert.equal(withExplicit[0], 'https://cdn.discordapp.com/icon.png');
+  assert.equal(withExplicit.includes('https://discord.com/favicon.ico'), true);
+
+  const vscode = buildFaviconCandidateUrls('vscode.dev');
+  assert.equal(vscode[0], 'https://code.visualstudio.com/favicon.ico');
+
+  assert.deepEqual(buildFaviconCandidateUrls('localhost'), []);
+  assert.deepEqual(buildFaviconCandidateUrls(''), []);
+  assert.deepEqual(buildFaviconCandidateUrls('<script>alert(1)</script>'), []);
+});
+
+test('extractHtmlFaviconUrls extracts and ranks public raster link icons while skipping SVGs and unsafe schemes', () => {
+  const html = `
+    <!doctype html>
+    <html>
+      <head>
+        <link rel="icon" type="image/svg+xml" href="/logo.svg">
+        <link rel="icon" href="data:image/png;base64,AAA=">
+        <link rel="icon" href="javascript:alert(1)">
+        <link rel="shortcut icon" href="/favicon.ico?v=1&amp;fmt=ico">
+        <link rel="icon" type="image/png" sizes="32x32" href="/icons/icon-32.png">
+        <link rel="apple-touch-icon" sizes="180x180" href="https://cdn.example.com/apple-touch-icon.png">
+        <link rel="icon" href="https://cdn.example.com/vector.svg?v=2">
+      </head>
+    </html>
+  `;
+  const urls = extractHtmlFaviconUrls(html, 'https://example.com/app/');
+  assert.deepEqual(urls, [
+    'https://cdn.example.com/apple-touch-icon.png',
+    'https://example.com/icons/icon-32.png',
+    'https://example.com/favicon.ico?v=1&fmt=ico',
+  ]);
+  assert.deepEqual(extractHtmlFaviconUrls('', 'https://example.com/'), []);
+});

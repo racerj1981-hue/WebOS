@@ -101,6 +101,8 @@ import {
   neutralizeBingClientReloadScript,
   decodeHtmlAttrEntities,
   buildDocumentNavigationFetchMetadata,
+  buildFaviconCandidateUrls,
+  extractHtmlFaviconUrls,
 } from './src/utils/siteCompatibility';
 import {
   CookiePolicy,
@@ -11566,8 +11568,9 @@ async function startServer() {
   });
 
   // 6b. Real Chrome Website Favicon Cache & Proxy (/api/favicon)
-  const faviconCache = new Map<string, { buf: Buffer; contentType: string; expiresAt: number }>();
+  const faviconCache = new Map<string, { buf: Buffer; contentType: string; expiresAt: number; isFallback?: boolean }>();
   const FAVICON_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+  const FAVICON_FALLBACK_TTL_MS = 2 * 60 * 1000;
 
   const ALLOWED_RASTER_FAVICON_TYPES = new Set([
     'image/png',
@@ -11577,34 +11580,127 @@ async function startServer() {
     'image/avif',
     'image/x-icon',
     'image/vnd.microsoft.icon',
+    'image/icon',
   ]);
 
+  function detectRasterImageMimeFromBytes(buf: Buffer): string | null {
+    if (buf.length < 12) return null;
+    // PNG: 89 50 4E 47 0D 0A 1A 0A
+    if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) return 'image/png';
+    // ICO / CUR: 00 00 01 00 or 00 00 02 00
+    if (buf[0] === 0x00 && buf[1] === 0x00 && (buf[2] === 0x01 || buf[2] === 0x02) && buf[3] === 0x00) {
+      return 'image/x-icon';
+    }
+    // JPEG: FF D8 FF
+    if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return 'image/jpeg';
+    // GIF: GIF87a / GIF89a
+    if (buf[0] === 0x47 && buf[1] === 0x49 && buf[2] === 0x46 && buf[3] === 0x38) return 'image/gif';
+    // WebP: RIFF....WEBP
+    if (
+      buf[0] === 0x52 &&
+      buf[1] === 0x49 &&
+      buf[2] === 0x46 &&
+      buf[3] === 0x46 &&
+      buf[8] === 0x57 &&
+      buf[9] === 0x45 &&
+      buf[10] === 0x42 &&
+      buf[11] === 0x50
+    ) {
+      return 'image/webp';
+    }
+    return null;
+  }
+
   async function tryFetchImageBuffer(targetUrl: string): Promise<{ buf: Buffer; contentType: string } | null> {
-    if (!isPublicHttpUrl(targetUrl) || !(await resolvesToPublicIpOnly(targetUrl))) return null;
+    let currentUrl = targetUrl;
     const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 3500);
+    const timer = setTimeout(() => ctrl.abort(), 4500);
     try {
-      const r = await fetch(targetUrl, {
-        signal: ctrl.signal,
-        redirect: 'manual',
-        headers: {
-          'User-Agent': BROWSER_HEADERS['User-Agent'],
-          Accept: 'image/avif,image/webp,image/png,image/x-icon,image/*;q=0.8',
-        },
-      });
-      if (!r.ok) return null;
-      const rawCt = (r.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
-      // Never serve untrusted external SVG bytes from same origin (prevents stored/reflected SVG XSS)
-      if (rawCt.includes('svg')) return null;
-      if (!ALLOWED_RASTER_FAVICON_TYPES.has(rawCt) && !rawCt.includes('icon')) return null;
-      const ab = await r.arrayBuffer();
-      if (ab.byteLength < 64 || ab.byteLength > 512 * 1024) return null;
-      return {
-        buf: Buffer.from(ab),
-        contentType: ALLOWED_RASTER_FAVICON_TYPES.has(rawCt) ? rawCt : 'image/png',
-      };
+      for (let hop = 0; hop < 5; hop++) {
+        if (!isPublicHttpUrl(currentUrl) || !(await resolvesToPublicIpOnly(currentUrl))) return null;
+        const r = await fetch(currentUrl, {
+          signal: ctrl.signal,
+          redirect: 'manual',
+          headers: {
+            'User-Agent': BROWSER_HEADERS['User-Agent'],
+            Accept: 'image/avif,image/webp,image/png,image/x-icon,image/*;q=0.8',
+          },
+        });
+        if (r.status >= 300 && r.status < 400) {
+          const loc = r.headers.get('location');
+          if (!loc) return null;
+          try {
+            currentUrl = new URL(loc, currentUrl).toString();
+          } catch {
+            return null;
+          }
+          continue;
+        }
+        if (!r.ok) return null;
+        const rawCt = (r.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+        // Never serve untrusted external SVG bytes from same origin (prevents stored/reflected SVG XSS)
+        if (rawCt.includes('svg')) return null;
+        const ab = await r.arrayBuffer();
+        if (ab.byteLength < 64 || ab.byteLength > 512 * 1024) return null;
+        const buf = Buffer.from(ab);
+        const sniffedMime = detectRasterImageMimeFromBytes(buf);
+        const isDeclaredRaster = ALLOWED_RASTER_FAVICON_TYPES.has(rawCt) || rawCt.includes('icon');
+        if (!isDeclaredRaster && !sniffedMime) return null;
+        // Reject HTML error pages mistakenly served with 200 OK
+        const headAscii = buf.subarray(0, 64).toString('utf8').trimStart().toLowerCase();
+        if (headAscii.startsWith('<!doctype') || headAscii.startsWith('<html') || headAscii.startsWith('<svg')) {
+          return null;
+        }
+        return {
+          buf,
+          contentType: ALLOWED_RASTER_FAVICON_TYPES.has(rawCt) ? rawCt : sniffedMime || 'image/png',
+        };
+      }
+      return null;
     } catch {
       return null;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async function discoverHtmlFaviconCandidates(domain: string): Promise<string[]> {
+    let currentUrl = `https://${domain}/`;
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 3000);
+    try {
+      for (let hop = 0; hop < 3; hop++) {
+        if (!isPublicHttpUrl(currentUrl) || !(await resolvesToPublicIpOnly(currentUrl))) return [];
+        const r = await fetch(currentUrl, {
+          signal: ctrl.signal,
+          redirect: 'manual',
+          headers: {
+            'User-Agent': BROWSER_HEADERS['User-Agent'],
+            Accept: 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.8',
+            'Sec-Fetch-Dest': 'document',
+            'Sec-Fetch-Mode': 'navigate',
+            'Sec-Fetch-Site': 'none',
+          },
+        });
+        if (r.status >= 300 && r.status < 400) {
+          const loc = r.headers.get('location');
+          if (!loc) return [];
+          try {
+            currentUrl = new URL(loc, currentUrl).toString();
+          } catch {
+            return [];
+          }
+          continue;
+        }
+        if (!r.ok) return [];
+        const ct = (r.headers.get('content-type') || '').toLowerCase();
+        if (!ct.includes('text/html') && !ct.includes('application/xhtml')) return [];
+        const html = await r.text();
+        return extractHtmlFaviconUrls(html, currentUrl);
+      }
+      return [];
+    } catch {
+      return [];
     } finally {
       clearTimeout(timer);
     }
@@ -11628,32 +11724,30 @@ async function startServer() {
     const now = Date.now();
     if (cached && cached.expiresAt > now) {
       res.setHeader('Content-Type', cached.contentType);
-      res.setHeader('Cache-Control', 'public, max-age=86400');
+      res.setHeader('Cache-Control', cached.isFallback ? 'public, max-age=120' : 'public, max-age=86400');
       res.send(cached.buf);
       return;
     }
 
-    const candidates: string[] = [];
-    if (rawIcon && isPublicHttpUrl(rawIcon)) {
-      candidates.push(rawIcon);
-    }
-    if (isYouTubeHost) {
-      candidates.push(
-        'https://www.youtube.com/s/desktop/bf021a32/img/favicon_144x144.png',
-        'https://www.youtube.com/s/desktop/bf021a32/img/favicon_96x96.png',
-        'https://www.youtube.com/s/desktop/bf021a32/img/favicon_48x48.png',
-        'https://www.youtube.com/favicon.ico'
-      );
-    }
-    candidates.push(
-      `https://www.google.com/s2/favicons?domain=${encodeURIComponent(rawDomain)}&sz=128`,
-      `https://${rawDomain}/favicon.ico`
+    const candidates = buildFaviconCandidateUrls(
+      rawDomain,
+      rawIcon && isPublicHttpUrl(rawIcon) ? rawIcon : undefined
     );
 
     let found: { buf: Buffer; contentType: string } | null = null;
     for (const candidateUrl of candidates) {
       found = await tryFetchImageBuffer(candidateUrl);
       if (found) break;
+    }
+
+    // If standard mirrors & root paths missed, inspect the site's HTML <link rel="...icon..."> tags
+    if (!found) {
+      const htmlCandidates = await discoverHtmlFaviconCandidates(rawDomain);
+      for (const htmlIconUrl of htmlCandidates) {
+        if (!isPublicHttpUrl(htmlIconUrl)) continue;
+        found = await tryFetchImageBuffer(htmlIconUrl);
+        if (found) break;
+      }
     }
 
     if (!found && isYouTubeHost) {
@@ -11674,10 +11768,11 @@ async function startServer() {
       faviconCache.set(cacheKey, {
         buf: fallbackBuf,
         contentType: 'image/svg+xml; charset=utf-8',
-        expiresAt: now + FAVICON_CACHE_TTL_MS,
+        expiresAt: now + FAVICON_FALLBACK_TTL_MS,
+        isFallback: true,
       });
       res.setHeader('Content-Type', 'image/svg+xml; charset=utf-8');
-      res.setHeader('Cache-Control', 'public, max-age=86400');
+      res.setHeader('Cache-Control', 'public, max-age=120');
       res.status(200).send(fallbackBuf);
       return;
     }
@@ -11689,6 +11784,7 @@ async function startServer() {
     faviconCache.set(cacheKey, {
       ...found,
       expiresAt: now + FAVICON_CACHE_TTL_MS,
+      isFallback: false,
     });
 
     res.setHeader('Content-Type', found.contentType);

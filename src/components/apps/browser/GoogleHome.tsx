@@ -177,7 +177,11 @@ const SiteFavicon: React.FC<{
   size: number;
   explicitIconUrl?: string;
 }> = ({ url, fallbackIcon, size, explicitIconUrl }) => {
-  const faviconSrc = buildFaviconProxyUrl(url, explicitIconUrl);
+  const rawFaviconSrc = buildFaviconProxyUrl(url, explicitIconUrl);
+  const faviconSrc =
+    rawFaviconSrc && rawFaviconSrc.includes('/api/favicon?')
+      ? `${rawFaviconSrc}&fv=2`
+      : rawFaviconSrc;
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {

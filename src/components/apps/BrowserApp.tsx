@@ -4762,7 +4762,7 @@ export const BrowserApp: React.FC<{
                               className="flex items-center gap-2 min-w-0 flex-1 text-left cursor-pointer"
                             >
                               <span className="shrink-0">
-                                {renderSiteFavicon(mt.url, mt.favicon, 15)}
+                                {renderSiteFavicon(mt.url, undefined, 15, mt.favicon)}
                               </span>
                               <div className="min-w-0">
                                 <div className="text-[11px] font-semibold truncate">{mt.title}</div>
@@ -6014,7 +6014,7 @@ export const BrowserApp: React.FC<{
                     >
                       <div className="flex items-center gap-2 min-w-0 flex-1">
                         <span className="shrink-0">
-                          {renderSiteFavicon(splitTab.url, splitTab.favicon, 13)}
+                          {renderSiteFavicon(splitTab.url, undefined, 13, splitTab.favicon)}
                         </span>
                         <span className="font-medium truncate">{splitTab.title}</span>
                         <span className="opacity-50 truncate hidden lg:inline">{splitTab.url}</span>
