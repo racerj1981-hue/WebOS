@@ -230,6 +230,7 @@ export const TerminalApp: React.FC<TerminalAppProps> = ({
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (typeof e.key !== 'string') return;
     const keyLower = e.key.toLowerCase();
 
     // Windows Terminal tab shortcuts

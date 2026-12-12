@@ -656,10 +656,10 @@ export const WindowFrame: React.FC<WindowFrameProps> = React.memo(({
   const micaBg = isDark
     ? effectiveActive
       ? 'win11-mica-window text-neutral-100'
-      : 'bg-[#1c1c1c] text-neutral-400'
+      : 'bg-[#1e1f23] text-neutral-400'
     : effectiveActive
     ? 'win11-mica-window text-neutral-900'
-    : 'bg-[#e9e9e9] text-neutral-600';
+    : 'bg-[#eceff4] text-neutral-600';
 
   const isFullyHidden = win.isMinimized && minPhase === 'minimized' && !isClosing;
   const openCloseMotion = computeWindowOpenCloseMotion(win.isMaximized);
@@ -764,11 +764,11 @@ export const WindowFrame: React.FC<WindowFrameProps> = React.memo(({
             : `flex items-center justify-between h-[34px] pl-3.5 pr-0 shrink-0 cursor-default select-none border-b ${
                 isDark
                   ? effectiveActive
-                    ? 'border-white/[0.06] bg-[#202226]/95'
-                    : 'border-white/[0.04] bg-[#1c1d20]'
+                    ? 'border-white/[0.06] bg-white/[0.02]'
+                    : 'border-white/[0.04] bg-[#1e1f23]'
                   : effectiveActive
-                  ? 'border-black/[0.06] bg-[#eef3fa]/95'
-                  : 'border-black/[0.06] bg-[#eaecef]'
+                  ? 'border-black/[0.055] bg-white/25'
+                  : 'border-black/[0.06] bg-[#eceff4]'
               }`
         }
       >

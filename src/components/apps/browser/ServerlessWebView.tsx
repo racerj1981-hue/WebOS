@@ -19,6 +19,7 @@ import {
   getConfiguredBackendBaseUrl,
   resetRuntimeBackendUnavailable,
   resolveFaviconUrl,
+  toStealthFaviconUrl,
 } from '../../../utils/githubHosting';
 import {
   fetchServerlessWebPage,
@@ -129,7 +130,7 @@ export const ServerlessWebView: React.FC<ServerlessWebViewProps> = ({
       >
         <div className="flex items-center gap-2 min-w-0">
           <img
-            src={resolveFaviconUrl(domain)}
+            src={toStealthFaviconUrl(resolveFaviconUrl(domain))}
             alt=""
             className="w-4 h-4 rounded-xs object-contain shrink-0"
             onError={(e) => {

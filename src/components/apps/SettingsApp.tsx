@@ -6,9 +6,9 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { 
   Home, Laptop, Palette, Wifi, Grid, User, Clock, 
-  RotateCw, Sun, Moon, Volume2, Shield, Eye, 
+  RotateCw, RotateCcw, Sun, Moon, Volume2, Shield, Eye, 
   Check, Sliders, Monitor, Layers, Play, Zap, Trash2, Search, ChevronRight,
-  ArrowLeft, Cloud, Bluetooth, Gamepad2, Accessibility, Lock, Pencil, Bell, BatteryCharging, Sparkles
+  ArrowLeft, Cloud, Bluetooth, Gamepad2, Accessibility, Lock, Pencil, Bell, BatteryCharging, Sparkles, AlertTriangle
 } from 'lucide-react';
 import { SystemSettings, ThemeMode, TaskbarAlignment } from '../../types';
 import {
@@ -23,6 +23,7 @@ import {
 } from './SettingsSections';
 import { WALLPAPERS, ACCENT_COLORS } from '../../utils/constants';
 import { resolvePublicAssetUrl } from '../../utils/githubHosting';
+import { deepCloneDefaultSettings, sanitizeWallpaperUrl } from '../../utils/settingsStorage';
 import { playSound } from '../../utils/soundEffects';
 import { renderAppIcon, Win11SettingsCategoryIcon } from '../Win11Icons';
 import { SmoothFluentSlider } from '../SmoothFluentSlider';
@@ -71,6 +72,7 @@ type SettingsSection =
 interface SettingsAppProps {
   settings: SystemSettings;
   onUpdateSettings: (newSettings: Partial<SystemSettings>) => void;
+  onResetSettings?: () => void;
   isDark?: boolean;
   installedApps?: InstalledAppsMap;
   onUninstallApp?: (appKey: string) => boolean;
@@ -80,6 +82,7 @@ interface SettingsAppProps {
 export const SettingsApp: React.FC<SettingsAppProps> = ({
   settings,
   onUpdateSettings,
+  onResetSettings,
   isDark = false,
   installedApps,
   onUninstallApp,
@@ -94,9 +97,14 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({
   const [editingPcName, setEditingPcName] = useState<boolean>(false);
   const [pcNameDraft, setPcNameDraft] = useState<string>(settings.deviceName || 'WINDOWS11-DESKTOP');
   const [customWallpaperUrl, setCustomWallpaperUrl] = useState<string>('');
+  const [wallpaperError, setWallpaperError] = useState<string | null>(null);
+  const [showResetConfirm, setShowResetConfirm] = useState<boolean>(false);
+  const [resetJustCompleted, setResetJustCompleted] = useState<boolean>(false);
   const [isCheckingUpdates, setIsCheckingUpdates] = useState<boolean>(false);
   const [updateStatus, setUpdateStatus] = useState<string>('You’re up to date');
-  const [lastCheckedTime, setLastCheckedTime] = useState<string>(() => new Date().toLocaleTimeString());
+  const [lastCheckedTime, setLastCheckedTime] = useState<string>(
+    () => settings.lastUpdateCheckTime || new Date().toLocaleTimeString()
+  );
   const use24HourFormat = Boolean(settings.use24HourFormat);
   const showSecondsInClock = Boolean(settings.showSecondsInClock);
   const autoTimeZone = settings.autoTimeZone !== false;
@@ -107,6 +115,37 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({
     loadCustomInstalledApps()
   );
   const updateTimerRef = useRef<number | null>(null);
+  const resetBannerTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    setPcNameDraft(settings.deviceName || 'WINDOWS11-DESKTOP');
+  }, [settings.deviceName]);
+
+  useEffect(() => {
+    if (settings.lastUpdateCheckTime) {
+      setLastCheckedTime(settings.lastUpdateCheckTime);
+    }
+  }, [settings.lastUpdateCheckTime]);
+
+  const handleConfirmResetAllSettings = () => {
+    if (onResetSettings) {
+      onResetSettings();
+    } else {
+      onUpdateSettings(deepCloneDefaultSettings());
+    }
+    setEditingPcName(false);
+    setCustomWallpaperUrl('');
+    setWallpaperError(null);
+    setShowResetConfirm(false);
+    setResetJustCompleted(true);
+    if (resetBannerTimerRef.current !== null) {
+      window.clearTimeout(resetBannerTimerRef.current);
+    }
+    resetBannerTimerRef.current = window.setTimeout(() => {
+      setResetJustCompleted(false);
+      resetBannerTimerRef.current = null;
+    }, 4000);
+  };
 
   const handleSavePcName = (e: React.FormEvent) => {
     e.preventDefault();
@@ -173,6 +212,9 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({
       if (updateTimerRef.current !== null) {
         window.clearTimeout(updateTimerRef.current);
       }
+      if (resetBannerTimerRef.current !== null) {
+        window.clearTimeout(resetBannerTimerRef.current);
+      }
     };
   }, []);
 
@@ -183,16 +225,18 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({
     setIsCheckingUpdates(true);
     setUpdateStatus('Checking for updates...');
     updateTimerRef.current = window.setTimeout(() => {
+      const checkedAt = new Date().toLocaleTimeString();
       setIsCheckingUpdates(false);
       setUpdateStatus('You’re up to date as of today');
-      setLastCheckedTime(new Date().toLocaleTimeString());
+      setLastCheckedTime(checkedAt);
+      onUpdateSettings({ lastUpdateCheckTime: checkedAt });
       updateTimerRef.current = null;
     }, 2000);
   };
 
   const navItems = [
-    { id: 'home' as const, name: 'Home', icon: Home, keywords: 'overview device wallpaper quick settings recommended rename pc' },
-    { id: 'system' as const, name: 'System', icon: Laptop, keywords: 'display brightness scale night light sound volume notifications power storage specs rename about' },
+    { id: 'home' as const, name: 'Home', icon: Home, keywords: 'overview device wallpaper quick settings recommended rename pc reset default factory restore recovery' },
+    { id: 'system' as const, name: 'System', icon: Laptop, keywords: 'display brightness scale night light sound volume notifications power storage specs rename about reset default factory restore recovery' },
     { id: 'bluetooth' as const, name: 'Bluetooth & devices', icon: Bluetooth, keywords: 'bluetooth mouse touchpad headphones controller devices accessories' },
     { id: 'network' as const, name: 'Network & internet', icon: Wifi, keywords: 'ethernet wifi airplane mode internet proxy metered connection' },
     { id: 'personalization' as const, name: 'Personalization', icon: Palette, keywords: 'theme light dark accent color wallpaper taskbar alignment widgets glass' },
@@ -222,8 +266,8 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({
     ? 'bg-transparent border-white/[0.06]'
     : 'bg-transparent border-black/[0.06]';
   const cardBg = isDark
-    ? 'bg-white/[0.05] border-white/[0.075] shadow-[0_1px_3px_rgba(0,0,0,0.20)]'
-    : 'bg-white/85 border-black/[0.06] shadow-[0_1px_2px_rgba(0,0,0,0.03)]';
+    ? 'bg-white/[0.055] border-white/[0.065] border-t-white/[0.11] shadow-[0_1px_3px_rgba(0,0,0,0.22)]'
+    : 'bg-white/78 border-black/[0.06] border-b-black/[0.11] shadow-[0_1px_2px_rgba(0,0,0,0.03)]';
 
   return (
     <div className={`flex flex-col h-full w-full select-none text-xs font-sans ${themeBg}`}>
@@ -300,7 +344,7 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({
             }}
             placeholder="Find a setting"
             aria-label="Find a setting"
-            className="w-full pl-8 pr-2.5 py-1.5 bg-white dark:bg-[#2b2b2b] border border-[#d6d6d6] border-b-[#bdbdbd] dark:border-[#3e3e3e] rounded-[5px] text-xs outline-none win11-input-focus text-neutral-900 dark:text-neutral-100 placeholder:text-neutral-500 dark:placeholder:text-neutral-400"
+            className="w-full pl-8 pr-2.5 py-1.5 bg-white/88 dark:bg-white/[0.065] border border-black/[0.08] border-b-black/[0.22] dark:border-white/[0.08] dark:border-b-white/[0.22] rounded-[4px] text-xs outline-none win11-input-focus text-neutral-900 dark:text-neutral-100 placeholder:text-neutral-500 dark:placeholder:text-neutral-400"
           />
         </div>
 
@@ -338,13 +382,13 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({
       </div>
 
       {/* Right Content Area */}
-      <div className="flex-1 px-6 pb-6 pt-2 overflow-y-auto max-w-4xl">
+      <div className="flex-1 px-6 pb-5 pt-1.5 overflow-y-auto max-w-4xl">
         {activeSection === 'home' && (
-          <div className="flex flex-col gap-4" data-testid="settings-home-section">
-            <h2 className="text-[22px] font-semibold tracking-[-0.015em]">Home</h2>
+          <div className="flex flex-col gap-3" data-testid="settings-home-section">
+            <h2 className="text-[22px] leading-tight font-semibold tracking-[-0.015em]">Home</h2>
 
             {/* Windows 11 24H2 Home Device & Network Summary Banner */}
-            <div className={`p-4 rounded-[8px] border flex flex-wrap items-center justify-between gap-4 ${cardBg}`}>
+            <div className={`px-4 py-3 rounded-[8px] border flex flex-wrap items-center justify-between gap-3 ${cardBg}`}>
               <div className="flex items-center gap-3.5">
                 <div className="w-20 h-12 p-0.5 rounded-[6px] border-2 border-neutral-800 dark:border-neutral-600 shadow-xs shrink-0 bg-neutral-900 overflow-hidden">
                   <img
@@ -434,9 +478,9 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({
             </div>
 
             {/* Windows 11 24H2 2-Column Home Bento Grid */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {/* Recommended settings card */}
-              <div className={`p-4 rounded-[8px] border flex flex-col gap-2 win11-card-hover ${cardBg}`} data-testid="settings-recommended-card">
+              <div className={`p-3.5 rounded-[8px] border flex flex-col gap-1.5 win11-card-hover ${cardBg}`} data-testid="settings-recommended-card">
                 <div>
                   <h3 className="font-semibold text-[13.5px]">Recommended settings</h3>
                   <p className="text-[11px] text-neutral-500 dark:text-neutral-400">
@@ -456,7 +500,7 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({
                         key={row.label}
                         type="button"
                         onClick={() => navigateSection(row.target)}
-                        className="flex items-center justify-between py-2 px-2 -mx-2 rounded-[5px] win11-menu-item text-left cursor-pointer"
+                        className="flex items-center justify-between py-1.5 px-2 -mx-2 rounded-[5px] win11-menu-item text-left cursor-pointer"
                       >
                         <span className="flex items-center gap-2.5 min-w-0">
                           <RowIcon size={14} className="text-neutral-500 dark:text-neutral-400 shrink-0" />
@@ -470,7 +514,7 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({
               </div>
 
               {/* Personalize your device quick card with 4-thumbnail wallpaper strip */}
-              <div className={`p-4 rounded-[8px] border flex flex-col gap-3 win11-card-hover ${cardBg}`} data-testid="settings-personalize-card">
+              <div className={`p-3.5 rounded-[8px] border flex flex-col gap-2.5 win11-card-hover ${cardBg}`} data-testid="settings-personalize-card">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <Palette size={16} style={{ color: 'var(--win-accent)' }} />
@@ -544,7 +588,7 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({
               </div>
 
               {/* Performance & Lag Boost quick card */}
-              <div className={`p-4 rounded-[8px] border flex flex-col gap-3 ${cardBg}`}>
+              <div className={`p-3.5 rounded-[8px] border flex flex-col gap-2.5 ${cardBg}`}>
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <Zap size={16} className="text-emerald-500" />
@@ -624,7 +668,7 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({
               </div>
 
               {/* Cloud storage (OneDrive) card */}
-              <div className={`p-4 rounded-[8px] border flex flex-col gap-3 ${cardBg}`} data-testid="settings-cloud-card">
+              <div className={`p-3.5 rounded-[8px] border flex flex-col gap-2.5 ${cardBg}`} data-testid="settings-cloud-card">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <Cloud size={16} style={{ color: 'var(--win-accent)' }} />
@@ -667,6 +711,40 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({
                 </div>
               </div>
             </div>
+
+            {/* Reset all Windows 11 settings quick card */}
+            <div className={`p-4 rounded-[8px] border flex flex-wrap items-center justify-between gap-3 ${cardBg}`}>
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-[6px] bg-black/[0.05] dark:bg-white/[0.08] flex items-center justify-center shrink-0">
+                  <RotateCcw size={16} className="text-neutral-700 dark:text-neutral-200" />
+                </div>
+                <div className="min-w-0">
+                  <div className="font-semibold text-[13px]">Reset all settings</div>
+                  <div className="text-[11px] text-neutral-500 dark:text-neutral-400">
+                    Restore theme, wallpaper, taskbar, display, sound, network, account, and system settings to Windows 11 defaults
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                data-testid="settings-home-reset-btn"
+                onClick={() => setShowResetConfirm(true)}
+                className="px-3.5 py-1.5 rounded-[5px] win11-control text-xs font-medium cursor-pointer shrink-0 flex items-center gap-1.5 hover:border-red-500/50"
+              >
+                <RotateCcw size={13} />
+                <span>Reset all settings</span>
+              </button>
+            </div>
+
+            {resetJustCompleted && (
+              <div
+                data-testid="settings-reset-success-banner"
+                className="px-3.5 py-2.5 rounded-[6px] border border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-xs flex items-center gap-2"
+              >
+                <Check size={14} className="shrink-0" />
+                <span>All Windows 11 settings have been restored to factory defaults and saved.</span>
+              </div>
+            )}
           </div>
         )}
 
@@ -934,22 +1012,35 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({
                   <input
                     type="text"
                     value={customWallpaperUrl}
-                    onChange={(e) => setCustomWallpaperUrl(e.target.value)}
+                    onChange={(e) => {
+                      setCustomWallpaperUrl(e.target.value);
+                      if (wallpaperError) setWallpaperError(null);
+                    }}
                     placeholder="https://example.com/wallpaper.jpg"
                     className="flex-1 px-3 py-1.5 bg-white dark:bg-neutral-800 border border-black/[0.12] dark:border-white/[0.12] rounded-[4px] text-xs outline-none win11-input-focus"
                   />
                   <button
+                    type="button"
                     onClick={() => {
-                      if (customWallpaperUrl.trim()) {
-                        onUpdateSettings({ wallpaper: customWallpaperUrl.trim() });
+                      const trimmed = customWallpaperUrl.trim();
+                      if (!trimmed) return;
+                      const safeUrl = sanitizeWallpaperUrl(trimmed, '');
+                      if (!safeUrl) {
+                        setWallpaperError('Enter a valid https:// or http:// image URL.');
+                        return;
                       }
+                      setWallpaperError(null);
+                      onUpdateSettings({ wallpaper: safeUrl });
                     }}
                     style={{ backgroundColor: 'var(--win-accent)' }}
-                    className="px-3.5 py-1.5 text-white rounded-[4px] hover:brightness-110 active:brightness-90 font-semibold transition-[filter] duration-75"
+                    className="px-3.5 py-1.5 text-white rounded-[4px] hover:brightness-110 active:brightness-90 font-semibold transition-[filter] duration-75 cursor-pointer"
                   >
                     Apply
                   </button>
                 </div>
+                {wallpaperError && (
+                  <p className="mt-1.5 text-[11px] text-red-500">{wallpaperError}</p>
+                )}
               </div>
             </div>
 
@@ -1544,6 +1635,41 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({
                 <span className="text-neutral-400">Experience:</span>
                 <span>Windows Feature Experience Pack 1000.26100</span>
               </div>
+            </div>
+
+            {/* Recovery & Reset all settings */}
+            <div className={`p-4 rounded-[8px] border flex flex-col gap-3 ${cardBg}`} data-testid="settings-system-recovery-card">
+              <div className="flex items-center justify-between gap-3 flex-wrap">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-9 h-9 rounded-[6px] bg-black/[0.05] dark:bg-white/[0.08] flex items-center justify-center shrink-0">
+                    <RotateCcw size={16} style={{ color: 'var(--win-accent)' }} />
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="font-semibold text-sm">Recovery · Reset all settings</h3>
+                    <p className="text-[11px] text-neutral-500 dark:text-neutral-400">
+                      Reset every Windows 11 preference back to its original default without deleting your files or installed apps
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  data-testid="settings-system-reset-btn"
+                  onClick={() => setShowResetConfirm(true)}
+                  className="px-3.5 py-1.5 rounded-[5px] win11-control text-xs font-medium cursor-pointer shrink-0 flex items-center gap-1.5 hover:border-red-500/50"
+                >
+                  <RotateCcw size={13} />
+                  <span>Reset all settings</span>
+                </button>
+              </div>
+              {resetJustCompleted && (
+                <div
+                  data-testid="settings-reset-success-banner"
+                  className="px-3 py-2 rounded-[5px] border border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-xs flex items-center gap-2"
+                >
+                  <Check size={14} className="shrink-0" />
+                  <span>All Windows 11 settings have been restored to factory defaults and saved.</span>
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -2145,6 +2271,68 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({
         )}
       </div>
       </div>
+
+      {/* Windows 11 Fluent Confirmation Dialog for Resetting All Settings */}
+      {showResetConfirm && (
+        <div
+          data-testid="settings-reset-confirm-dialog"
+          className="fixed inset-0 z-[200] bg-black/40 backdrop-blur-[2px] flex items-center justify-center p-4"
+          onClick={() => setShowResetConfirm(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="reset-settings-dialog-title"
+            onClick={(e) => e.stopPropagation()}
+            className={`w-full max-w-[400px] rounded-[8px] border shadow-2xl overflow-hidden win11-fade-zoom ${
+              isDark
+                ? 'bg-[#2b2b2b] border-white/[0.12] text-neutral-100'
+                : 'bg-[#fcfcfc] border-black/[0.12] text-neutral-900'
+            }`}
+          >
+            <div className="p-5 flex flex-col gap-3">
+              <div className="flex items-start gap-3">
+                <div className="w-9 h-9 rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0 mt-0.5">
+                  <AlertTriangle size={18} />
+                </div>
+                <div className="min-w-0">
+                  <h3 id="reset-settings-dialog-title" className="text-[15px] font-semibold tracking-[-0.01em]">
+                    Reset all Windows 11 settings?
+                  </h3>
+                  <p className="text-xs text-neutral-600 dark:text-neutral-300 mt-1.5 leading-relaxed">
+                    This will restore theme, wallpaper, accent color, taskbar layout, display, sound, network, Bluetooth, account name, PIN, time, accessibility, and privacy settings back to Windows 11 factory defaults. Your files and installed apps will not be affected.
+                  </p>
+                </div>
+              </div>
+            </div>
+            <div
+              className={`px-5 py-3.5 border-t flex items-center justify-end gap-2 ${
+                isDark
+                  ? 'bg-[#202020] border-white/[0.08]'
+                  : 'bg-[#f3f3f3] border-black/[0.07]'
+              }`}
+            >
+              <button
+                type="button"
+                data-testid="settings-reset-cancel-btn"
+                onClick={() => setShowResetConfirm(false)}
+                className="px-4 py-1.5 rounded-[5px] win11-control text-xs font-medium cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                data-testid="settings-reset-confirm-btn"
+                onClick={handleConfirmResetAllSettings}
+                style={{ backgroundColor: 'var(--win-accent)' }}
+                className="px-4 py-1.5 rounded-[5px] text-white text-xs font-semibold hover:brightness-110 active:brightness-95 transition cursor-pointer"
+              >
+                Reset settings
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

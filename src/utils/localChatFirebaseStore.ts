@@ -25,10 +25,13 @@ import {
   BUILTIN_AUTO_MOD_BURST_WINDOW_MS,
   DEFAULT_CHAT_ROOMS,
   DEFAULT_MODERATION_SETTINGS,
+  MAX_CUSTOM_ROLES,
+  buildCustomRoleId,
   buildDmRoomId,
   canAccessRoom,
   canDeleteMessage,
   canEditMessage,
+  canManageCustomRoles,
   canModerateTarget,
   checkBuiltInAutoMod,
   computeOnlineUserKeysFromPresenceMap,
@@ -36,13 +39,22 @@ import {
   isUserMuted,
   normalizeUsernameKey,
   sanitizeAvatarColor,
+  sanitizeCustomRoleIds,
+  sanitizeOptionalRoleColor,
+  sanitizeRoleAnimation,
+  sanitizeRoleColor,
+  sanitizeRoleIcon,
   validateChatMessageText,
   validateChatPassword,
   validateChatRoomName,
   validateChatUsername,
+  validateCustomRoleInput,
   type ChatAuthSession,
+  type ChatCustomRole,
   type ChatMessage,
   type ChatModerationSettings,
+  type ChatRoleAnimation,
+  type ChatRoleIcon,
   type ChatRoom,
   type ChatUserPublic,
   type ChatUserRole,
@@ -129,6 +141,9 @@ function normalizeAccountDoc(data: Record<string, unknown>, onlineKeys: Set<stri
   const rawRole = String(data.role || 'member');
   const role: ChatUserRole =
     rawRole === 'owner' || rawRole === 'moderator' ? rawRole : 'member';
+  const customRoleIds = Array.isArray(data.customRoleIds)
+    ? data.customRoleIds.filter((id): id is string => typeof id === 'string' && id.trim().length > 0).slice(0, 8)
+    : [];
   return {
     username: String(data.username || usernameKey),
     usernameKey,
@@ -138,6 +153,21 @@ function normalizeAccountDoc(data: Record<string, unknown>, onlineKeys: Set<stri
     role,
     mutedUntil: typeof data.mutedUntil === 'number' ? data.mutedUntil : null,
     banned: Boolean(data.banned),
+    customRoleIds,
+  };
+}
+
+function normalizeCustomRoleDoc(data: Record<string, unknown>): ChatCustomRole {
+  return {
+    id: String(data.id || ''),
+    name: String(data.name || 'Role').slice(0, 24),
+    color: sanitizeRoleColor(data.color, '#0078D4'),
+    secondaryColor: sanitizeOptionalRoleColor(data.secondaryColor),
+    animation: sanitizeRoleAnimation(data.animation),
+    icon: sanitizeRoleIcon(data.icon),
+    createdBy: String(data.createdBy || 'Owner'),
+    createdAt: typeof data.createdAt === 'number' ? data.createdAt : Date.now(),
+    updatedAt: typeof data.updatedAt === 'number' ? data.updatedAt : undefined,
   };
 }
 
@@ -228,6 +258,7 @@ export async function firebaseRegister(input: {
       role,
       mutedUntil: null,
       banned: false,
+      customRoleIds: [] as string[],
       createdAt: now,
     };
 
@@ -367,6 +398,7 @@ export interface FirebaseChatSyncCallbacks {
     moderation: ChatModerationSettings;
     typingByRoom: Record<string, Record<string, string>>;
     currentUser: ChatUserPublic | null;
+    customRoles: ChatCustomRole[];
   }) => void;
   onConnectionChange: (connected: boolean) => void;
   onBanned: () => void;
@@ -381,6 +413,7 @@ export function subscribeFirebaseChat(
   let rawAccounts: Record<string, unknown>[] = [];
   let rawRooms: ChatRoom[] = [];
   let rawMessages: ChatMessage[] = [];
+  let rawCustomRoles: ChatCustomRole[] = [];
   let presenceDocs: Record<string, FirebasePresenceDoc> = {};
   let lockedRoomIds: string[] = [];
   let connected = false;
@@ -434,6 +467,8 @@ export function subscribeFirebaseChat(
       }
     }
 
+    const customRoles = [...rawCustomRoles].sort((a, b) => a.createdAt - b.createdAt);
+
     callbacks.onState({
       users,
       rooms: visibleRooms,
@@ -445,6 +480,7 @@ export function subscribeFirebaseChat(
       },
       typingByRoom,
       currentUser: selfUser,
+      customRoles,
     });
   };
 
@@ -535,6 +571,20 @@ export function subscribeFirebaseChat(
     }
   );
 
+  const unsubRoles = onSnapshot(
+    query(collection(db, 'chat_roles'), limit(50)),
+    (snap) => {
+      markConnected();
+      rawCustomRoles = snap.docs
+        .map((d) => normalizeCustomRoleDoc(d.data() as Record<string, unknown>))
+        .filter((r) => Boolean(r.id));
+      emitCombined();
+    },
+    (err) => {
+      handleFirestoreError(err, OperationType.LIST, 'chat_roles');
+    }
+  );
+
   // Re-evaluate presence TTL every 4s so abruptly closed remote tabs transition to Offline promptly
   const sweepTimer = window.setInterval(() => {
     emitCombined();
@@ -547,6 +597,7 @@ export function subscribeFirebaseChat(
     unsubMessages();
     unsubPresence();
     unsubMod();
+    unsubRoles();
   };
 }
 
@@ -820,3 +871,128 @@ export async function firebaseClearRoomMessages(
     return false;
   }
 }
+
+export async function firebaseSaveCustomRole(
+  actor: ChatUserPublic,
+  input: {
+    id?: string;
+    name: string;
+    color: string;
+    secondaryColor?: string;
+    animation: ChatRoleAnimation;
+    icon: ChatRoleIcon;
+  },
+  existingRoles: ChatCustomRole[]
+): Promise<{ ok: true; role: ChatCustomRole } | { ok: false; error: string }> {
+  if (!canManageCustomRoles(actor.role)) {
+    return { ok: false, error: 'Only the workspace owner or moderators can manage roles.' };
+  }
+  const check = validateCustomRoleInput(input);
+  if (!check.ok) return { ok: false, error: check.error };
+
+  const existing = input.id ? existingRoles.find((r) => r.id === input.id) : undefined;
+  if (!existing && existingRoles.length >= MAX_CUSTOM_ROLES) {
+    return { ok: false, error: `You can create up to ${MAX_CUSTOM_ROLES} custom roles.` };
+  }
+
+  const now = Date.now();
+  const roleId = existing ? existing.id : buildCustomRoleId(check.name);
+  const role: ChatCustomRole = {
+    id: roleId,
+    name: check.name,
+    color: check.color,
+    secondaryColor: check.secondaryColor,
+    animation: check.animation,
+    icon: check.icon,
+    createdBy: existing ? existing.createdBy : actor.username,
+    createdAt: existing ? existing.createdAt : now,
+    updatedAt: existing ? Math.max(now, existing.createdAt) : now,
+  };
+
+  try {
+    await setDoc(doc(db, 'chat_roles', roleId), {
+      id: role.id,
+      name: role.name,
+      color: role.color,
+      secondaryColor: role.secondaryColor ?? null,
+      animation: role.animation,
+      icon: role.icon,
+      createdBy: role.createdBy,
+      createdAt: role.createdAt,
+      updatedAt: role.updatedAt ?? now,
+    });
+    return { ok: true, role };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `chat_roles/${roleId}`);
+    return { ok: false, error: 'Could not save role. Please try again.' };
+  }
+}
+
+export async function firebaseDeleteCustomRole(
+  actor: ChatUserPublic,
+  roleId: string,
+  users: ChatUserPublic[]
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  if (!canManageCustomRoles(actor.role)) {
+    return { ok: false, error: 'Only the workspace owner or moderators can delete roles.' };
+  }
+  const cleanId = String(roleId || '').trim();
+  if (!cleanId) return { ok: false, error: 'Role ID required.' };
+
+  try {
+    await deleteDoc(doc(db, 'chat_roles', cleanId));
+    // Clean up deleted role ID from any members holding it
+    const affected = users.filter((u) => (u.customRoleIds || []).includes(cleanId));
+    if (affected.length > 0) {
+      await Promise.all(
+        affected.map((u) =>
+          updateDoc(doc(db, 'chat_accounts', u.usernameKey), {
+            customRoleIds: (u.customRoleIds || []).filter((id) => id !== cleanId),
+          })
+        )
+      );
+    }
+    return { ok: true };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `chat_roles/${cleanId}`);
+    return { ok: false, error: 'Could not delete role.' };
+  }
+}
+
+export async function firebaseAssignUserCustomRoles(
+  actor: ChatUserPublic,
+  target: ChatUserPublic,
+  roleIds: string[],
+  availableRoles: ChatCustomRole[]
+): Promise<{ ok: true; customRoleIds: string[] } | { ok: false; error: string }> {
+  if (!canManageCustomRoles(actor.role)) {
+    return { ok: false, error: 'Only the workspace owner or moderators can assign roles.' };
+  }
+  const nextIds = sanitizeCustomRoleIds(roleIds, availableRoles);
+  try {
+    await updateDoc(doc(db, 'chat_accounts', target.usernameKey), {
+      customRoleIds: nextIds,
+    });
+    return { ok: true, customRoleIds: nextIds };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `chat_accounts/${target.usernameKey}`);
+    return { ok: false, error: 'Could not update member roles.' };
+  }
+}
+
+export async function firebaseUpdateAvatarColor(
+  actor: ChatUserPublic,
+  color: string
+): Promise<{ ok: true; avatarColor: string } | { ok: false; error: string }> {
+  const cleanColor = sanitizeRoleColor(color, actor.avatarColor);
+  try {
+    await updateDoc(doc(db, 'chat_accounts', actor.usernameKey), {
+      avatarColor: cleanColor,
+    });
+    return { ok: true, avatarColor: cleanColor };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `chat_accounts/${actor.usernameKey}`);
+    return { ok: false, error: 'Could not update avatar color.' };
+  }
+}
+

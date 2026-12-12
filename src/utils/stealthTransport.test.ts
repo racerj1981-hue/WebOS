@@ -6,8 +6,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildStealthApiUrl,
   encodeStealthProxyUrl,
   decodeStealthProxyUrl,
+  decodeStealthQueryToken,
+  encodeStealthWsUrl,
+  decodeStealthWsUrl,
   isStealthProxyUrl,
   isStealthApiPath,
   mapApiPathToStealthPath,
@@ -16,6 +20,7 @@ import {
   STEALTH_API_ROUTE_MAP,
 } from './stealthTransport';
 import { unwrapLinwizeProxyUrl } from './browserNavigation';
+import { resolveStealthBackendUrl, toStealthFaviconUrl } from './githubHosting';
 
 test('encodeStealthProxyUrl cloaks destination hosts and filter keywords and round-trips cleanly', () => {
   const urls = [
@@ -127,5 +132,43 @@ test('mergeStealthExtraQuery forwards real website query parameters and maps int
     'https://example.com/page'
   );
 });
+
+test('encodeStealthWsUrl / decodeStealthWsUrl hides blocked WebSocket hosts and round-trips cleanly', () => {
+  const wsTarget = 'wss://gateway.discord.gg/?v=9&encoding=json&__lw_origin=https%3A%2F%2Fdiscord.com';
+  const encoded = encodeStealthWsUrl(wsTarget);
+  assert.ok(encoded, 'expected stealth WebSocket path');
+  assert.ok(encoded.startsWith('/w/'));
+  assert.equal(encoded.toLowerCase().includes('discord'), false);
+  assert.equal(encoded.toLowerCase().includes('ws-proxy'), false);
+  assert.equal(decodeStealthWsUrl(encoded), wsTarget);
+  assert.equal(decodeStealthWsUrl('/w/not-valid!!!'), null);
+});
+
+test('resolveStealthBackendUrl and toStealthFaviconUrl cloak queries and domains from Linewize', () => {
+  const searchUrl = resolveStealthBackendUrl('/api/search?q=crazygames+unblocked', '');
+  assert.ok(searchUrl.startsWith('/s/q?t='));
+  assert.equal(searchUrl.toLowerCase().includes('crazygames'), false);
+  assert.equal(searchUrl.toLowerCase().includes('unblocked'), false);
+  const searchToken = new URLSearchParams(searchUrl.split('?')[1]).get('t') || '';
+  assert.deepEqual(decodeStealthQueryToken(searchToken), { q: 'crazygames unblocked' });
+
+  const iconUrl = toStealthFaviconUrl('/api/favicon?domain=www.crazygames.com');
+  assert.ok(iconUrl.startsWith('/s/icon?t='));
+  assert.equal(iconUrl.toLowerCase().includes('crazygames'), false);
+  assert.equal(iconUrl.toLowerCase().includes('favicon'), false);
+  const iconToken = new URLSearchParams(iconUrl.split('?')[1]).get('t') || '';
+  assert.deepEqual(decodeStealthQueryToken(iconToken), { domain: 'www.crazygames.com', fv: '2' });
+
+  const remoteIconUrl = toStealthFaviconUrl('https://backend.example.com/api/favicon?domain=discord.com');
+  assert.ok(remoteIconUrl.startsWith('https://backend.example.com/s/icon?t='));
+  assert.equal(remoteIconUrl.toLowerCase().includes('discord'), false);
+
+  assert.equal(
+    toStealthFaviconUrl('https://www.google.com/s2/favicons?domain=github.com&sz=64'),
+    'https://www.google.com/s2/favicons?domain=github.com&sz=64'
+  );
+  assert.ok(buildStealthApiUrl('/api/linwize-config').startsWith('/s/cfg'));
+});
+
 
 

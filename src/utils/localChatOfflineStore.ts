@@ -6,10 +6,12 @@
 import {
   BUILTIN_AUTO_MOD_BURST_LIMIT,
   BUILTIN_AUTO_MOD_BURST_WINDOW_MS,
+  buildCustomRoleId,
   buildDmRoomId,
   canAccessRoom,
   canDeleteMessage,
   canEditMessage,
+  canManageCustomRoles,
   canModerateTarget,
   checkBuiltInAutoMod,
   computeOnlineUserKeysFromPresenceMap,
@@ -19,10 +21,16 @@ import {
   isUserMuted,
   LOCAL_CHAT_PRESENCE_TTL_MS,
   MAX_CHAT_ROOMS,
+  MAX_CUSTOM_ROLES,
   MAX_MESSAGES_PER_ROOM,
   normalizeUsernameKey,
   removeMessageById,
   sanitizeAvatarColor,
+  sanitizeCustomRoleIds,
+  sanitizeOptionalRoleColor,
+  sanitizeRoleAnimation,
+  sanitizeRoleColor,
+  sanitizeRoleIcon,
   updateMessageInList,
   upsertMessageIdempotent,
   upsertRoomIdempotent,
@@ -30,9 +38,13 @@ import {
   validateChatPassword,
   validateChatRoomName,
   validateChatUsername,
+  validateCustomRoleInput,
   type ChatAuthSession,
+  type ChatCustomRole,
   type ChatMessage,
   type ChatModerationSettings,
+  type ChatRoleAnimation,
+  type ChatRoleIcon,
   type ChatRoom,
   type ChatStatePayload,
   type ChatUserPublic,
@@ -54,6 +66,7 @@ interface LocalStoredAccount {
   role: ChatUserRole;
   mutedUntil: number | null;
   banned: boolean;
+  customRoleIds?: string[];
 }
 
 interface LocalStaticStore {
@@ -61,6 +74,7 @@ interface LocalStaticStore {
   rooms: ChatRoom[];
   messagesByRoom: Record<string, ChatMessage[]>;
   moderation: ChatModerationSettings;
+  customRoles: ChatCustomRole[];
 }
 
 const recentSentByUser = new Map<string, number[]>();
@@ -113,6 +127,7 @@ function readStaticStore(): LocalStaticStore {
       lockedRoomIds: [...DEFAULT_MODERATION_SETTINGS.lockedRoomIds],
       autoModLocked: true,
     },
+    customRoles: [],
   };
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -122,12 +137,29 @@ function readStaticStore(): LocalStaticStore {
       Array.isArray(parsed.rooms) && parsed.rooms.length > 0
         ? parsed.rooms
         : fallback.rooms;
+    const customRoles: ChatCustomRole[] = Array.isArray(parsed.customRoles)
+      ? parsed.customRoles
+          .filter((r) => r && typeof r.id === 'string' && typeof r.name === 'string')
+          .slice(0, MAX_CUSTOM_ROLES)
+          .map((r) => ({
+            id: r.id,
+            name: r.name.slice(0, 24),
+            color: sanitizeRoleColor(r.color, '#0078D4'),
+            secondaryColor: sanitizeOptionalRoleColor(r.secondaryColor),
+            animation: sanitizeRoleAnimation(r.animation),
+            icon: sanitizeRoleIcon(r.icon),
+            createdBy: typeof r.createdBy === 'string' ? r.createdBy : 'Owner',
+            createdAt: typeof r.createdAt === 'number' ? r.createdAt : Date.now(),
+            updatedAt: typeof r.updatedAt === 'number' ? r.updatedAt : undefined,
+          }))
+      : [];
     const accounts: LocalStoredAccount[] = Array.isArray(parsed.accounts)
       ? parsed.accounts.map((a) => ({
           ...a,
           role: a.role === 'owner' || a.role === 'moderator' ? a.role : 'member',
           mutedUntil: typeof a.mutedUntil === 'number' ? a.mutedUntil : null,
           banned: Boolean(a.banned),
+          customRoleIds: sanitizeCustomRoleIds(a.customRoleIds || [], customRoles),
         }))
       : [];
     if (accounts.length > 0 && !accounts.some((a) => a.role === 'owner')) {
@@ -152,6 +184,7 @@ function readStaticStore(): LocalStaticStore {
           ? parsed.messagesByRoom
           : fallback.messagesByRoom,
       moderation,
+      customRoles,
     };
   } catch {
     return fallback;
@@ -236,6 +269,7 @@ function toPublicOfflineUser(acct: LocalStoredAccount, onlineKeys: Set<string>):
     role: acct.role,
     mutedUntil,
     banned: acct.banned,
+    customRoleIds: Array.isArray(acct.customRoleIds) ? [...acct.customRoleIds] : [],
   };
 }
 
@@ -302,6 +336,7 @@ export async function offlineRegister(input: {
     role: store.accounts.length === 0 ? 'owner' : 'member',
     mutedUntil: null,
     banned: false,
+    customRoleIds: [],
   };
   store.accounts.push(acct);
   writeStaticStore(store);
@@ -375,6 +410,7 @@ export function offlineGetState(usernameKey: string): ChatStatePayload | null {
     },
     reports: [],
     modLog: [],
+    customRoles: [...store.customRoles],
   };
 }
 
@@ -660,3 +696,102 @@ export function offlineClearRoomMessages(
   writeStaticStore(store);
   return { ok: true };
 }
+
+export function offlineSaveCustomRole(
+  actorKey: string,
+  input: {
+    id?: string;
+    name: string;
+    color: string;
+    secondaryColor?: string;
+    animation: ChatRoleAnimation;
+    icon: ChatRoleIcon;
+  }
+): { ok: true; role: ChatCustomRole } | { ok: false; error: string } {
+  const store = readStaticStore();
+  const actor = store.accounts.find((a) => a.usernameKey === normalizeUsernameKey(actorKey));
+  if (!actor || !canManageCustomRoles(actor.role)) {
+    return { ok: false, error: 'Moderator or owner permission required.' };
+  }
+  const check = validateCustomRoleInput(input);
+  if (!check.ok) return { ok: false, error: check.error };
+  const existingIdx = input.id ? store.customRoles.findIndex((r) => r.id === input.id) : -1;
+  const duplicate = store.customRoles.find(
+    (r, i) => i !== existingIdx && r.name.toLowerCase() === check.name.toLowerCase()
+  );
+  if (duplicate) {
+    return { ok: false, error: `A role named "${duplicate.name}" already exists.` };
+  }
+  if (existingIdx < 0 && store.customRoles.length >= MAX_CUSTOM_ROLES) {
+    return { ok: false, error: `Maximum of ${MAX_CUSTOM_ROLES} custom roles reached.` };
+  }
+  const now = Date.now();
+  const existing = existingIdx >= 0 ? store.customRoles[existingIdx] : null;
+  const saved: ChatCustomRole = {
+    id: existing ? existing.id : buildCustomRoleId(check.name),
+    name: check.name,
+    color: check.color,
+    secondaryColor: check.secondaryColor,
+    animation: check.animation,
+    icon: check.icon,
+    createdBy: existing ? existing.createdBy : actor.username,
+    createdAt: existing ? existing.createdAt : now,
+    updatedAt: now,
+  };
+  if (existingIdx >= 0) {
+    store.customRoles[existingIdx] = saved;
+  } else {
+    store.customRoles.push(saved);
+  }
+  writeStaticStore(store);
+  return { ok: true, role: saved };
+}
+
+export function offlineDeleteCustomRole(
+  actorKey: string,
+  roleId: string
+): { ok: true } | { ok: false; error: string } {
+  const store = readStaticStore();
+  const actor = store.accounts.find((a) => a.usernameKey === normalizeUsernameKey(actorKey));
+  if (!actor || !canManageCustomRoles(actor.role)) {
+    return { ok: false, error: 'Moderator or owner permission required.' };
+  }
+  store.customRoles = store.customRoles.filter((r) => r.id !== roleId);
+  for (const acct of store.accounts) {
+    if (Array.isArray(acct.customRoleIds)) {
+      acct.customRoleIds = acct.customRoleIds.filter((id) => id !== roleId);
+    }
+  }
+  writeStaticStore(store);
+  return { ok: true };
+}
+
+export function offlineAssignUserCustomRoles(
+  actorKey: string,
+  targetUsername: string,
+  roleIds: string[]
+): { ok: true } | { ok: false; error: string } {
+  const store = readStaticStore();
+  const actor = store.accounts.find((a) => a.usernameKey === normalizeUsernameKey(actorKey));
+  if (!actor || !canManageCustomRoles(actor.role)) {
+    return { ok: false, error: 'Moderator or owner permission required.' };
+  }
+  const target = store.accounts.find((a) => a.usernameKey === normalizeUsernameKey(targetUsername));
+  if (!target) return { ok: false, error: 'User not found.' };
+  target.customRoleIds = sanitizeCustomRoleIds(roleIds, store.customRoles);
+  writeStaticStore(store);
+  return { ok: true };
+}
+
+export function offlineUpdateAvatarColor(
+  actorKey: string,
+  avatarColor: string
+): { ok: true } | { ok: false; error: string } {
+  const store = readStaticStore();
+  const actor = store.accounts.find((a) => a.usernameKey === normalizeUsernameKey(actorKey));
+  if (!actor) return { ok: false, error: 'Account not found.' };
+  actor.avatarColor = sanitizeRoleColor(avatarColor, actor.avatarColor);
+  writeStaticStore(store);
+  return { ok: true };
+}
+

@@ -7,36 +7,49 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   Check,
+  Copy,
   Eye,
   EyeOff,
   Hash,
   Lock,
   LogOut,
   MessageSquare,
+  Palette,
   Pencil,
   Plus,
   Search,
   Send,
   Shield,
+  Smile,
+  Sparkles,
+  Tag,
   Trash2,
-  User,
   Users,
   X,
 } from 'lucide-react';
 import { ChatIcon } from '../Win11Icons';
 import { useWindowChrome } from '../WindowFrame';
 import { LocalChatModerationPanel } from './LocalChatModerationPanel';
+import { LocalChatRolesStudio } from './LocalChatRolesStudio';
+import {
+  ChatAvatar,
+  ChatRoleBadge,
+  ChatStyledUsername,
+} from './LocalChatRoleBadge';
 import {
   isStaticHostingWithoutBackend,
   resolveBackendUrl,
 } from '../../utils/githubHosting';
 import {
   CHAT_AVATAR_COLORS,
+  CHAT_ROLE_COLOR_PRESETS,
   DEFAULT_MODERATION_SETTINGS,
   MAX_MESSAGE_LENGTH,
   canDeleteMessage,
   canEditMessage,
+  canManageCustomRoles,
   filterRoomMessages,
+  formatChatDateDivider,
   formatChatTimestamp,
   getInitials,
   getRoomDisplayName,
@@ -44,6 +57,8 @@ import {
   isUserMuted,
   partitionActiveInactiveUsers,
   removeMessageById,
+  resolvePrimaryCustomRole,
+  resolveUserCustomRoles,
   updateMessageInList,
   upsertMessageIdempotent,
   upsertRoomIdempotent,
@@ -52,8 +67,11 @@ import {
   validateChatRoomName,
   validateChatUsername,
   type ChatAuthSession,
+  type ChatCustomRole,
   type ChatMessage,
   type ChatModerationSettings,
+  type ChatRoleAnimation,
+  type ChatRoleIcon,
   type ChatRoom,
   type ChatStatePayload,
   type ChatUserPublic,
@@ -61,35 +79,43 @@ import {
 } from '../../utils/localChatLogic';
 import {
   createOfflineBroadcastChannel,
+  offlineAssignUserCustomRoles,
   offlineClearRoomMessages,
   offlineCreateChannel,
+  offlineDeleteCustomRole,
   offlineDeleteMessage,
   offlineEditMessage,
   offlineGetState,
   offlineLogin,
   offlineOpenOrCreateDm,
   offlineRegister,
+  offlineSaveCustomRole,
   offlineSendMessage,
   offlineSetPresenceOffline,
   offlineSetPresenceOnline,
   offlineSetUserBan,
   offlineSetUserMute,
   offlineSetUserRole,
+  offlineUpdateAvatarColor,
   offlineUpdateModerationSettings,
 } from '../../utils/localChatOfflineStore';
 import {
+  firebaseAssignUserCustomRoles,
   firebaseClearRoomMessages,
   firebaseCreateChannel,
+  firebaseDeleteCustomRole,
   firebaseDeleteMessage,
   firebaseEditMessage,
   firebaseLogin,
   firebaseOpenOrCreateDm,
   firebaseRegister,
   firebaseRemovePresence,
+  firebaseSaveCustomRole,
   firebaseSendMessage,
   firebaseSetUserBan,
   firebaseSetUserMute,
   firebaseSetUserRole,
+  firebaseUpdateAvatarColor,
   firebaseUpdateModerationLocks,
   firebaseUpsertPresence,
   subscribeFirebaseChat,
@@ -101,6 +127,12 @@ interface LocalChatAppProps {
 }
 
 type TransportMode = 'firebase' | 'server' | 'local';
+
+const QUICK_EMOJIS = [
+  '😀', '😂', '🔥', '✨', '🎉', '❤️', '👍', '🙌',
+  '😎', '🤩', '🚀', '💎', '👑', '⚡', '🎨', '💯',
+  '👋', '🤝', '💡', '🌟', '🥳', '🫶', '🎯', '🏆',
+];
 
 function buildChatWebSocketUrl(): string {
   const apiUrl = resolveBackendUrl('/ws/local-chat');
@@ -133,6 +165,7 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
   // Workspace chat state
   const [users, setUsers] = useState<ChatUserPublic[]>([]);
   const [rooms, setRooms] = useState<ChatRoom[]>([]);
+  const [customRoles, setCustomRoles] = useState<ChatCustomRole[]>([]);
   const [messagesByRoom, setMessagesByRoom] = useState<Record<string, ChatMessage[]>>({});
   const [activeRoomId, setActiveRoomId] = useState<string>('general');
   const [unreadByRoom, setUnreadByRoom] = useState<Record<string, number>>({});
@@ -149,15 +182,22 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
   const [channelError, setChannelError] = useState<string | null>(null);
   const [channelBusy, setChannelBusy] = useState(false);
 
-  // Message editing, members panel, & moderation state
+  // Message editing, members panel, roles studio, & interactive popovers
   const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState('');
   const [editError, setEditError] = useState<string | null>(null);
   const [editBusy, setEditBusy] = useState(false);
+  const [copiedMessageId, setCopiedMessageId] = useState<string | null>(null);
 
   const [moderation, setModeration] = useState<ChatModerationSettings>(DEFAULT_MODERATION_SETTINGS);
   const [showMembersPanel, setShowMembersPanel] = useState(true);
   const [showModPanel, setShowModPanel] = useState(false);
+  const [showRolesStudio, setShowRolesStudio] = useState(false);
+  const [studioInitialRoleId, setStudioInitialRoleId] = useState<string | null>(null);
+  const [showEmojiPicker, setShowEmojiPicker] = useState(false);
+  const [showColorPopover, setShowColorPopover] = useState(false);
+  const [inspectMemberKey, setInspectMemberKey] = useState<string | null>(null);
+  const [quickAssignBusyId, setQuickAssignBusyId] = useState<string | null>(null);
 
   const wsRef = useRef<WebSocket | null>(null);
   const offlineChannelRef = useRef<ReturnType<typeof createOfflineBroadcastChannel> | null>(null);
@@ -165,6 +205,7 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
     `chatwin_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 9)}`
   );
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
+  const composerInputRef = useRef<HTMLInputElement | null>(null);
   const activeRoomIdRef = useRef<string>(activeRoomId);
   const typingTimerRef = useRef<number | null>(null);
   const isSendingTypingRef = useRef<boolean>(false);
@@ -194,6 +235,9 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
     setUsers(normalizedUsers);
     setRooms(state.rooms);
     setMessagesByRoom(state.messagesByRoom);
+    if (Array.isArray(state.customRoles)) {
+      setCustomRoles(state.customRoles);
+    }
     if (state.moderation) {
       setModeration(state.moderation);
     }
@@ -207,11 +251,7 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
   const sessionUserKey = session?.user.usernameKey || null;
   const sessionUsername = session?.user.username || null;
 
-  // Real-time connection lifecycle:
-  // - 'firebase': Firestore live cross-device sync (works across Chromebook, PCs, AI Studio & GitHub Pages)
-  // - 'server': WebSocket fallback
-  // - 'local': BroadcastChannel fallback
-  // Presence is strictly Online iff logged in AND this Local Chat window is open; Offline when closed or signed out.
+  // Real-time connection lifecycle across Firebase, WebSocket Server, and Offline BroadcastChannel
   useEffect(() => {
     if (!sessionToken || !sessionUserKey || !sessionUsername) {
       setWsConnected(false);
@@ -233,7 +273,6 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
         });
       };
 
-      // Immediately announce this open chat window as online in Firestore
       publishPresence();
 
       const unsub = subscribeFirebaseChat(sessionUserKey, {
@@ -243,6 +282,7 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
           setWsConnected(false);
           setSession(null);
           setShowModPanel(false);
+          setShowRolesStudio(false);
           setAuthError('Your account has been banned by a moderator.');
         },
         onState: (snapshot) => {
@@ -251,6 +291,7 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
           setMessagesByRoom(snapshot.messagesByRoom);
           setModeration(snapshot.moderation);
           setTypingByRoom(snapshot.typingByRoom);
+          setCustomRoles(snapshot.customRoles);
 
           if (snapshot.currentUser) {
             setSession((prev) => (prev ? { ...prev, user: snapshot.currentUser! } : prev));
@@ -259,7 +300,6 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
             snapshot.rooms.some((r) => r.id === prev) ? prev : snapshot.rooms[0]?.id || 'general'
           );
 
-          // Track unread counts for newly arriving messages in background rooms
           const nextIds = new Set<string>();
           const unreadDelta: Record<string, number> = {};
           for (const [rid, list] of Object.entries(snapshot.messagesByRoom)) {
@@ -435,6 +475,7 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
           setWsConnected(false);
           setSession(null);
           setShowModPanel(false);
+          setShowRolesStudio(false);
           setAuthError(data.reason || 'Your account was disconnected by a moderator.');
           return;
         }
@@ -446,6 +487,19 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
             const me = data.users.find((u) => u.usernameKey === prev.user.usernameKey);
             return me ? { ...prev, user: me } : prev;
           });
+          return;
+        }
+
+        if (data.type === 'roles:update') {
+          setCustomRoles(data.customRoles);
+          if (Array.isArray(data.users)) {
+            setUsers(data.users);
+            setSession((prev) => {
+              if (!prev) return prev;
+              const me = data.users!.find((u) => u.usernameKey === prev.user.usernameKey);
+              return me ? { ...prev, user: me } : prev;
+            });
+          }
           return;
         }
 
@@ -569,6 +623,23 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
     };
   }, [sessionToken, sessionUserKey, sessionUsername, transportMode]);
 
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (showRolesStudio) {
+        setShowRolesStudio(false);
+      } else if (inspectMemberKey) {
+        setInspectMemberKey(null);
+      } else if (showEmojiPicker) {
+        setShowEmojiPicker(false);
+      } else if (showColorPopover) {
+        setShowColorPopover(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showRolesStudio, inspectMemberKey, showEmojiPicker, showColorPopover]);
+
   const activeRoom = useMemo(
     () => rooms.find((r) => r.id === activeRoomId) || rooms[0] || null,
     [rooms, activeRoomId]
@@ -579,7 +650,6 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
     return filterRoomMessages(raw, searchQuery);
   }, [activeRoom, messagesByRoom, searchQuery]);
 
-  // Auto-scroll to latest message when active room messages update
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
   }, [activeRoom?.id, activeMessages.length]);
@@ -605,7 +675,6 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
 
     setAuthBusy(true);
     try {
-      // 1. Primary cross-device Cloud Chat via Firebase Firestore (syncs across Chromebook, PCs & GitHub Pages)
       const fbResult =
         authTab === 'signup'
           ? await firebaseRegister({
@@ -627,13 +696,11 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
         return;
       }
 
-      // If Firebase rejected credentials/username/ban cleanly, show the exact error immediately
       if (!fbResult.networkError) {
         setAuthError(fbResult.error);
         return;
       }
 
-      // 2. Fallback to same-origin Express backend if Firebase is unreachable
       const useStaticFallback = isStaticHostingWithoutBackend();
       if (!useStaticFallback) {
         const endpoint =
@@ -662,12 +729,9 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
             onNotify?.('Local Chat', `Signed in as ${payload.user.username}`, 'chat');
             return;
           }
-        } catch {
-          // Fall through to local fallback
-        }
+        } catch {}
       }
 
-      // 3. Offline browser-local fallback
       const localResult =
         authTab === 'signup'
           ? await offlineRegister({
@@ -711,6 +775,7 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
     setSession(null);
     setUsers([]);
     setRooms([]);
+    setCustomRoles([]);
     setMessagesByRoom({});
     setUnreadByRoom({});
     setTypingByRoom({});
@@ -719,6 +784,10 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
     setMemberSearchQuery('');
     setShowCreateChannel(false);
     setShowModPanel(false);
+    setShowRolesStudio(false);
+    setInspectMemberKey(null);
+    setShowEmojiPicker(false);
+    setShowColorPopover(false);
     setEditingMessageId(null);
     setModeration(DEFAULT_MODERATION_SETTINGS);
     setAuthError(null);
@@ -795,6 +864,7 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
 
     setComposerError(null);
     setMessageDraft('');
+    setShowEmojiPicker(false);
     if (isSendingTypingRef.current) {
       isSendingTypingRef.current = false;
       if (typingTimerRef.current) window.clearTimeout(typingTimerRef.current);
@@ -990,6 +1060,16 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
     } catch {}
   };
 
+  const handleCopyMessage = (msg: ChatMessage) => {
+    try {
+      void navigator.clipboard?.writeText(msg.text);
+      setCopiedMessageId(msg.id);
+      window.setTimeout(() => {
+        setCopiedMessageId((prev) => (prev === msg.id ? null : prev));
+      }, 1400);
+    } catch {}
+  };
+
   const refreshServerStateNow = async () => {
     if (!session || transportMode === 'firebase') return;
     if (transportMode === 'local') {
@@ -1123,6 +1203,197 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
     await refreshServerStateNow();
   };
 
+  // Custom Roles & Effects handlers (sync across Firebase, Server, and Local)
+  const handleSaveCustomRole = async (input: {
+    id?: string;
+    name: string;
+    color: string;
+    secondaryColor?: string;
+    animation: ChatRoleAnimation;
+    icon: ChatRoleIcon;
+  }): Promise<{ ok: true; role: ChatCustomRole } | { ok: false; error: string }> => {
+    if (!session) return { ok: false, error: 'Sign in required.' };
+
+    if (transportMode === 'firebase') {
+      const res = await firebaseSaveCustomRole(session.user, input, customRoles);
+      if (res.ok) {
+        setCustomRoles((prev) => {
+          const exists = prev.some((r) => r.id === res.role.id);
+          return exists
+            ? prev.map((r) => (r.id === res.role.id ? res.role : r))
+            : [...prev, res.role];
+        });
+      }
+      return res;
+    }
+
+    if (transportMode === 'local') {
+      const res = offlineSaveCustomRole(session.user.usernameKey, input);
+      if (res.ok) {
+        await refreshServerStateNow();
+      }
+      return res;
+    }
+
+    try {
+      const res = await fetch(resolveBackendUrl('/api/local-chat/roles'), {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session.token}`,
+        },
+        body: JSON.stringify(input),
+      });
+      const payload = await res.json();
+      if (!res.ok) {
+        return { ok: false, error: String(payload?.error || 'Could not save role.') };
+      }
+      if (Array.isArray(payload.customRoles)) {
+        setCustomRoles(payload.customRoles);
+      }
+      return { ok: true, role: payload.role as ChatCustomRole };
+    } catch {
+      return { ok: false, error: 'Network error while saving role.' };
+    }
+  };
+
+  const handleDeleteCustomRole = async (
+    roleId: string
+  ): Promise<{ ok: true } | { ok: false; error: string }> => {
+    if (!session) return { ok: false, error: 'Sign in required.' };
+
+    if (transportMode === 'firebase') {
+      const res = await firebaseDeleteCustomRole(session.user, roleId, users);
+      if (res.ok) {
+        setCustomRoles((prev) => prev.filter((r) => r.id !== roleId));
+        setUsers((prev) =>
+          prev.map((u) => ({
+            ...u,
+            customRoleIds: (u.customRoleIds || []).filter((id) => id !== roleId),
+          }))
+        );
+      }
+      return res;
+    }
+
+    if (transportMode === 'local') {
+      const res = offlineDeleteCustomRole(session.user.usernameKey, roleId);
+      if (res.ok) await refreshServerStateNow();
+      return res;
+    }
+
+    try {
+      const res = await fetch(
+        resolveBackendUrl(`/api/local-chat/roles/${encodeURIComponent(roleId)}`),
+        {
+          method: 'DELETE',
+          headers: { Authorization: `Bearer ${session.token}` },
+        }
+      );
+      const payload = await res.json();
+      if (!res.ok) {
+        return { ok: false, error: String(payload?.error || 'Could not delete role.') };
+      }
+      await refreshServerStateNow();
+      return { ok: true };
+    } catch {
+      return { ok: false, error: 'Network error while deleting role.' };
+    }
+  };
+
+  const handleAssignUserCustomRoles = async (
+    targetUsername: string,
+    roleIds: string[]
+  ): Promise<{ ok: true } | { ok: false; error: string }> => {
+    if (!session) return { ok: false, error: 'Sign in required.' };
+
+    if (transportMode === 'firebase') {
+      const target = users.find((u) => u.username.toLowerCase() === targetUsername.toLowerCase());
+      if (!target) return { ok: false, error: 'Member not found.' };
+      const res = await firebaseAssignUserCustomRoles(session.user, target, roleIds, customRoles);
+      if (!res.ok) return res;
+      setUsers((prev) =>
+        prev.map((u) =>
+          u.usernameKey === target.usernameKey ? { ...u, customRoleIds: res.customRoleIds } : u
+        )
+      );
+      if (target.usernameKey === session.user.usernameKey) {
+        setSession((prev) =>
+          prev ? { ...prev, user: { ...prev.user, customRoleIds: res.customRoleIds } } : prev
+        );
+      }
+      return { ok: true };
+    }
+
+    if (transportMode === 'local') {
+      const res = offlineAssignUserCustomRoles(session.user.usernameKey, targetUsername, roleIds);
+      if (res.ok) await refreshServerStateNow();
+      return res;
+    }
+
+    try {
+      const res = await fetch(resolveBackendUrl('/api/local-chat/roles/assign'), {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session.token}`,
+        },
+        body: JSON.stringify({ targetUsername, roleIds }),
+      });
+      const payload = await res.json();
+      if (!res.ok) {
+        return { ok: false, error: String(payload?.error || 'Could not assign role.') };
+      }
+      await refreshServerStateNow();
+      return { ok: true };
+    } catch {
+      return { ok: false, error: 'Network error while assigning role.' };
+    }
+  };
+
+  const handleUpdateMyAvatarColor = async (hex: string) => {
+    if (!session) return;
+    setShowColorPopover(false);
+    if (transportMode === 'firebase') {
+      const res = await firebaseUpdateAvatarColor(session.user, hex);
+      if (res.ok) {
+        setSession((prev) =>
+          prev ? { ...prev, user: { ...prev.user, avatarColor: res.avatarColor } } : prev
+        );
+      }
+      return;
+    }
+    if (transportMode === 'local') {
+      offlineUpdateAvatarColor(session.user.usernameKey, hex);
+      await refreshServerStateNow();
+      return;
+    }
+    try {
+      await fetch(resolveBackendUrl('/api/local-chat/profile/color'), {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session.token}`,
+        },
+        body: JSON.stringify({ avatarColor: hex }),
+      });
+      await refreshServerStateNow();
+    } catch {}
+  };
+
+  const handleQuickToggleRoleOnMember = async (member: ChatUserPublic, roleId: string) => {
+    const current = member.customRoleIds || [];
+    const next = current.includes(roleId)
+      ? current.filter((id) => id !== roleId)
+      : [...current, roleId];
+    setQuickAssignBusyId(roleId);
+    try {
+      await handleAssignUserCustomRoles(member.username, next);
+    } finally {
+      setQuickAssignBusyId(null);
+    }
+  };
+
   const handleCreateChannel = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!session) return;
@@ -1202,6 +1473,7 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
 
   const handleOpenDm = async (targetUser: ChatUserPublic) => {
     if (!session || targetUser.usernameKey === session.user.usernameKey) return;
+    setInspectMemberKey(null);
 
     if (transportMode === 'firebase') {
       const res = await firebaseOpenOrCreateDm(session.user, targetUser);
@@ -1253,6 +1525,12 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
     ? getRoomDisplayName(activeRoom, session?.user.usernameKey || '', users)
     : 'general';
 
+  const activeDmPeer = useMemo(() => {
+    if (!activeRoom || activeRoom.type !== 'dm' || !session) return null;
+    const otherKey = activeRoom.members.find((m) => m !== session.user.usernameKey);
+    return otherKey ? users.find((u) => u.usernameKey === otherKey) || null : null;
+  }, [activeRoom, session, users]);
+
   const { activeUsers, inactiveUsers } = useMemo(
     () => partitionActiveInactiveUsers(users),
     [users]
@@ -1274,7 +1552,22 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
     [inactiveUsers, memberFilter]
   );
 
+  const inspectedMember = useMemo(
+    () => (inspectMemberKey ? users.find((u) => u.usernameKey === inspectMemberKey) || null : null),
+    [inspectMemberKey, users]
+  );
+
+  const selfPrimaryRole = useMemo(
+    () => resolvePrimaryCustomRole(session?.user, customRoles),
+    [session?.user, customRoles]
+  );
+  const selfCustomRoles = useMemo(
+    () => resolveUserCustomRoles(session?.user, customRoles),
+    [session?.user, customRoles]
+  );
+
   const isCurrentUserMod = isModeratorRole(session?.user.role);
+  const canManageRoles = canManageCustomRoles(session?.user.role);
   const isCurrentUserMuted = session ? isUserMuted(session.user) : false;
   const isActiveRoomLocked = Boolean(
     activeRoom?.type === 'channel' && moderation.lockedRoomIds.includes(activeRoom.id)
@@ -1290,8 +1583,8 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
   return (
     <div
       data-testid="win11-local-chat-app"
-      className={`w-full h-full flex flex-col select-none font-sans overflow-hidden ${
-        isDark ? 'bg-[#202020] text-[#f3f3f3]' : 'bg-[#f3f3f3] text-[#1a1a1a]'
+      className={`w-full h-full flex flex-col select-none font-sans overflow-hidden relative ${
+        isDark ? 'bg-[#1e1f22] text-[#f3f4f6]' : 'bg-[#f3f5f8] text-[#111827]'
       }`}
     >
       {/* 1. Windows 11 Seamless Titlebar */}
@@ -1300,16 +1593,23 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
         onDoubleClick={toggleMaximize}
         className={`h-[38px] pl-3.5 pr-[140px] flex items-center justify-between gap-3 shrink-0 cursor-default border-b ${
           isDark
-            ? 'bg-[#202020] border-[#383838]'
-            : 'bg-[#f3f3f3] border-[#e5e5e5]'
+            ? 'bg-[#1c1d20] border-white/[0.07]'
+            : 'bg-[#eff2f6] border-black/[0.07]'
         }`}
       >
         <div className="flex items-center gap-2 min-w-0">
           <ChatIcon size={16} className="shrink-0" />
-          <span className="text-[12.5px] font-medium truncate">Local Chat</span>
+          <span className="text-[12.5px] font-semibold tracking-[-0.01em] truncate">
+            Local Chat
+          </span>
+          {session && activeRoom && (
+            <span className="text-[11.5px] opacity-55 truncate hidden sm:inline">
+              · {activeRoom.type === 'dm' ? activeRoomDisplayName : `#${activeRoomDisplayName}`}
+            </span>
+          )}
           {session && !wsConnected && (
-            <span className="text-[11.5px] opacity-60 whitespace-nowrap shrink-0">
-              · Connecting…
+            <span className="text-[11px] opacity-60 whitespace-nowrap shrink-0">
+              · Reconnecting…
             </span>
           )}
         </div>
@@ -1317,23 +1617,42 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
 
       {/* 2. Authentication Gate (Username + Password only — NO email) */}
       {!session ? (
-        <div className="flex-1 overflow-y-auto flex items-center justify-center p-6 select-text">
+        <div
+          className={`flex-1 overflow-y-auto flex items-center justify-center p-6 select-text ${
+            isDark
+              ? 'bg-gradient-to-br from-[#1b1c20] via-[#1f2229] to-[#191b22]'
+              : 'bg-gradient-to-br from-[#eef4fb] via-[#f6f8fb] to-[#eef2f9]'
+          }`}
+        >
           <div
             data-testid="local-chat-auth-gate"
-            className={`w-full max-w-[420px] rounded-[8px] border p-6 sm:p-7 flex flex-col gap-5 shadow-xs ${
+            className={`w-full max-w-[430px] rounded-[12px] border p-6 sm:p-7 flex flex-col gap-5 shadow-lg ${
               isDark
-                ? 'bg-[#2b2b2b] border-[#383838]'
-                : 'bg-white border-[#e5e5e5]'
+                ? 'bg-[#25262b] border-white/[0.1]'
+                : 'bg-white border-black/[0.09]'
             }`}
           >
-            <div className="flex items-center gap-3">
-              <ChatIcon size={34} className="shrink-0" />
+            <div className="flex items-center gap-3.5">
+              <div className="relative shrink-0">
+                {authTab === 'signup' ? (
+                  <span
+                    style={{ backgroundColor: selectedColor }}
+                    className="w-11 h-11 rounded-full text-white text-[14px] font-bold flex items-center justify-center shadow-sm transition-colors"
+                  >
+                    {usernameInput.trim() ? getInitials(usernameInput.trim()) : 'LC'}
+                  </span>
+                ) : (
+                  <div className="w-11 h-11 rounded-[10px] bg-[#0078d4]/10 dark:bg-[#4cc2ff]/15 flex items-center justify-center">
+                    <ChatIcon size={28} />
+                  </div>
+                )}
+              </div>
               <div className="min-w-0">
                 <h1 className="text-[18px] font-semibold tracking-tight leading-snug">
-                  {authTab === 'signin' ? 'Sign in to Local Chat' : 'Create your chat account'}
+                  {authTab === 'signin' ? 'Sign in to Local Chat' : 'Create your chat profile'}
                 </h1>
                 <p className="text-[12.5px] opacity-70 mt-0.5">
-                  Username and password only — syncs across all your devices.
+                  Real-time channels, DMs, and custom animated roles.
                 </p>
               </div>
             </div>
@@ -1342,8 +1661,8 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
             <div
               role="tablist"
               aria-label="Account mode"
-              className={`grid grid-cols-2 p-1 rounded-[6px] border ${
-                isDark ? 'bg-[#202020] border-[#383838]' : 'bg-[#f3f3f3] border-[#e5e5e5]'
+              className={`grid grid-cols-2 p-1 rounded-[8px] border ${
+                isDark ? 'bg-[#1a1b1e] border-white/[0.08]' : 'bg-[#f1f3f6] border-black/[0.07]'
               }`}
             >
               <button
@@ -1354,11 +1673,11 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
                   setAuthTab('signin');
                   setAuthError(null);
                 }}
-                className={`py-2 px-3 rounded-[4px] text-[13px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                className={`py-2 px-3 rounded-[6px] text-[13px] font-medium transition-all cursor-pointer whitespace-nowrap ${
                   authTab === 'signin'
                     ? isDark
-                      ? 'bg-[#333333] text-white shadow-2xs'
-                      : 'bg-white text-[#1a1a1a] shadow-2xs'
+                      ? 'bg-[#31333a] text-white shadow-xs'
+                      : 'bg-white text-[#111827] shadow-xs'
                     : 'opacity-70 hover:opacity-100'
                 }`}
               >
@@ -1372,11 +1691,11 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
                   setAuthTab('signup');
                   setAuthError(null);
                 }}
-                className={`py-2 px-3 rounded-[4px] text-[13px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                className={`py-2 px-3 rounded-[6px] text-[13px] font-medium transition-all cursor-pointer whitespace-nowrap ${
                   authTab === 'signup'
                     ? isDark
-                      ? 'bg-[#333333] text-white shadow-2xs'
-                      : 'bg-white text-[#1a1a1a] shadow-2xs'
+                      ? 'bg-[#31333a] text-white shadow-xs'
+                      : 'bg-white text-[#111827] shadow-xs'
                     : 'opacity-70 hover:opacity-100'
                 }`}
               >
@@ -1399,9 +1718,9 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
                     if (authError) setAuthError(null);
                   }}
                   placeholder="Choose a username (e.g. alex_99)"
-                  className={`w-full px-3.5 py-2.5 rounded-lg border text-[13.5px] outline-none transition-colors ${
+                  className={`w-full px-3.5 py-2.5 rounded-[7px] border text-[13.5px] outline-none transition-colors ${
                     isDark
-                      ? 'bg-[#1b1c1f] border-white/[0.12] focus:border-[#4cc2ff] text-white placeholder:text-neutral-500'
+                      ? 'bg-[#1a1b1e] border-white/[0.12] focus:border-[#4cc2ff] text-white placeholder:text-neutral-500'
                       : 'bg-[#f9fafb] border-black/[0.12] focus:border-[#0078d4] text-[#111827] placeholder:text-neutral-400'
                   }`}
                 />
@@ -1424,9 +1743,9 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
                     placeholder={
                       authTab === 'signup' ? 'At least 6 characters' : 'Enter your password'
                     }
-                    className={`w-full pl-3.5 pr-10 py-2.5 rounded-lg border text-[13.5px] outline-none transition-colors ${
+                    className={`w-full pl-3.5 pr-10 py-2.5 rounded-[7px] border text-[13.5px] outline-none transition-colors ${
                       isDark
-                        ? 'bg-[#1b1c1f] border-white/[0.12] focus:border-[#4cc2ff] text-white placeholder:text-neutral-500'
+                        ? 'bg-[#1a1b1e] border-white/[0.12] focus:border-[#4cc2ff] text-white placeholder:text-neutral-500'
                         : 'bg-[#f9fafb] border-black/[0.12] focus:border-[#0078d4] text-[#111827] placeholder:text-neutral-400'
                     }`}
                   />
@@ -1457,9 +1776,9 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
                         if (authError) setAuthError(null);
                       }}
                       placeholder="Re-enter your password"
-                      className={`w-full px-3.5 py-2.5 rounded-lg border text-[13.5px] outline-none transition-colors ${
+                      className={`w-full px-3.5 py-2.5 rounded-[7px] border text-[13.5px] outline-none transition-colors ${
                         isDark
-                          ? 'bg-[#1b1c1f] border-white/[0.12] focus:border-[#4cc2ff] text-white placeholder:text-neutral-500'
+                          ? 'bg-[#1a1b1e] border-white/[0.12] focus:border-[#4cc2ff] text-white placeholder:text-neutral-500'
                           : 'bg-[#f9fafb] border-black/[0.12] focus:border-[#0078d4] text-[#111827] placeholder:text-neutral-400'
                       }`}
                     />
@@ -1470,7 +1789,7 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
                     <div
                       role="radiogroup"
                       aria-label="Avatar color"
-                      className="flex items-center gap-2.5"
+                      className="flex items-center gap-2.5 flex-wrap"
                     >
                       {CHAT_AVATAR_COLORS.map((hex) => {
                         const isSelected = selectedColor === hex;
@@ -1485,7 +1804,7 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
                             style={{ backgroundColor: hex }}
                             className={`w-7 h-7 rounded-full transition-transform cursor-pointer ${
                               isSelected
-                                ? 'ring-2 ring-offset-2 ring-[#0078d4] dark:ring-[#4cc2ff] dark:ring-offset-[#252629] scale-105'
+                                ? 'ring-2 ring-offset-2 ring-[#0078d4] dark:ring-[#4cc2ff] dark:ring-offset-[#25262b] scale-105'
                                 : 'opacity-85 hover:opacity-100'
                             }`}
                           />
@@ -1499,7 +1818,7 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
               {authError && (
                 <div
                   role="alert"
-                  className="flex items-start gap-2 px-3 py-2.5 rounded-lg bg-red-500/10 border border-red-500/25 text-red-600 dark:text-red-400 text-[12.5px]"
+                  className="flex items-start gap-2 px-3 py-2.5 rounded-[7px] bg-red-500/10 border border-red-500/25 text-red-600 dark:text-red-400 text-[12.5px]"
                 >
                   <AlertCircle size={15} className="shrink-0 mt-0.5" />
                   <span>{authError}</span>
@@ -1509,7 +1828,7 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
               <button
                 type="submit"
                 disabled={authBusy}
-                className="w-full py-2.5 px-4 rounded-lg bg-[#0078d4] hover:bg-[#106ebe] disabled:opacity-50 text-white text-[13.5px] font-medium transition-colors cursor-pointer whitespace-nowrap"
+                className="w-full py-2.5 px-4 rounded-[7px] bg-[#0078d4] hover:bg-[#106ebe] disabled:opacity-50 text-white text-[13.5px] font-medium transition-colors cursor-pointer whitespace-nowrap shadow-xs"
               >
                 {authBusy
                   ? 'Please wait...'
@@ -1522,20 +1841,22 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
         </div>
       ) : (
         /* 3. Authenticated Real-Time Cross-Device Chat Workspace */
-        <div className="flex-1 flex min-h-0 overflow-hidden">
-          {/* Left Navigation Sidebar (Channels & Direct Messages) */}
+        <div className="flex-1 flex min-h-0 overflow-hidden relative">
+          {/* Left Navigation Sidebar (Channels, DMs, Roles Studio & Profile) */}
           <aside
-            className={`w-[216px] shrink-0 flex flex-col border-r min-h-0 ${
+            className={`w-[232px] shrink-0 flex flex-col border-r min-h-0 ${
               isDark
-                ? 'bg-[#202124] border-white/[0.08]'
-                : 'bg-[#f8f9fb] border-black/[0.08]'
+                ? 'bg-[#202226] border-white/[0.07]'
+                : 'bg-[#f4f6f9] border-black/[0.07]'
             }`}
           >
-            <div className="flex-1 overflow-y-auto px-3 py-3 flex flex-col gap-5">
+            <div className="flex-1 overflow-y-auto px-2.5 py-3 flex flex-col gap-5">
               {/* Channels Section */}
               <section>
                 <div className="flex items-center justify-between px-2 mb-1.5">
-                  <span className="text-[12px] font-semibold opacity-70">Channels</span>
+                  <span className="text-[11px] font-semibold uppercase tracking-wider opacity-60">
+                    Channels
+                  </span>
                   <button
                     type="button"
                     aria-label="Create channel"
@@ -1543,7 +1864,7 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
                       setShowCreateChannel((v) => !v);
                       setChannelError(null);
                     }}
-                    className="p-1 rounded hover:bg-black/[0.06] dark:hover:bg-white/[0.08] opacity-75 hover:opacity-100 cursor-pointer"
+                    className="p-1 rounded-[5px] hover:bg-black/[0.06] dark:hover:bg-white/[0.08] opacity-75 hover:opacity-100 cursor-pointer"
                     title="Create channel"
                   >
                     <Plus size={14} />
@@ -1553,10 +1874,10 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
                 {showCreateChannel && (
                   <form
                     onSubmit={handleCreateChannel}
-                    className={`mb-2.5 p-2.5 rounded-lg border flex flex-col gap-2 ${
+                    className={`chat-popover-in mb-2.5 p-2.5 rounded-[8px] border flex flex-col gap-2 ${
                       isDark
-                        ? 'bg-[#1a1b1e] border-white/[0.1]'
-                        : 'bg-white border-black/[0.1]'
+                        ? 'bg-[#18191c] border-white/[0.1]'
+                        : 'bg-white border-black/[0.1] shadow-xs'
                     }`}
                   >
                     <input
@@ -1568,9 +1889,9 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
                         if (channelError) setChannelError(null);
                       }}
                       placeholder="channel-name"
-                      className={`w-full px-2.5 py-1.5 rounded border text-[12.5px] outline-none ${
+                      className={`w-full px-2.5 py-1.5 rounded-[5px] border text-[12.5px] outline-none ${
                         isDark
-                          ? 'bg-[#252629] border-white/[0.12] text-white'
+                          ? 'bg-[#25262b] border-white/[0.12] text-white'
                           : 'bg-[#f9fafb] border-black/[0.12] text-[#111827]'
                       }`}
                     />
@@ -1580,9 +1901,9 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
                       value={newChannelTopic}
                       onChange={(e) => setNewChannelTopic(e.target.value)}
                       placeholder="Topic (optional)"
-                      className={`w-full px-2.5 py-1.5 rounded border text-[12px] outline-none ${
+                      className={`w-full px-2.5 py-1.5 rounded-[5px] border text-[12px] outline-none ${
                         isDark
-                          ? 'bg-[#252629] border-white/[0.12] text-white'
+                          ? 'bg-[#25262b] border-white/[0.12] text-white'
                           : 'bg-[#f9fafb] border-black/[0.12] text-[#111827]'
                       }`}
                     />
@@ -1615,25 +1936,39 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
                   {channels.map((room) => {
                     const isActive = activeRoom?.id === room.id;
                     const unread = unreadByRoom[room.id] || 0;
+                    const locked = moderation.lockedRoomIds.includes(room.id);
                     return (
                       <li key={room.id}>
                         <button
                           type="button"
                           onClick={() => setActiveRoomId(room.id)}
-                          className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-md text-[13px] transition-colors cursor-pointer ${
+                          className={`relative w-full flex items-center justify-between gap-2 px-2.5 py-[7px] rounded-[6px] text-[13px] transition-all cursor-pointer ${
                             isActive
                               ? isDark
-                                ? 'bg-[#0078d4]/25 text-[#7cc4ff] font-medium'
-                                : 'bg-[#0078d4]/12 text-[#005a9e] font-medium'
-                              : 'hover:bg-black/[0.05] dark:hover:bg-white/[0.06]'
+                                ? 'bg-white/[0.09] text-white font-semibold'
+                                : 'bg-white text-[#005a9e] font-semibold shadow-2xs ring-1 ring-black/[0.06]'
+                              : 'opacity-85 hover:opacity-100 hover:bg-black/[0.045] dark:hover:bg-white/[0.055]'
                           }`}
                         >
+                          {isActive && (
+                            <span
+                              aria-hidden="true"
+                              className="absolute left-0 top-1/2 -translate-y-1/2 w-[3px] h-4 rounded-r-full bg-[#0078d4] dark:bg-[#4cc2ff]"
+                            />
+                          )}
                           <span className="flex items-center gap-2 min-w-0">
-                            <Hash size={14} className="shrink-0 opacity-70" />
+                            {locked ? (
+                              <Lock size={13} className="shrink-0 text-amber-500" />
+                            ) : (
+                              <Hash
+                                size={14}
+                                className={`shrink-0 ${isActive ? 'text-[#0078d4] dark:text-[#60cdff]' : 'opacity-60'}`}
+                              />
+                            )}
                             <span className="truncate">{room.name}</span>
                           </span>
                           {unread > 0 && (
-                            <span className="text-[11.5px] font-semibold tabular-nums text-[#0078d4] dark:text-[#60cdff] shrink-0">
+                            <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#0078d4] text-white text-[10.5px] font-semibold tabular-nums flex items-center justify-center shrink-0">
                               {unread}
                             </span>
                           )}
@@ -1648,32 +1983,61 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
               {dmRooms.length > 0 && (
                 <section>
                   <div className="px-2 mb-1.5">
-                    <span className="text-[12px] font-semibold opacity-70">Direct Messages</span>
+                    <span className="text-[11px] font-semibold uppercase tracking-wider opacity-60">
+                      Direct Messages
+                    </span>
                   </div>
                   <ul className="flex flex-col gap-0.5">
                     {dmRooms.map((room) => {
                       const isActive = activeRoom?.id === room.id;
                       const label = getRoomDisplayName(room, session.user.usernameKey, users);
                       const unread = unreadByRoom[room.id] || 0;
+                      const otherKey = room.members.find((m) => m !== session.user.usernameKey);
+                      const peer = otherKey ? users.find((u) => u.usernameKey === otherKey) : null;
+                      const peerRole = resolvePrimaryCustomRole(peer, customRoles);
                       return (
                         <li key={room.id}>
                           <button
                             type="button"
                             onClick={() => setActiveRoomId(room.id)}
-                            className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-md text-[13px] transition-colors cursor-pointer ${
+                            className={`relative w-full flex items-center justify-between gap-2 px-2.5 py-[6px] rounded-[6px] text-[13px] transition-all cursor-pointer ${
                               isActive
                                 ? isDark
-                                  ? 'bg-[#0078d4]/25 text-[#7cc4ff] font-medium'
-                                  : 'bg-[#0078d4]/12 text-[#005a9e] font-medium'
-                                : 'hover:bg-black/[0.05] dark:hover:bg-white/[0.06]'
+                                  ? 'bg-white/[0.09] text-white font-semibold'
+                                  : 'bg-white text-[#005a9e] font-semibold shadow-2xs ring-1 ring-black/[0.06]'
+                                : 'opacity-85 hover:opacity-100 hover:bg-black/[0.045] dark:hover:bg-white/[0.055]'
                             }`}
                           >
+                            {isActive && (
+                              <span
+                                aria-hidden="true"
+                                className="absolute left-0 top-1/2 -translate-y-1/2 w-[3px] h-4 rounded-r-full bg-[#0078d4] dark:bg-[#4cc2ff]"
+                              />
+                            )}
                             <span className="flex items-center gap-2 min-w-0">
-                              <MessageSquare size={13} className="shrink-0 opacity-70" />
-                              <span className="truncate">{label}</span>
+                              {peer ? (
+                                <ChatAvatar
+                                  username={peer.username}
+                                  avatarColor={peer.avatarColor}
+                                  primaryRole={peerRole}
+                                  online={peer.online}
+                                  showPresence
+                                  isDark={isDark}
+                                  size="sm"
+                                  ringSurfaceClass={isDark ? 'border-[#202226]' : 'border-[#f4f6f9]'}
+                                />
+                              ) : (
+                                <MessageSquare size={14} className="shrink-0 opacity-65" />
+                              )}
+                              <ChatStyledUsername
+                                username={label}
+                                primaryRole={peerRole}
+                                isDark={isDark}
+                                className="truncate"
+                              />
                             </span>
                             {unread > 0 && (
-                              <span className="text-[11.5px] font-semibold tabular-nums text-[#0078d4] dark:text-[#60cdff] shrink-0">
+                              <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#0078d4] text-white text-[10.5px] font-semibold tabular-nums flex items-center justify-center shrink-0">
                                 {unread}
                               </span>
                             )}
@@ -1685,15 +2049,39 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
                 </section>
               )}
 
-              {/* Quick Member Directory Shortcut in Sidebar */}
-              <section className="mt-auto pt-2 border-t border-black/[0.06] dark:border-white/[0.06]">
+              {/* Workspace Tools: Roles Studio & Members Directory */}
+              <section className="mt-auto pt-3 border-t border-black/[0.06] dark:border-white/[0.06] flex flex-col gap-1">
+                <button
+                  type="button"
+                  data-testid="sidebar-roles-studio-btn"
+                  onClick={() => {
+                    setStudioInitialRoleId(null);
+                    setShowRolesStudio(true);
+                  }}
+                  className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-[6px] text-[12.5px] font-medium transition-colors cursor-pointer ${
+                    showRolesStudio
+                      ? isDark
+                        ? 'bg-[#8b5cf6]/25 text-[#c4b5fd]'
+                        : 'bg-[#8b5cf6]/12 text-[#6d28d9]'
+                      : 'hover:bg-black/[0.05] dark:hover:bg-white/[0.06]'
+                  }`}
+                >
+                  <span className="flex items-center gap-2 min-w-0">
+                    <Sparkles size={14} className="shrink-0 text-[#8b5cf6] dark:text-[#a78bfa]" />
+                    <span className="truncate">Roles &amp; Effects</span>
+                  </span>
+                  <span className="text-[11px] tabular-nums opacity-70 shrink-0">
+                    {customRoles.length}
+                  </span>
+                </button>
+
                 <button
                   type="button"
                   onClick={() => {
                     setShowMembersPanel(true);
                     setShowModPanel(false);
                   }}
-                  className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-md text-[12.5px] transition-colors cursor-pointer ${
+                  className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-[6px] text-[12.5px] transition-colors cursor-pointer ${
                     showMembersPanel && !showModPanel
                       ? isDark
                         ? 'bg-[#0078d4]/20 text-[#7cc4ff] font-medium'
@@ -1705,98 +2093,197 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
                     <Users size={14} className="shrink-0 opacity-80" />
                     <span className="truncate">All Members</span>
                   </span>
-                  <span className="text-[11px] tabular-nums opacity-75 shrink-0">
+                  <span className="text-[11px] tabular-nums opacity-70 shrink-0">
                     {activeUsers.length}/{users.length}
                   </span>
                 </button>
               </section>
             </div>
 
-            {/* Signed-in User Footer */}
+            {/* Signed-in User Profile Card */}
             <div
-              className={`px-3 py-2.5 border-t flex items-center justify-between gap-2 shrink-0 ${
-                isDark ? 'border-white/[0.08] bg-[#1b1c1f]' : 'border-black/[0.08] bg-[#f1f3f6]'
+              className={`relative px-3 py-2.5 border-t flex items-center justify-between gap-2 shrink-0 ${
+                isDark ? 'border-white/[0.07] bg-[#18191c]' : 'border-black/[0.07] bg-[#eaeef3]'
               }`}
             >
-              <div className="flex items-center gap-2 min-w-0">
-                <span
-                  style={{ backgroundColor: session.user.avatarColor }}
-                  className="w-7 h-7 rounded-full text-white text-[11px] font-semibold flex items-center justify-center shrink-0"
+              {showColorPopover && (
+                <div
+                  className={`chat-popover-in absolute bottom-full left-2.5 right-2.5 mb-2 p-3 rounded-[8px] border shadow-xl z-30 ${
+                    isDark
+                      ? 'bg-[#26272c] border-white/[0.12]'
+                      : 'bg-white border-black/[0.12]'
+                  }`}
                 >
-                  {getInitials(session.user.username)}
-                </span>
-                <div className="min-w-0">
-                  <div className="text-[12.5px] font-medium truncate leading-tight">
-                    {session.user.username}
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="text-[11.5px] font-semibold">My Avatar Color</span>
+                    <button
+                      type="button"
+                      onClick={() => setShowColorPopover(false)}
+                      className="p-0.5 rounded opacity-65 hover:opacity-100 cursor-pointer"
+                    >
+                      <X size={12} />
+                    </button>
                   </div>
-                  <div className="text-[11px] opacity-60 leading-tight">
-                    {session.user.role === 'moderator' ? 'Online · Mod' : 'Online'}
-                    {isCurrentUserMuted ? ' · Muted' : ''}
+                  <div className="flex flex-wrap gap-1.5">
+                    {CHAT_ROLE_COLOR_PRESETS.slice(0, 10).map((hex) => (
+                      <button
+                        key={hex}
+                        type="button"
+                        aria-label={`Set avatar color ${hex}`}
+                        onClick={() => void handleUpdateMyAvatarColor(hex)}
+                        style={{ backgroundColor: hex }}
+                        className={`w-5 h-5 rounded-full cursor-pointer transition-transform hover:scale-110 ${
+                          session.user.avatarColor.toUpperCase() === hex.toUpperCase()
+                            ? 'ring-2 ring-offset-1 ring-[#0078d4] dark:ring-[#60cdff]'
+                            : ''
+                        }`}
+                      />
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="flex items-center gap-2.5 min-w-0">
+                <button
+                  type="button"
+                  onClick={() => setShowColorPopover((v) => !v)}
+                  title="Change your avatar color"
+                  className="cursor-pointer rounded-full focus-visible:outline-none"
+                >
+                  <ChatAvatar
+                    username={session.user.username}
+                    avatarColor={session.user.avatarColor}
+                    primaryRole={selfPrimaryRole}
+                    online
+                    showPresence
+                    isDark={isDark}
+                    size="sm"
+                    ringSurfaceClass={isDark ? 'border-[#18191c]' : 'border-[#eaeef3]'}
+                  />
+                </button>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <ChatStyledUsername
+                      username={session.user.username}
+                      primaryRole={selfPrimaryRole}
+                      isDark={isDark}
+                      className="text-[12.5px] font-semibold truncate leading-tight"
+                    />
+                  </div>
+                  <div className="flex items-center gap-1 mt-0.5 truncate">
+                    {selfCustomRoles[0] ? (
+                      <ChatRoleBadge role={selfCustomRoles[0]} isDark={isDark} size="xs" />
+                    ) : (
+                      <span className="text-[10.5px] opacity-60 leading-tight">
+                        {session.user.role === 'owner'
+                          ? 'Owner'
+                          : session.user.role === 'moderator'
+                          ? 'Moderator'
+                          : 'Online'}
+                        {isCurrentUserMuted ? ' · Muted' : ''}
+                      </span>
+                    )}
                   </div>
                 </div>
               </div>
-              <button
-                type="button"
-                aria-label="Sign out"
-                onClick={() => void handleSignOut()}
-                className="flex items-center gap-1 px-2.5 py-1.5 rounded-md text-[12px] font-medium hover:bg-black/[0.07] dark:hover:bg-white/[0.09] transition-colors cursor-pointer shrink-0 whitespace-nowrap"
-              >
-                <LogOut size={13} />
-                <span>Sign out</span>
-              </button>
+
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  aria-label="Change avatar color"
+                  title="Change avatar color"
+                  onClick={() => setShowColorPopover((v) => !v)}
+                  className="p-1.5 rounded-[5px] hover:bg-black/[0.07] dark:hover:bg-white/[0.09] opacity-75 hover:opacity-100 cursor-pointer"
+                >
+                  <Palette size={13} />
+                </button>
+                <button
+                  type="button"
+                  aria-label="Sign out"
+                  title="Sign out"
+                  onClick={() => void handleSignOut()}
+                  className="p-1.5 rounded-[5px] hover:bg-red-500/10 hover:text-red-600 dark:hover:text-red-400 opacity-75 hover:opacity-100 cursor-pointer"
+                >
+                  <LogOut size={13} />
+                </button>
+              </div>
             </div>
           </aside>
 
           {/* Main Conversation Panel */}
           <main
             className={`flex-1 flex flex-col min-w-0 min-h-0 ${
-              isDark ? 'bg-[#191a1c]' : 'bg-white'
+              isDark ? 'bg-[#1a1b1e]' : 'bg-white'
             }`}
           >
             {/* Room Header */}
             <header
-              className={`px-4 py-3 border-b flex items-center justify-between gap-3 shrink-0 ${
-                isDark ? 'border-white/[0.08]' : 'border-black/[0.08]'
+              className={`px-4 py-2.5 border-b flex items-center justify-between gap-3 shrink-0 ${
+                isDark ? 'bg-[#1e1f23] border-white/[0.07]' : 'bg-[#fbfcfe] border-black/[0.07]'
               }`}
             >
-              <div className="min-w-0">
-                <div className="flex items-center gap-1.5">
-                  {activeRoom?.type === 'dm' ? (
-                    <User size={16} className="opacity-70 shrink-0" />
-                  ) : (
-                    <Hash size={16} className="opacity-70 shrink-0" />
-                  )}
-                  <h2 className="text-[15px] font-semibold truncate">{activeRoomDisplayName}</h2>
-                  {isActiveRoomLocked && (
-                    <span className="inline-flex items-center gap-1 text-[11px] text-amber-600 dark:text-amber-400 font-medium shrink-0">
-                      <Lock size={11} />
-                      <span>Locked</span>
-                    </span>
-                  )}
-                </div>
-                <div className="flex items-center gap-2 text-[12px] opacity-65 mt-0.5 truncate">
-                  {!isRightDrawerOpen && (
-                    <>
-                      <span className="truncate">
-                        {activeRoom?.topic ||
-                          (activeRoom?.type === 'dm' ? 'Private direct message' : 'Shared channel')}
+              <div className="flex items-center gap-2.5 min-w-0">
+                {activeRoom?.type === 'dm' && activeDmPeer ? (
+                  <ChatAvatar
+                    username={activeDmPeer.username}
+                    avatarColor={activeDmPeer.avatarColor}
+                    primaryRole={resolvePrimaryCustomRole(activeDmPeer, customRoles)}
+                    online={activeDmPeer.online}
+                    showPresence
+                    isDark={isDark}
+                    size="sm"
+                    ringSurfaceClass={isDark ? 'border-[#1e1f23]' : 'border-[#fbfcfe]'}
+                  />
+                ) : (
+                  <div
+                    className={`w-8 h-8 rounded-[7px] flex items-center justify-center shrink-0 ${
+                      isDark ? 'bg-white/[0.06] text-[#60cdff]' : 'bg-[#0078d4]/10 text-[#0078d4]'
+                    }`}
+                  >
+                    <Hash size={16} />
+                  </div>
+                )}
+
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <h2 className="text-[14.5px] font-semibold truncate leading-tight">
+                      {activeRoomDisplayName}
+                    </h2>
+                    {isActiveRoomLocked && (
+                      <span className="inline-flex items-center gap-1 text-[11px] text-amber-600 dark:text-amber-400 font-medium shrink-0">
+                        <Lock size={11} />
+                        <span>Locked</span>
                       </span>
-                      <span aria-hidden="true">·</span>
-                    </>
-                  )}
-                  <span className="tabular-nums whitespace-nowrap shrink-0 flex items-center gap-1">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                    {activeUsers.length} active · {inactiveUsers.length} inactive
-                  </span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2 text-[11.5px] opacity-65 mt-0.5 truncate">
+                    {!isRightDrawerOpen && (
+                      <>
+                        <span className="truncate">
+                          {activeRoom?.topic ||
+                            (activeRoom?.type === 'dm' ? 'Private direct message' : 'Shared channel')}
+                        </span>
+                        <span aria-hidden="true">·</span>
+                      </>
+                    )}
+                    <span className="tabular-nums whitespace-nowrap shrink-0 flex items-center gap-1">
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                      {activeUsers.length} active
+                    </span>
+                  </div>
                 </div>
               </div>
 
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex items-center gap-1.5 shrink-0">
                 {/* Live Message Filter */}
-                <div className={`relative shrink-0 transition-all ${isRightDrawerOpen ? 'w-[126px]' : 'w-[168px]'}`}>
+                <div
+                  className={`relative shrink-0 transition-all ${
+                    isRightDrawerOpen ? 'w-[116px]' : 'w-[158px]'
+                  }`}
+                >
                   <Search
-                    size={14}
-                    className="absolute left-2.5 top-1/2 -translate-y-1/2 opacity-55 pointer-events-none"
+                    size={13}
+                    className="absolute left-2.5 top-1/2 -translate-y-1/2 opacity-50 pointer-events-none"
                   />
                   <input
                     type="text"
@@ -1804,10 +2291,10 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     placeholder={isRightDrawerOpen ? 'Search' : 'Search messages'}
-                    className={`w-full pl-8 pr-7 py-1.5 rounded-md border text-[12.5px] outline-none ${
+                    className={`w-full pl-7 pr-6 py-1.5 rounded-[6px] border text-[12px] outline-none ${
                       isDark
-                        ? 'bg-[#252629] border-white/[0.1] text-white placeholder:text-neutral-500'
-                        : 'bg-[#f6f7f9] border-black/[0.1] text-[#111827] placeholder:text-neutral-400'
+                        ? 'bg-[#25262b] border-white/[0.1] focus:border-[#4cc2ff] text-white placeholder:text-neutral-500'
+                        : 'bg-[#f4f6f9] border-black/[0.1] focus:border-[#0078d4] text-[#111827] placeholder:text-neutral-400'
                     }`}
                   />
                   {searchQuery && (
@@ -1817,12 +2304,35 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
                       onClick={() => setSearchQuery('')}
                       className="absolute right-2 top-1/2 -translate-y-1/2 opacity-60 hover:opacity-100 cursor-pointer"
                     >
-                      <X size={13} />
+                      <X size={12} />
                     </button>
                   )}
                 </div>
 
-                {/* Members Toggle Button — visible to EVERY member */}
+                {/* Roles Studio Header Button */}
+                <button
+                  type="button"
+                  data-testid="local-chat-roles-btn"
+                  aria-label="Roles & Effects"
+                  onClick={() => {
+                    setStudioInitialRoleId(null);
+                    setShowRolesStudio(true);
+                  }}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[6px] border text-[12px] font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                    showRolesStudio
+                      ? isDark
+                        ? 'bg-[#8b5cf6]/25 border-[#a78bfa]/50 text-[#ddd6fe]'
+                        : 'bg-[#8b5cf6]/12 border-[#8b5cf6]/35 text-[#6d28d9]'
+                      : isDark
+                      ? 'bg-[#25262b] border-white/[0.1] hover:bg-white/[0.08]'
+                      : 'bg-[#f4f6f9] border-black/[0.1] hover:bg-black/[0.05]'
+                  }`}
+                >
+                  <Sparkles size={13} className="text-[#8b5cf6] dark:text-[#a78bfa]" />
+                  <span>Roles</span>
+                </button>
+
+                {/* Members Toggle Button */}
                 <button
                   type="button"
                   data-testid="local-chat-members-toggle"
@@ -1836,14 +2346,14 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
                       setShowModPanel(false);
                     }
                   }}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border text-[12px] font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[6px] border text-[12px] font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                     showMembersPanel && !showModPanel
                       ? isDark
                         ? 'bg-[#0078d4]/25 border-[#4cc2ff]/40 text-[#7cc4ff]'
                         : 'bg-[#0078d4]/12 border-[#0078d4]/30 text-[#005a9e]'
                       : isDark
-                      ? 'bg-[#252629] border-white/[0.1] hover:bg-white/[0.08]'
-                      : 'bg-[#f6f7f9] border-black/[0.1] hover:bg-black/[0.05]'
+                      ? 'bg-[#25262b] border-white/[0.1] hover:bg-white/[0.08]'
+                      : 'bg-[#f4f6f9] border-black/[0.1] hover:bg-black/[0.05]'
                   }`}
                 >
                   <Users size={13} />
@@ -1861,207 +2371,343 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
                       setShowModPanel(next);
                       if (next) setShowMembersPanel(false);
                     }}
-                    className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border text-[12px] font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[6px] border text-[12px] font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                       showModPanel
                         ? isDark
                           ? 'bg-[#0078d4]/25 border-[#4cc2ff]/40 text-[#7cc4ff]'
                           : 'bg-[#0078d4]/12 border-[#0078d4]/30 text-[#005a9e]'
                         : isDark
-                        ? 'bg-[#252629] border-white/[0.1] hover:bg-white/[0.08]'
-                        : 'bg-[#f6f7f9] border-black/[0.1] hover:bg-black/[0.05]'
+                        ? 'bg-[#25262b] border-white/[0.1] hover:bg-white/[0.08]'
+                        : 'bg-[#f4f6f9] border-black/[0.1] hover:bg-black/[0.05]'
                     }`}
                   >
                     <Shield size={13} />
-                    <span>Moderation</span>
+                    <span>Mod</span>
                   </button>
                 )}
               </div>
             </header>
 
-            {/* Message List */}
+            {/* Message Feed */}
             <div
               data-testid="local-chat-messages"
-              className="flex-1 overflow-y-auto px-5 py-4 flex flex-col gap-3 select-text"
+              className="flex-1 overflow-y-auto px-5 py-4 flex flex-col gap-1.5 select-text"
             >
               {activeMessages.length === 0 ? (
                 <div className="flex-1 flex flex-col items-center justify-center text-center py-12 px-4">
-                  <MessageSquare size={28} className="opacity-35 mb-2.5" />
-                  <p className="text-[14px] font-medium">
+                  <div
+                    className={`w-12 h-12 rounded-[12px] flex items-center justify-center mb-3 ${
+                      isDark ? 'bg-white/[0.06] text-[#60cdff]' : 'bg-[#0078d4]/10 text-[#0078d4]'
+                    }`}
+                  >
+                    {activeRoom?.type === 'dm' ? <MessageSquare size={22} /> : <Hash size={22} />}
+                  </div>
+                  <p className="text-[15px] font-semibold">
                     {searchQuery
                       ? 'No messages match your search'
                       : activeRoom?.type === 'dm'
-                      ? `Start your conversation with ${activeRoomDisplayName}`
-                      : `No messages in #${activeRoomDisplayName} yet`}
+                      ? `Start chatting with ${activeRoomDisplayName}`
+                      : `Welcome to #${activeRoomDisplayName}`}
                   </p>
-                  <p className="text-[12.5px] opacity-65 mt-1 max-w-sm">
+                  <p className="text-[12.5px] opacity-65 mt-1 max-w-sm leading-relaxed">
                     {searchQuery
                       ? 'Try a different keyword or clear the search filter.'
-                      : 'Send a message below — messages sync live across devices and can be edited or deleted anytime.'}
+                      : 'Send a message below, or open Roles & Effects to style members with animated role badges.'}
                   </p>
                 </div>
               ) : (
                 activeMessages.map((msg, idx) => {
                   const prev = idx > 0 ? activeMessages[idx - 1] : null;
+                  const currentDay = formatChatDateDivider(msg.createdAt);
+                  const prevDay = prev ? formatChatDateDivider(prev.createdAt) : null;
+                  const showDateDivider = !prev || currentDay !== prevDay;
                   const grouped =
+                    !showDateDivider &&
                     Boolean(prev) &&
                     prev!.authorKey === msg.authorKey &&
                     msg.createdAt - prev!.createdAt < 5 * 60 * 1000;
+
                   const isOwn = canEditMessage(msg, session.user.usernameKey);
                   const canDelete =
                     Boolean(activeRoom) &&
                     canDeleteMessage(msg, activeRoom!, session.user.usernameKey, session.user.role);
                   const isEditing = editingMessageId === msg.id;
                   const authorProfile = users.find((u) => u.usernameKey === msg.authorKey);
+                  const authorRoles = resolveUserCustomRoles(authorProfile, customRoles);
+                  const authorPrimaryRole = authorRoles[0] || null;
+                  const authorAvatarColor = authorProfile?.avatarColor || msg.authorColor;
                   const authorRoleLabel =
-                    authorProfile?.role === 'moderator' ? 'Mod' : null;
+                    authorProfile?.role === 'owner'
+                      ? 'Owner'
+                      : authorProfile?.role === 'moderator'
+                      ? 'Mod'
+                      : null;
 
                   return (
-                    <div
-                      key={msg.id}
-                      data-chat-message-id={msg.id}
-                      className={`group flex items-start gap-3 px-2 py-1.5 rounded-lg transition-colors ${
-                        isDark ? 'hover:bg-white/[0.03]' : 'hover:bg-black/[0.025]'
-                      } ${grouped ? '-mt-2' : ''}`}
-                    >
-                      {grouped ? (
-                        <div className="w-8 shrink-0" />
-                      ) : (
-                        <div
-                          style={{ backgroundColor: msg.authorColor }}
-                          className="w-8 h-8 rounded-full text-white text-[11.5px] font-semibold flex items-center justify-center shrink-0 mt-0.5"
-                        >
-                          {getInitials(msg.authorUsername)}
+                    <React.Fragment key={msg.id}>
+                      {showDateDivider && currentDay && (
+                        <div className="flex items-center gap-3 my-2.5 select-none">
+                          <div className="flex-1 h-px bg-black/[0.07] dark:bg-white/[0.08]" />
+                          <span className="text-[11px] font-semibold opacity-55 px-2">
+                            {currentDay}
+                          </span>
+                          <div className="flex-1 h-px bg-black/[0.07] dark:bg-white/[0.08]" />
                         </div>
                       )}
-                      <div className="min-w-0 flex-1">
-                        {!grouped && (
-                          <div className="flex items-baseline gap-2 mb-0.5 flex-wrap">
-                            <span className="text-[13.5px] font-semibold leading-snug">
-                              {msg.authorUsername}
-                            </span>
-                            {authorRoleLabel && (
-                              <span className="text-[10.5px] font-semibold text-[#0078d4] dark:text-[#60cdff]">
-                                {authorRoleLabel}
-                              </span>
-                            )}
-                            <span className="text-[11.5px] opacity-55 tabular-nums">
+
+                      <div
+                        data-chat-message-id={msg.id}
+                        className={`chat-msg-enter group relative flex items-start gap-3 px-2.5 py-1.5 rounded-[8px] transition-colors ${
+                          isDark ? 'hover:bg-white/[0.035]' : 'hover:bg-black/[0.025]'
+                        } ${grouped ? 'py-0.5' : 'mt-1.5'}`}
+                      >
+                        {grouped ? (
+                          <div className="w-9 shrink-0 flex items-center justify-end pr-1 pt-1">
+                            <span className="text-[10px] opacity-0 group-hover:opacity-45 tabular-nums transition-opacity">
                               {formatChatTimestamp(msg.createdAt)}
                             </span>
                           </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (authorProfile) setInspectMemberKey(authorProfile.usernameKey);
+                            }}
+                            className="mt-0.5 rounded-full cursor-pointer shrink-0 focus-visible:outline-none"
+                            title={`Inspect ${msg.authorUsername}`}
+                          >
+                            <ChatAvatar
+                              username={msg.authorUsername}
+                              avatarColor={authorAvatarColor}
+                              primaryRole={authorPrimaryRole}
+                              online={authorProfile?.online}
+                              showPresence={Boolean(authorProfile)}
+                              isDark={isDark}
+                              size="md"
+                              ringSurfaceClass={isDark ? 'border-[#1a1b1e]' : 'border-white'}
+                            />
+                          </button>
                         )}
 
-                        {isEditing ? (
-                          <form
-                            onSubmit={(e) => void handleSaveEditMessage(e, msg.id)}
-                            className="flex flex-col gap-1.5 mt-1"
-                          >
-                            <div className="flex items-center gap-1.5">
-                              <input
-                                type="text"
-                                aria-label="Edit message text"
-                                autoFocus
-                                value={editDraft}
-                                maxLength={MAX_MESSAGE_LENGTH}
-                                onChange={(e) => {
-                                  setEditDraft(e.target.value);
-                                  if (editError) setEditError(null);
-                                }}
-                                onKeyDown={(e) => {
-                                  if (e.key === 'Escape') {
-                                    setEditingMessageId(null);
-                                    setEditError(null);
-                                  }
-                                }}
-                                className={`flex-1 px-2.5 py-1.5 rounded-md border text-[13px] outline-none ${
-                                  isDark
-                                    ? 'bg-[#252629] border-[#4cc2ff] text-white'
-                                    : 'bg-white border-[#0078d4] text-[#111827]'
-                                }`}
-                              />
-                              <button
-                                type="submit"
-                                disabled={editBusy || !editDraft.trim()}
-                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-[#0078d4] hover:bg-[#106ebe] text-white text-[12px] font-medium cursor-pointer disabled:opacity-50"
-                              >
-                                <Check size={13} />
-                                <span>Save</span>
-                              </button>
+                        <div className="min-w-0 flex-1">
+                          {!grouped && (
+                            <div className="flex items-center gap-1.5 mb-0.5 flex-wrap">
                               <button
                                 type="button"
                                 onClick={() => {
-                                  setEditingMessageId(null);
-                                  setEditError(null);
+                                  if (authorProfile) setInspectMemberKey(authorProfile.usernameKey);
                                 }}
-                                className="px-2 py-1.5 rounded-md text-[12px] hover:bg-black/[0.06] dark:hover:bg-white/[0.08] cursor-pointer"
+                                className="text-left hover:underline cursor-pointer"
                               >
-                                Cancel
+                                <ChatStyledUsername
+                                  username={msg.authorUsername}
+                                  primaryRole={authorPrimaryRole}
+                                  isDark={isDark}
+                                  className="text-[13.5px] font-semibold leading-snug"
+                                />
                               </button>
-                            </div>
-                            {editError && (
-                              <span role="alert" className="text-[11.5px] text-red-600 dark:text-red-400">
-                                {editError}
-                              </span>
-                            )}
-                          </form>
-                        ) : (
-                          <p className="text-[13.5px] leading-relaxed whitespace-pre-wrap break-words">
-                            {msg.text}
-                            {msg.editedAt && (
-                              <span className="ml-1.5 text-[11px] opacity-55">(edited)</span>
-                            )}
-                          </p>
-                        )}
-                      </div>
 
-                      {!isEditing && (
-                        <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity shrink-0">
-                          {isOwn && !isCurrentUserMuted && (
-                            <button
-                              type="button"
-                              aria-label={`Edit message "${msg.text.slice(0, 24)}"`}
-                              onClick={() => handleStartEditMessage(msg)}
-                              className="p-1.5 rounded hover:bg-black/[0.07] dark:hover:bg-white/[0.1] opacity-75 hover:opacity-100 cursor-pointer"
-                              title="Edit message"
-                            >
-                              <Pencil size={13} />
-                            </button>
+                              {authorRoles.map((r) => (
+                                <ChatRoleBadge key={r.id} role={r} isDark={isDark} size="xs" />
+                              ))}
+
+                              {authorRoleLabel && authorRoles.length === 0 && (
+                                <span
+                                  className={`px-1.5 py-[1px] rounded-[4px] text-[10px] font-semibold ${
+                                    isDark
+                                      ? 'bg-[#0078d4]/25 text-[#7cc4ff]'
+                                      : 'bg-[#0078d4]/12 text-[#005a9e]'
+                                  }`}
+                                >
+                                  {authorRoleLabel}
+                                </span>
+                              )}
+
+                              <span className="text-[11px] opacity-50 tabular-nums ml-0.5">
+                                {formatChatTimestamp(msg.createdAt)}
+                              </span>
+                            </div>
                           )}
-                          {canDelete && (
-                            <button
-                              type="button"
-                              aria-label={
-                                isOwn
-                                  ? `Delete message "${msg.text.slice(0, 24)}"`
-                                  : `Remove message by ${msg.authorUsername}`
-                              }
-                              onClick={() => void handleDeleteMessage(msg.id)}
-                              className="p-1.5 rounded hover:bg-red-500/10 hover:text-red-600 dark:hover:text-red-400 opacity-75 hover:opacity-100 cursor-pointer"
-                              title={isOwn ? 'Delete message' : 'Remove message (Moderator)'}
+
+                          {isEditing ? (
+                            <form
+                              onSubmit={(e) => void handleSaveEditMessage(e, msg.id)}
+                              className="flex flex-col gap-1.5 mt-1"
                             >
-                              <Trash2 size={13} />
-                            </button>
+                              <div className="flex items-center gap-1.5">
+                                <input
+                                  type="text"
+                                  aria-label="Edit message text"
+                                  autoFocus
+                                  value={editDraft}
+                                  maxLength={MAX_MESSAGE_LENGTH}
+                                  onChange={(e) => {
+                                    setEditDraft(e.target.value);
+                                    if (editError) setEditError(null);
+                                  }}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Escape') {
+                                      setEditingMessageId(null);
+                                      setEditError(null);
+                                    }
+                                  }}
+                                  className={`flex-1 px-2.5 py-1.5 rounded-[6px] border text-[13px] outline-none ${
+                                    isDark
+                                      ? 'bg-[#25262b] border-[#4cc2ff] text-white'
+                                      : 'bg-white border-[#0078d4] text-[#111827]'
+                                  }`}
+                                />
+                                <button
+                                  type="submit"
+                                  disabled={editBusy || !editDraft.trim()}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[6px] bg-[#0078d4] hover:bg-[#106ebe] text-white text-[12px] font-medium cursor-pointer disabled:opacity-50"
+                                >
+                                  <Check size={13} />
+                                  <span>Save</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingMessageId(null);
+                                    setEditError(null);
+                                  }}
+                                  className="px-2 py-1.5 rounded-[6px] text-[12px] hover:bg-black/[0.06] dark:hover:bg-white/[0.08] cursor-pointer"
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                              {editError && (
+                                <span
+                                  role="alert"
+                                  className="text-[11.5px] text-red-600 dark:text-red-400"
+                                >
+                                  {editError}
+                                </span>
+                              )}
+                            </form>
+                          ) : (
+                            <p className="text-[13.5px] leading-relaxed whitespace-pre-wrap break-words">
+                              {msg.text}
+                              {msg.editedAt && (
+                                <span className="ml-1.5 text-[11px] opacity-50">(edited)</span>
+                              )}
+                            </p>
                           )}
                         </div>
-                      )}
-                    </div>
+
+                        {/* Floating Fluent Hover Action Toolbar */}
+                        {!isEditing && (
+                          <div
+                            className={`absolute -top-2.5 right-2.5 flex items-center gap-0.5 px-1 py-0.5 rounded-[6px] border shadow-sm opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity ${
+                              isDark
+                                ? 'bg-[#282a30] border-white/[0.12]'
+                                : 'bg-white border-black/[0.1]'
+                            }`}
+                          >
+                            <button
+                              type="button"
+                              aria-label="Copy message"
+                              onClick={() => handleCopyMessage(msg)}
+                              className="p-1 rounded hover:bg-black/[0.07] dark:hover:bg-white/[0.1] opacity-75 hover:opacity-100 cursor-pointer"
+                              title={copiedMessageId === msg.id ? 'Copied!' : 'Copy text'}
+                            >
+                              {copiedMessageId === msg.id ? (
+                                <Check size={13} className="text-emerald-500" />
+                              ) : (
+                                <Copy size={13} />
+                              )}
+                            </button>
+                            {isOwn && !isCurrentUserMuted && (
+                              <button
+                                type="button"
+                                aria-label={`Edit message "${msg.text.slice(0, 24)}"`}
+                                onClick={() => handleStartEditMessage(msg)}
+                                className="p-1 rounded hover:bg-black/[0.07] dark:hover:bg-white/[0.1] opacity-75 hover:opacity-100 cursor-pointer"
+                                title="Edit message"
+                              >
+                                <Pencil size={13} />
+                              </button>
+                            )}
+                            {canDelete && (
+                              <button
+                                type="button"
+                                aria-label={
+                                  isOwn
+                                    ? `Delete message "${msg.text.slice(0, 24)}"`
+                                    : `Remove message by ${msg.authorUsername}`
+                                }
+                                onClick={() => void handleDeleteMessage(msg.id)}
+                                className="p-1 rounded hover:bg-red-500/10 hover:text-red-600 dark:hover:text-red-400 opacity-75 hover:opacity-100 cursor-pointer"
+                                title={isOwn ? 'Delete message' : 'Remove message (Moderator)'}
+                              >
+                                <Trash2 size={13} />
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </React.Fragment>
                   );
                 })
               )}
               <div ref={messagesEndRef} />
             </div>
 
-            {/* Typing Indicator & Composer */}
-            <div
-              className={`px-5 pt-2 pb-4 border-t shrink-0 ${
-                isDark ? 'border-white/[0.08]' : 'border-black/[0.08]'
-              }`}
-            >
-              <div className="h-[18px] text-[11.5px] opacity-65 mb-1 flex items-center justify-between">
-                <span>
-                  {activeTypers.length > 0
-                    ? `${activeTypers.join(', ')} ${activeTypers.length === 1 ? 'is' : 'are'} typing...`
-                    : ''}
-                </span>
+            {/* Typing Indicator & Elevated Fluent Composer */}
+            <div className="px-4 pt-1 pb-3.5 shrink-0 relative">
+              {/* Quick Emoji Picker Popover */}
+              {showEmojiPicker && (
+                <div
+                  className={`chat-popover-in absolute bottom-full left-4 mb-2 p-2.5 rounded-[10px] border shadow-xl z-30 w-[264px] ${
+                    isDark
+                      ? 'bg-[#25262c] border-white/[0.12]'
+                      : 'bg-white border-black/[0.12]'
+                  }`}
+                >
+                  <div className="flex items-center justify-between px-1 mb-1.5">
+                    <span className="text-[11px] font-semibold opacity-65">Quick Reactions</span>
+                    <button
+                      type="button"
+                      onClick={() => setShowEmojiPicker(false)}
+                      className="p-0.5 rounded opacity-60 hover:opacity-100 cursor-pointer"
+                    >
+                      <X size={12} />
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-8 gap-1">
+                    {QUICK_EMOJIS.map((em) => (
+                      <button
+                        key={em}
+                        type="button"
+                        onClick={() => {
+                          handleDraftChange(`${messageDraft}${em}`);
+                          composerInputRef.current?.focus();
+                        }}
+                        className="w-7 h-7 rounded-[5px] hover:bg-black/[0.06] dark:hover:bg-white/[0.1] flex items-center justify-center text-[15px] cursor-pointer transition-transform hover:scale-110"
+                      >
+                        {em}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Animated Typing Row */}
+              <div className="h-[18px] px-1 text-[11.5px] opacity-70 mb-1 flex items-center justify-between">
+                {activeTypers.length > 0 ? (
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="inline-flex items-center gap-0.5" aria-hidden="true">
+                      <span className="chat-typing-dot w-1.5 h-1.5 rounded-full bg-[#0078d4] dark:bg-[#60cdff]" />
+                      <span className="chat-typing-dot chat-typing-dot-2 w-1.5 h-1.5 rounded-full bg-[#0078d4] dark:bg-[#60cdff]" />
+                      <span className="chat-typing-dot chat-typing-dot-3 w-1.5 h-1.5 rounded-full bg-[#0078d4] dark:bg-[#60cdff]" />
+                    </span>
+                    <span>
+                      {activeTypers.join(', ')} {activeTypers.length === 1 ? 'is' : 'are'} typing
+                    </span>
+                  </span>
+                ) : (
+                  <span />
+                )}
                 {messageDraft.length > 800 && (
                   <span className="tabular-nums">
                     {messageDraft.length}/{MAX_MESSAGE_LENGTH}
@@ -2072,15 +2718,33 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
               {(composerBlockedReason || composerError) && (
                 <div
                   role="alert"
-                  className="mb-2 flex items-center gap-1.5 text-[12px] text-red-600 dark:text-red-400"
+                  className="mb-2 px-1 flex items-center gap-1.5 text-[12px] text-red-600 dark:text-red-400"
                 >
                   <AlertCircle size={13} className="shrink-0" />
                   <span>{composerBlockedReason || composerError}</span>
                 </div>
               )}
 
-              <form onSubmit={handleSendMessage} className="flex items-center gap-2.5">
+              <form
+                onSubmit={handleSendMessage}
+                className={`flex items-center gap-2 px-2.5 py-1.5 rounded-[10px] border transition-colors ${
+                  isDark
+                    ? 'bg-[#24262b] border-white/[0.1] focus-within:border-[#4cc2ff]'
+                    : 'bg-[#f4f6f9] border-black/[0.11] focus-within:border-[#0078d4] focus-within:bg-white'
+                }`}
+              >
+                <button
+                  type="button"
+                  aria-label="Insert emoji"
+                  disabled={Boolean(composerBlockedReason)}
+                  onClick={() => setShowEmojiPicker((v) => !v)}
+                  className="p-1.5 rounded-[6px] opacity-70 hover:opacity-100 hover:bg-black/[0.06] dark:hover:bg-white/[0.08] cursor-pointer disabled:opacity-35"
+                  title="Insert emoji"
+                >
+                  <Smile size={16} />
+                </button>
                 <input
+                  ref={composerInputRef}
                   type="text"
                   aria-label="Message input"
                   disabled={Boolean(composerBlockedReason)}
@@ -2094,39 +2758,35 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
                       ? `Message ${activeRoomDisplayName}`
                       : `Message #${activeRoomDisplayName}`
                   }
-                  className={`flex-1 px-3.5 py-2.5 rounded-lg border text-[13.5px] outline-none transition-colors disabled:opacity-55 ${
-                    isDark
-                      ? 'bg-[#252629] border-white/[0.12] focus:border-[#4cc2ff] text-white placeholder:text-neutral-500'
-                      : 'bg-[#f6f7f9] border-black/[0.12] focus:border-[#0078d4] text-[#111827] placeholder:text-neutral-400'
-                  }`}
+                  className="flex-1 bg-transparent py-1.5 text-[13.5px] outline-none placeholder:opacity-55 disabled:opacity-55"
                 />
                 <button
                   type="submit"
                   disabled={!messageDraft.trim() || Boolean(composerBlockedReason)}
-                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg bg-[#0078d4] hover:bg-[#106ebe] disabled:opacity-45 text-white text-[13px] font-medium transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-[7px] bg-[#0078d4] hover:bg-[#106ebe] disabled:opacity-40 text-white text-[12.5px] font-medium transition-colors cursor-pointer shrink-0 whitespace-nowrap"
                 >
-                  <Send size={14} />
+                  <Send size={13} />
                   <span>Send</span>
                 </button>
               </form>
             </div>
           </main>
 
-          {/* Dedicated Right-Side Members Directory (Open by default for EVERYONE — Active & Inactive) */}
+          {/* Dedicated Right-Side Members Directory (Shows Animated Roles & Quick-Assign) */}
           {showMembersPanel && !showModPanel && (
             <aside
               data-testid="local-chat-members-panel"
               aria-label="Members directory"
-              className={`w-[244px] shrink-0 flex flex-col border-l min-h-0 ${
+              className={`w-[258px] shrink-0 flex flex-col border-l min-h-0 ${
                 isDark
-                  ? 'bg-[#202124] border-white/[0.08]'
-                  : 'bg-[#f8f9fb] border-black/[0.08]'
+                  ? 'bg-[#202226] border-white/[0.07]'
+                  : 'bg-[#f4f6f9] border-black/[0.07]'
               }`}
             >
               {/* Directory Header */}
               <div
                 className={`px-3.5 py-3 border-b flex flex-col gap-2.5 shrink-0 ${
-                  isDark ? 'border-white/[0.08]' : 'border-black/[0.08]'
+                  isDark ? 'border-white/[0.07]' : 'border-black/[0.07]'
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
@@ -2157,7 +2817,6 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
                   </span>
                 </div>
 
-                {/* Member Filter Input */}
                 <div className="relative">
                   <Search
                     size={13}
@@ -2169,9 +2828,9 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
                     value={memberSearchQuery}
                     onChange={(e) => setMemberSearchQuery(e.target.value)}
                     placeholder="Find a member"
-                    className={`w-full pl-7 pr-6 py-1.5 rounded-md border text-[12px] outline-none ${
+                    className={`w-full pl-7 pr-6 py-1.5 rounded-[6px] border text-[12px] outline-none ${
                       isDark
-                        ? 'bg-[#252629] border-white/[0.1] text-white placeholder:text-neutral-500'
+                        ? 'bg-[#25262b] border-white/[0.1] text-white placeholder:text-neutral-500'
                         : 'bg-white border-black/[0.1] text-[#111827] placeholder:text-neutral-400'
                     }`}
                   />
@@ -2189,16 +2848,16 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
               </div>
 
               {/* Scrollable Active & Inactive Member Lists */}
-              <div className="flex-1 overflow-y-auto px-3 py-3 flex flex-col gap-5">
-                {/* Active Members (Online & Window Open) */}
+              <div className="flex-1 overflow-y-auto px-2.5 py-3 flex flex-col gap-5">
+                {/* Active Members */}
                 <section data-testid="local-chat-active-members">
                   <div className="flex items-center justify-between px-1.5 mb-1.5">
-                    <span className="flex items-center gap-1.5 text-[11.5px] font-semibold opacity-80">
+                    <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider opacity-70">
                       <span className="w-2 h-2 rounded-full bg-emerald-500" />
                       Active
                     </span>
-                    <span className="text-[11px] opacity-65 tabular-nums">
-                      {filteredActiveUsers.length} online
+                    <span className="text-[11px] opacity-60 tabular-nums">
+                      {filteredActiveUsers.length}
                     </span>
                   </div>
                   {filteredActiveUsers.length === 0 ? (
@@ -2209,51 +2868,71 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
                     <ul className="flex flex-col gap-1">
                       {filteredActiveUsers.map((u) => {
                         const isMe = u.usernameKey === session.user.usernameKey;
+                        const memberRoles = resolveUserCustomRoles(u, customRoles);
+                        const primaryRole = memberRoles[0] || null;
                         return (
                           <li key={u.usernameKey}>
                             <button
                               type="button"
-                              disabled={isMe}
-                              onClick={() => void handleOpenDm(u)}
-                              title={isMe ? 'Signed in as you' : `Message ${u.username}`}
-                              className={`w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-md text-left transition-colors ${
-                                isMe
-                                  ? 'cursor-default opacity-95'
-                                  : 'hover:bg-black/[0.05] dark:hover:bg-white/[0.06] cursor-pointer'
+                              data-testid={`member-row-${u.usernameKey}`}
+                              onClick={() => setInspectMemberKey(u.usernameKey)}
+                              className={`w-full flex items-start gap-2.5 px-2 py-2 rounded-[7px] text-left transition-colors cursor-pointer ${
+                                inspectMemberKey === u.usernameKey
+                                  ? isDark
+                                    ? 'bg-white/[0.1]'
+                                    : 'bg-white shadow-2xs ring-1 ring-black/[0.08]'
+                                  : 'hover:bg-black/[0.045] dark:hover:bg-white/[0.06]'
                               }`}
                             >
-                              <div className="flex items-center gap-2 min-w-0">
-                                <div className="relative shrink-0">
-                                  <span
-                                    style={{ backgroundColor: u.avatarColor }}
-                                    className="w-7 h-7 rounded-full text-white text-[11px] font-semibold flex items-center justify-center"
-                                  >
-                                    {getInitials(u.username)}
-                                  </span>
-                                  <span
-                                    aria-hidden="true"
-                                    className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-500 border-2 ${
-                                      isDark ? 'border-[#202124]' : 'border-[#f8f9fb]'
-                                    }`}
+                              <ChatAvatar
+                                username={u.username}
+                                avatarColor={u.avatarColor}
+                                primaryRole={primaryRole}
+                                online
+                                showPresence
+                                isDark={isDark}
+                                size="sm"
+                                ringSurfaceClass={isDark ? 'border-[#202226]' : 'border-[#f4f6f9]'}
+                              />
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center gap-1">
+                                  <ChatStyledUsername
+                                    username={u.username}
+                                    primaryRole={primaryRole}
+                                    isDark={isDark}
+                                    className="text-[12.5px] font-semibold truncate leading-tight"
                                   />
+                                  {isMe && (
+                                    <span className="text-[10.5px] opacity-55 shrink-0">(you)</span>
+                                  )}
                                 </div>
-                                <div className="min-w-0">
-                                  <div className="text-[12.5px] font-medium truncate leading-tight">
-                                    {u.username}
-                                    {isMe ? ' (you)' : ''}
+                                {memberRoles.length > 0 ? (
+                                  <div className="flex flex-wrap gap-1 mt-1">
+                                    {memberRoles.slice(0, 3).map((r) => (
+                                      <ChatRoleBadge
+                                        key={r.id}
+                                        role={r}
+                                        isDark={isDark}
+                                        size="xs"
+                                      />
+                                    ))}
+                                    {memberRoles.length > 3 && (
+                                      <span className="text-[10px] opacity-60">
+                                        +{memberRoles.length - 3}
+                                      </span>
+                                    )}
                                   </div>
-                                  <div className="text-[11px] opacity-65 leading-tight truncate">
-                                    Online
-                                    {u.role === 'moderator' ? ' · Mod' : ''}
+                                ) : (
+                                  <div className="text-[11px] opacity-60 leading-tight mt-0.5 truncate">
+                                    {u.role === 'owner'
+                                      ? 'Owner'
+                                      : u.role === 'moderator'
+                                      ? 'Moderator'
+                                      : 'Online'}
                                     {u.banned ? ' · Banned' : isUserMuted(u) ? ' · Muted' : ''}
                                   </div>
-                                </div>
+                                )}
                               </div>
-                              {!isMe && !u.banned && (
-                                <span className="text-[11px] text-[#0078d4] dark:text-[#60cdff] shrink-0">
-                                  Message
-                                </span>
-                              )}
                             </button>
                           </li>
                         );
@@ -2262,15 +2941,15 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
                   )}
                 </section>
 
-                {/* Inactive Members (Signed Out or App Closed) */}
+                {/* Inactive Members */}
                 <section data-testid="local-chat-inactive-members">
                   <div className="flex items-center justify-between px-1.5 mb-1.5">
-                    <span className="flex items-center gap-1.5 text-[11.5px] font-semibold opacity-65">
+                    <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider opacity-60">
                       <span className="w-2 h-2 rounded-full bg-neutral-400 dark:bg-neutral-500" />
                       Inactive
                     </span>
                     <span className="text-[11px] opacity-55 tabular-nums">
-                      {filteredInactiveUsers.length} offline
+                      {filteredInactiveUsers.length}
                     </span>
                   </div>
                   {filteredInactiveUsers.length === 0 ? (
@@ -2279,48 +2958,57 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
                     </p>
                   ) : (
                     <ul className="flex flex-col gap-1">
-                      {filteredInactiveUsers.map((u) => (
-                        <li key={u.usernameKey}>
-                          <button
-                            type="button"
-                            onClick={() => void handleOpenDm(u)}
-                            title={`Message ${u.username} (offline)`}
-                            className="w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-md text-left opacity-75 hover:opacity-100 hover:bg-black/[0.05] dark:hover:bg-white/[0.06] transition-all cursor-pointer"
-                          >
-                            <div className="flex items-center gap-2 min-w-0">
-                              <div className="relative shrink-0">
-                                <span
-                                  style={{ backgroundColor: u.avatarColor }}
-                                  className="w-7 h-7 rounded-full text-white text-[11px] font-semibold flex items-center justify-center grayscale-[35%]"
-                                >
-                                  {getInitials(u.username)}
-                                </span>
-                                <span
-                                  aria-hidden="true"
-                                  className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-neutral-400 dark:bg-neutral-500 border-2 ${
-                                    isDark ? 'border-[#202124]' : 'border-[#f8f9fb]'
-                                  }`}
+                      {filteredInactiveUsers.map((u) => {
+                        const memberRoles = resolveUserCustomRoles(u, customRoles);
+                        const primaryRole = memberRoles[0] || null;
+                        return (
+                          <li key={u.usernameKey}>
+                            <button
+                              type="button"
+                              data-testid={`member-row-${u.usernameKey}`}
+                              onClick={() => setInspectMemberKey(u.usernameKey)}
+                              className="w-full flex items-start gap-2.5 px-2 py-2 rounded-[7px] text-left opacity-75 hover:opacity-100 hover:bg-black/[0.045] dark:hover:bg-white/[0.06] transition-all cursor-pointer"
+                            >
+                              <ChatAvatar
+                                username={u.username}
+                                avatarColor={u.avatarColor}
+                                primaryRole={primaryRole}
+                                online={false}
+                                showPresence
+                                isDark={isDark}
+                                size="sm"
+                                ringSurfaceClass={isDark ? 'border-[#202226]' : 'border-[#f4f6f9]'}
+                              />
+                              <div className="min-w-0 flex-1">
+                                <ChatStyledUsername
+                                  username={u.username}
+                                  primaryRole={primaryRole}
+                                  isDark={isDark}
+                                  className="text-[12.5px] font-medium truncate leading-tight block"
                                 />
+                                {memberRoles.length > 0 ? (
+                                  <div className="flex flex-wrap gap-1 mt-1">
+                                    {memberRoles.slice(0, 2).map((r) => (
+                                      <ChatRoleBadge
+                                        key={r.id}
+                                        role={r}
+                                        isDark={isDark}
+                                        size="xs"
+                                      />
+                                    ))}
+                                  </div>
+                                ) : (
+                                  <div className="text-[11px] opacity-60 leading-tight mt-0.5 truncate">
+                                    Offline
+                                    {u.role === 'moderator' ? ' · Mod' : ''}
+                                    {u.banned ? ' · Banned' : isUserMuted(u) ? ' · Muted' : ''}
+                                  </div>
+                                )}
                               </div>
-                              <div className="min-w-0">
-                                <div className="text-[12.5px] font-medium truncate leading-tight">
-                                  {u.username}
-                                </div>
-                                <div className="text-[11px] opacity-65 leading-tight truncate">
-                                  Offline
-                                  {u.role === 'moderator' ? ' · Mod' : ''}
-                                  {u.banned ? ' · Banned' : isUserMuted(u) ? ' · Muted' : ''}
-                                </div>
-                              </div>
-                            </div>
-                            {!u.banned && (
-                              <span className="text-[11px] text-[#0078d4] dark:text-[#60cdff] shrink-0">
-                                Message
-                              </span>
-                            )}
-                          </button>
-                        </li>
-                      ))}
+                            </button>
+                          </li>
+                        );
+                      })}
                     </ul>
                   )}
                 </section>
@@ -2328,6 +3016,7 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
             </aside>
           )}
 
+          {/* Dedicated Moderation Panel (Owner & Moderators only) */}
           {isCurrentUserMod && showModPanel && (
             <LocalChatModerationPanel
               isDark={isDark}
@@ -2335,15 +3024,218 @@ export const LocalChatApp: React.FC<LocalChatAppProps> = ({ isDark = false, onNo
               users={users}
               activeRoom={activeRoom}
               moderation={moderation}
-              onClose={() => {
-                setShowModPanel(false);
-                setShowMembersPanel(true);
-              }}
+              onClose={() => setShowModPanel(false)}
               onSetRole={handleSetRole}
               onSetMute={handleSetMute}
               onSetBan={handleSetBan}
               onUpdateModeration={handleUpdateModeration}
               onClearRoom={handleClearRoom}
+            />
+          )}
+
+          {/* Member Profile & 1-Click Role Assignment Popover */}
+          {inspectedMember && (
+            <div
+              data-testid="local-chat-member-card"
+              role="dialog"
+              aria-label={`Profile for ${inspectedMember.username}`}
+              className="absolute inset-0 z-40 flex items-center justify-center p-4 bg-black/35"
+              onClick={(e) => {
+                if (e.target === e.currentTarget) setInspectMemberKey(null);
+              }}
+            >
+              {(() => {
+                const memberRoles = resolveUserCustomRoles(inspectedMember, customRoles);
+                const primaryRole = memberRoles[0] || null;
+                const isMe = inspectedMember.usernameKey === session.user.usernameKey;
+                return (
+                  <div
+                    className={`chat-popover-in w-full max-w-[340px] rounded-[12px] border overflow-hidden shadow-2xl select-text ${
+                      isDark
+                        ? 'bg-[#24262b] border-white/[0.12] text-[#f3f4f6]'
+                        : 'bg-white border-black/[0.12] text-[#111827]'
+                    }`}
+                  >
+                    {/* Banner */}
+                    <div
+                      style={{
+                        background: primaryRole
+                          ? `linear-gradient(125deg, ${primaryRole.color}, ${
+                              primaryRole.secondaryColor || '#8b5cf6'
+                            })`
+                          : `linear-gradient(125deg, ${inspectedMember.avatarColor}, #0078d4)`,
+                      }}
+                      className="h-16 relative"
+                    >
+                      <button
+                        type="button"
+                        aria-label="Close member card"
+                        onClick={() => setInspectMemberKey(null)}
+                        className="absolute top-2.5 right-2.5 p-1 rounded-full bg-black/30 hover:bg-black/50 text-white cursor-pointer"
+                      >
+                        <X size={14} />
+                      </button>
+                    </div>
+
+                    <div className="px-4 pt-3 pb-4 flex flex-col gap-3.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="-mt-9 relative z-10 rounded-full p-[3px] bg-white dark:bg-[#24262b] shadow-sm">
+                          <ChatAvatar
+                            username={inspectedMember.username}
+                            avatarColor={inspectedMember.avatarColor}
+                            primaryRole={primaryRole}
+                            online={inspectedMember.online}
+                            showPresence
+                            isDark={isDark}
+                            size="lg"
+                            ringSurfaceClass={isDark ? 'border-[#24262b]' : 'border-white'}
+                          />
+                        </div>
+                        {!isMe && !inspectedMember.banned && (
+                          <button
+                            type="button"
+                            onClick={() => void handleOpenDm(inspectedMember)}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[6px] bg-[#0078d4] hover:bg-[#106ebe] text-white text-[12px] font-medium cursor-pointer shadow-xs"
+                          >
+                            <MessageSquare size={13} />
+                            <span>Message</span>
+                          </button>
+                        )}
+                      </div>
+
+                      <div>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <ChatStyledUsername
+                            username={inspectedMember.username}
+                            primaryRole={primaryRole}
+                            isDark={isDark}
+                            className="text-[16px] font-bold leading-tight"
+                          />
+                          {isMe && <span className="text-[11.5px] opacity-60">(you)</span>}
+                        </div>
+                        <p className="text-[12px] opacity-65 mt-0.5">
+                          {inspectedMember.online ? 'Active now' : 'Offline'} ·{' '}
+                          {inspectedMember.role === 'owner'
+                            ? 'Workspace Owner'
+                            : inspectedMember.role === 'moderator'
+                            ? 'Moderator'
+                            : 'Member'}
+                        </p>
+                      </div>
+
+                      {/* Assigned Roles */}
+                      <div className="flex flex-col gap-1.5">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[11px] font-semibold uppercase tracking-wider opacity-60">
+                            Assigned Roles
+                          </span>
+                          {canManageRoles && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setInspectMemberKey(null);
+                                setShowRolesStudio(true);
+                              }}
+                              className="text-[11.5px] font-medium text-[#0078d4] dark:text-[#60cdff] hover:underline cursor-pointer"
+                            >
+                              Roles Studio
+                            </button>
+                          )}
+                        </div>
+
+                        {memberRoles.length === 0 ? (
+                          <p className="text-[12px] opacity-60">No custom roles assigned yet.</p>
+                        ) : (
+                          <div className="flex flex-wrap gap-1.5">
+                            {memberRoles.map((r) => (
+                              <ChatRoleBadge
+                                key={r.id}
+                                role={r}
+                                isDark={isDark}
+                                size="sm"
+                                onRemove={
+                                  canManageRoles
+                                    ? () => void handleQuickToggleRoleOnMember(inspectedMember, r.id)
+                                    : undefined
+                                }
+                              />
+                            ))}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* 1-Click Assign / Toggle Roles for Owners & Moderators */}
+                      {canManageRoles && (
+                        <div className="pt-2.5 border-t border-black/[0.08] dark:border-white/[0.08] flex flex-col gap-2">
+                          <span className="text-[11px] font-semibold uppercase tracking-wider opacity-60">
+                            Add / Remove Roles
+                          </span>
+                          {customRoles.length === 0 ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setInspectMemberKey(null);
+                                setShowRolesStudio(true);
+                              }}
+                              className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-[6px] border border-dashed border-[#0078d4]/50 text-[#0078d4] dark:text-[#60cdff] hover:bg-[#0078d4]/10 text-[12px] font-medium cursor-pointer"
+                            >
+                              <Sparkles size={13} />
+                              <span>Create your first custom role</span>
+                            </button>
+                          ) : (
+                            <div className="flex flex-wrap gap-1.5 max-h-[130px] overflow-y-auto">
+                              {customRoles.map((role) => {
+                                const assigned = (inspectedMember.customRoleIds || []).includes(
+                                  role.id
+                                );
+                                return (
+                                  <button
+                                    key={role.id}
+                                    type="button"
+                                    disabled={quickAssignBusyId === role.id}
+                                    onClick={() =>
+                                      void handleQuickToggleRoleOnMember(inspectedMember, role.id)
+                                    }
+                                    className={`inline-flex items-center gap-1 px-2 py-1 rounded-[5px] border text-[11.5px] font-medium transition-all cursor-pointer disabled:opacity-50 ${
+                                      assigned
+                                        ? 'bg-[#0078d4] border-[#0078d4] text-white'
+                                        : isDark
+                                        ? 'bg-[#1c1d21] border-white/[0.12] hover:bg-white/[0.08]'
+                                        : 'bg-[#f4f6f9] border-black/[0.12] hover:bg-black/[0.06]'
+                                    }`}
+                                  >
+                                    {assigned ? (
+                                      <Check size={11} />
+                                    ) : (
+                                      <Tag size={11} style={{ color: role.color }} />
+                                    )}
+                                    <span>{role.name}</span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })()}
+            </div>
+          )}
+
+          {/* Full Roles & Effects Studio Modal */}
+          {showRolesStudio && (
+            <LocalChatRolesStudio
+              isDark={isDark}
+              currentUser={session.user}
+              users={users}
+              customRoles={customRoles}
+              initialRoleId={studioInitialRoleId}
+              onClose={() => setShowRolesStudio(false)}
+              onSaveRole={handleSaveCustomRole}
+              onDeleteRole={handleDeleteCustomRole}
+              onAssignUserRoles={handleAssignUserCustomRoles}
             />
           )}
         </div>

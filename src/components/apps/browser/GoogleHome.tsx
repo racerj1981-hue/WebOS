@@ -23,7 +23,11 @@ import {
   Mic,
   Camera,
 } from 'lucide-react';
-import { isStaticHostingWithoutBackend, resolveStealthBackendUrl } from '../../../utils/githubHosting';
+import {
+  isStaticHostingWithoutBackend,
+  resolveStealthBackendUrl,
+  toStealthFaviconUrl,
+} from '../../../utils/githubHosting';
 import { fetchServerlessSuggestions } from '../../../utils/serverlessWeb';
 import {
   buildYouTubeSearchUrl,
@@ -178,10 +182,7 @@ const SiteFavicon: React.FC<{
   explicitIconUrl?: string;
 }> = ({ url, fallbackIcon, size, explicitIconUrl }) => {
   const rawFaviconSrc = buildFaviconProxyUrl(url, explicitIconUrl);
-  const faviconSrc =
-    rawFaviconSrc && rawFaviconSrc.includes('/api/favicon?')
-      ? `${rawFaviconSrc}&fv=2`
-      : rawFaviconSrc;
+  const faviconSrc = rawFaviconSrc ? toStealthFaviconUrl(rawFaviconSrc) : null;
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {

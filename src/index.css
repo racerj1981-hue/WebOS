@@ -573,126 +573,128 @@
 
 /* Authentic Windows 11 24H2 Fluent 2 Luminosity Acrylic & Mica Surface Materials */
 .win11-acrylic {
-  backdrop-filter: blur(56px) saturate(140%);
-  -webkit-backdrop-filter: blur(56px) saturate(140%);
-  background-color: rgba(246, 248, 252, 0.91);
+  backdrop-filter: blur(56px) saturate(200%) brightness(1.03);
+  -webkit-backdrop-filter: blur(56px) saturate(200%) brightness(1.03);
+  background-color: rgba(244, 248, 253, 0.78);
   background-image: linear-gradient(
     180deg,
-    rgba(255, 255, 255, 0.48) 0%,
-    rgba(247, 250, 254, 0.16) 36%,
-    rgba(236, 242, 250, 0.05) 100%
+    rgba(255, 255, 255, 0.56) 0%,
+    rgba(246, 250, 255, 0.22) 38%,
+    rgba(235, 242, 252, 0.08) 100%
   );
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.82);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.86);
 }
 
 .dark .win11-acrylic {
-  backdrop-filter: blur(56px) saturate(145%);
-  -webkit-backdrop-filter: blur(56px) saturate(145%);
-  background-color: rgba(36, 38, 43, 0.90);
+  backdrop-filter: blur(56px) saturate(190%) brightness(0.96);
+  -webkit-backdrop-filter: blur(56px) saturate(190%) brightness(0.96);
+  background-color: rgba(32, 34, 40, 0.78);
   background-image: linear-gradient(
     180deg,
-    rgba(255, 255, 255, 0.065) 0%,
-    rgba(255, 255, 255, 0.015) 36%,
-    rgba(0, 0, 0, 0.10) 100%
+    rgba(255, 255, 255, 0.08) 0%,
+    rgba(255, 255, 255, 0.02) 36%,
+    rgba(0, 0, 0, 0.14) 100%
   );
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.09);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.11);
 }
 
-/* Authentic Windows 11 24H2 Taskbar Acrylic (cool frosted sky-mist glass over Bloom so white Search pill & hover plates pop) */
+/* Authentic Windows 11 24H2 Taskbar Acrylic (luminous frosted glass that lets Bloom cobalt waves glow softly behind icons) */
 .win11-taskbar-surface {
-  backdrop-filter: blur(52px) saturate(180%);
-  -webkit-backdrop-filter: blur(52px) saturate(180%);
-  background-color: rgba(224, 236, 250, 0.85);
+  backdrop-filter: blur(56px) saturate(215%) brightness(1.03);
+  -webkit-backdrop-filter: blur(56px) saturate(215%) brightness(1.03);
+  background-color: rgba(232, 240, 252, 0.74);
   background-image: linear-gradient(
     180deg,
-    rgba(244, 249, 255, 0.34) 0%,
-    rgba(218, 232, 248, 0.14) 100%
+    rgba(248, 251, 255, 0.42) 0%,
+    rgba(222, 235, 250, 0.16) 100%
   );
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.56);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72);
 }
 
 .dark .win11-taskbar-surface {
-  backdrop-filter: blur(52px) saturate(170%);
-  -webkit-backdrop-filter: blur(52px) saturate(170%);
-  background-color: rgba(24, 26, 32, 0.84);
+  backdrop-filter: blur(56px) saturate(195%);
+  -webkit-backdrop-filter: blur(56px) saturate(195%);
+  background-color: rgba(22, 24, 30, 0.76);
   background-image: linear-gradient(
     180deg,
-    rgba(255, 255, 255, 0.05) 0%,
-    rgba(0, 0, 0, 0.10) 100%
+    rgba(255, 255, 255, 0.065) 0%,
+    rgba(0, 0, 0, 0.12) 100%
   );
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.095);
 }
 
 /* Authentic two-tone lower footer band inside Windows 11 Start Menu, Quick Settings, and Calendar */
 .win11-flyout-footer {
-  background-color: rgba(226, 234, 245, 0.56);
+  background-color: rgba(220, 230, 244, 0.52);
 }
 
 .dark .win11-flyout-footer {
-  background-color: rgba(18, 20, 24, 0.36);
+  background-color: rgba(16, 18, 23, 0.44);
 }
 
 [data-glass-material="crystal"] .win11-acrylic {
-  backdrop-filter: blur(48px) saturate(215%) brightness(1.05);
-  -webkit-backdrop-filter: blur(48px) saturate(215%) brightness(1.05);
-  background-color: rgba(246, 249, 254, 0.72);
+  backdrop-filter: blur(48px) saturate(220%) brightness(1.05);
+  -webkit-backdrop-filter: blur(48px) saturate(220%) brightness(1.05);
+  background-color: rgba(246, 249, 254, 0.68);
   background-image: linear-gradient(
     180deg,
-    rgba(255, 255, 255, 0.54) 0%,
-    rgba(255, 255, 255, 0.14) 34%,
-    rgba(255, 255, 255, 0.04) 100%
+    rgba(255, 255, 255, 0.56) 0%,
+    rgba(255, 255, 255, 0.16) 34%,
+    rgba(255, 255, 255, 0.05) 100%
   );
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.88);
 }
 
 [data-glass-material="crystal"].dark .win11-acrylic,
 .dark [data-glass-material="crystal"] .win11-acrylic {
-  backdrop-filter: blur(52px) saturate(195%) brightness(0.98);
-  -webkit-backdrop-filter: blur(52px) saturate(195%) brightness(0.98);
-  background-color: rgba(28, 31, 38, 0.72);
+  backdrop-filter: blur(52px) saturate(200%) brightness(0.98);
+  -webkit-backdrop-filter: blur(52px) saturate(200%) brightness(0.98);
+  background-color: rgba(26, 29, 36, 0.68);
   background-image: linear-gradient(
     180deg,
-    rgba(255, 255, 255, 0.11) 0%,
+    rgba(255, 255, 255, 0.12) 0%,
     rgba(255, 255, 255, 0.03) 36%,
-    rgba(0, 0, 0, 0.06) 100%
+    rgba(0, 0, 0, 0.08) 100%
   );
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.15);
 }
 
-/* Authentic Windows 11 24H2 Mica Window Surface */
+/* Authentic Windows 11 24H2 Mica Window Surface (wallpaper-tinted luminosity backdrop) */
 .win11-mica-window {
-  backdrop-filter: blur(32px) saturate(165%);
-  -webkit-backdrop-filter: blur(32px) saturate(165%);
-  background-color: rgba(241, 245, 251, 0.93);
+  backdrop-filter: blur(60px) saturate(195%) brightness(1.03);
+  -webkit-backdrop-filter: blur(60px) saturate(195%) brightness(1.03);
+  background-color: rgba(238, 243, 251, 0.84);
   background-image: linear-gradient(
     180deg,
-    rgba(255, 255, 255, 0.36) 0%,
-    rgba(241, 245, 251, 0) 44%
+    rgba(255, 255, 255, 0.42) 0%,
+    rgba(241, 245, 251, 0.06) 44%,
+    rgba(236, 242, 250, 0) 100%
   );
 }
 
 .dark .win11-mica-window {
-  backdrop-filter: blur(36px) saturate(155%);
-  -webkit-backdrop-filter: blur(36px) saturate(155%);
-  background-color: rgba(31, 33, 38, 0.93);
+  backdrop-filter: blur(60px) saturate(180%);
+  -webkit-backdrop-filter: blur(60px) saturate(180%);
+  background-color: rgba(28, 30, 36, 0.85);
   background-image: linear-gradient(
     180deg,
-    rgba(255, 255, 255, 0.055) 0%,
-    rgba(31, 33, 38, 0) 40%
+    rgba(255, 255, 255, 0.065) 0%,
+    rgba(28, 30, 36, 0.02) 40%,
+    rgba(0, 0, 0, 0.06) 100%
   );
 }
 
 [data-glass-material="crystal"] .win11-mica-window {
-  backdrop-filter: blur(38px) saturate(180%);
-  -webkit-backdrop-filter: blur(38px) saturate(180%);
-  background-color: rgba(245, 248, 253, 0.86);
+  backdrop-filter: blur(52px) saturate(205%);
+  -webkit-backdrop-filter: blur(52px) saturate(205%);
+  background-color: rgba(242, 246, 253, 0.78);
 }
 
 [data-glass-material="crystal"].dark .win11-mica-window,
 .dark [data-glass-material="crystal"] .win11-mica-window {
-  backdrop-filter: blur(42px) saturate(175%);
-  -webkit-backdrop-filter: blur(42px) saturate(175%);
-  background-color: rgba(28, 30, 36, 0.86);
+  backdrop-filter: blur(56px) saturate(195%);
+  -webkit-backdrop-filter: blur(56px) saturate(195%);
+  background-color: rgba(26, 28, 34, 0.78);
 }
 
 /* Windows 11 Aero Peek (hover Show Desktop sliver) */
@@ -1220,14 +1222,16 @@
   }
 
   .win11-card-hover:hover {
-    background-color: #f9f9f9;
-    border-color: #cfcfcf;
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+    background-color: rgba(255, 255, 255, 0.9);
+    border-color: rgba(0, 0, 0, 0.09);
+    border-bottom-color: rgba(0, 0, 0, 0.14);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.055);
   }
 
   .dark .win11-card-hover:hover {
-    background-color: #323232;
-    border-color: #4a4a4a;
+    background-color: rgba(255, 255, 255, 0.08);
+    border-color: rgba(255, 255, 255, 0.11);
+    border-top-color: rgba(255, 255, 255, 0.16);
     box-shadow: 0 2px 10px rgba(0, 0, 0, 0.32);
   }
 
@@ -1879,10 +1883,383 @@ input[type="range"].win11-slider:active::-webkit-slider-thumb {
   .win11-boot-logo-in,
   .win11-sleep-dim-in,
   .win11-sleep-wake-out,
-  .win11-welcome-dissolve {
+  .win11-welcome-dissolve,
+  .chat-msg-enter,
+  .chat-popover-in,
+  .chat-typing-dot,
+  .chat-role-badge-shimmer::after,
+  .chat-role-badge-rainbow,
+  .chat-role-badge-glow,
+  .chat-role-badge-pulse,
+  .chat-role-badge-wave,
+  .chat-role-badge-sparkle::after,
+  .chat-role-name-shimmer,
+  .chat-role-name-rainbow,
+  .chat-role-name-glow,
+  .chat-role-name-pulse,
+  .chat-role-name-wave,
+  .chat-role-name-sparkle,
+  .chat-role-avatar-animated,
+  .chat-role-avatar-rainbow {
     animation: none !important;
   }
 }
+
+/* ============================================================
+   Local Chat Fluent 2 Animations & Custom Role Effects
+   ============================================================ */
+@keyframes chat-msg-enter {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes chat-popover-in {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 5px, 0) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes chat-typing-bounce {
+  0%, 80%, 100% {
+    transform: translate3d(0, 0, 0);
+    opacity: 0.45;
+  }
+  40% {
+    transform: translate3d(0, -3.5px, 0);
+    opacity: 1;
+  }
+}
+
+@keyframes chat-role-shimmer-sweep {
+  0% {
+    transform: translateX(-140%) skewX(-20deg);
+  }
+  100% {
+    transform: translateX(240%) skewX(-20deg);
+  }
+}
+
+@keyframes chat-role-text-flow {
+  0% {
+    background-position: 0% 50%;
+  }
+  100% {
+    background-position: 220% 50%;
+  }
+}
+
+@keyframes chat-role-rainbow-flow {
+  0% {
+    background-position: 0% 50%;
+  }
+  100% {
+    background-position: 260% 50%;
+  }
+}
+
+@keyframes chat-role-glow-breathe {
+  0%, 100% {
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--role-color, #0078d4) 45%, transparent),
+      0 0 6px color-mix(in srgb, var(--role-color, #0078d4) 28%, transparent);
+  }
+  50% {
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--role-color, #0078d4) 85%, transparent),
+      0 0 14px color-mix(in srgb, var(--role-color, #0078d4) 55%, transparent);
+  }
+}
+
+@keyframes chat-role-text-glow {
+  0%, 100% {
+    text-shadow: 0 0 4px color-mix(in srgb, var(--role-color, #0078d4) 30%, transparent);
+  }
+  50% {
+    text-shadow: 0 0 11px color-mix(in srgb, var(--role-color, #0078d4) 72%, transparent);
+  }
+}
+
+@keyframes chat-role-pulse-beat {
+  0%, 100% {
+    transform: scale(1);
+    opacity: 0.94;
+  }
+  50% {
+    transform: scale(1.045);
+    opacity: 1;
+  }
+}
+
+@keyframes chat-role-wave-float {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -1.75px, 0);
+  }
+}
+
+@keyframes chat-role-sparkle-glint {
+  0% {
+    opacity: 0.12;
+    transform: translateX(-110%) scale(0.9);
+  }
+  45% {
+    opacity: 0.92;
+  }
+  100% {
+    opacity: 0.12;
+    transform: translateX(220%) scale(1.08);
+  }
+}
+
+@keyframes chat-role-ring-spin {
+  0% {
+    filter: hue-rotate(0deg);
+  }
+  100% {
+    filter: hue-rotate(360deg);
+  }
+}
+
+.chat-msg-enter {
+  animation: chat-msg-enter 190ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.chat-popover-in {
+  animation: chat-popover-in 150ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.chat-typing-dot {
+  animation: chat-typing-bounce 1.2s ease-in-out infinite;
+}
+
+.chat-typing-dot-2 {
+  animation-delay: 0.16s;
+}
+
+.chat-typing-dot-3 {
+  animation-delay: 0.32s;
+}
+
+.chat-role-badge-shimmer {
+  position: relative;
+  overflow: hidden;
+}
+
+.chat-role-badge-shimmer::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 48%;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.58) 50%,
+    transparent 100%
+  );
+  animation: chat-role-shimmer-sweep 2.35s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.chat-role-badge-rainbow {
+  background: linear-gradient(
+    90deg,
+    rgba(239, 68, 68, 0.22),
+    rgba(245, 158, 11, 0.22),
+    rgba(16, 185, 129, 0.22),
+    rgba(56, 189, 248, 0.22),
+    rgba(139, 92, 246, 0.22),
+    rgba(236, 72, 153, 0.22),
+    rgba(239, 68, 68, 0.22)
+  ) !important;
+  background-size: 260% 100% !important;
+  border-color: rgba(167, 139, 250, 0.55) !important;
+  animation: chat-role-rainbow-flow 3.6s linear infinite;
+}
+
+.chat-role-badge-glow {
+  animation: chat-role-glow-breathe 2.2s ease-in-out infinite;
+}
+
+.chat-role-badge-pulse {
+  animation: chat-role-pulse-beat 1.85s ease-in-out infinite;
+}
+
+.chat-role-badge-wave {
+  animation: chat-role-wave-float 2.1s ease-in-out infinite;
+}
+
+.chat-role-badge-sparkle {
+  position: relative;
+  overflow: hidden;
+}
+
+.chat-role-badge-sparkle::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 36%;
+  pointer-events: none;
+  background: radial-gradient(
+    circle at 50% 50%,
+    rgba(255, 255, 255, 0.92) 0%,
+    rgba(255, 255, 255, 0.35) 38%,
+    transparent 72%
+  );
+  animation: chat-role-sparkle-glint 2.05s ease-in-out infinite;
+}
+
+.chat-role-name-shimmer {
+  background-image: linear-gradient(
+    110deg,
+    var(--role-color, #0078d4) 0%,
+    var(--role-color-2, #0284c7) 36%,
+    color-mix(in srgb, var(--role-color, #0078d4) 52%, #fbbf24) 50%,
+    var(--role-color-2, #0284c7) 64%,
+    var(--role-color, #0078d4) 100%
+  );
+  background-size: 220% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent !important;
+  animation: chat-role-text-flow 2.8s linear infinite;
+}
+
+.dark .chat-role-name-shimmer {
+  background-image: linear-gradient(
+    110deg,
+    var(--role-color, #38bdf8) 0%,
+    var(--role-color-2, #60cdff) 38%,
+    #ffffff 50%,
+    var(--role-color-2, #60cdff) 62%,
+    var(--role-color, #38bdf8) 100%
+  );
+}
+
+.chat-role-name-rainbow {
+  background-image: linear-gradient(
+    90deg,
+    #ef4444,
+    #f59e0b,
+    #10b981,
+    #06b6d4,
+    #6366f1,
+    #ec4899,
+    #ef4444
+  );
+  background-size: 260% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent !important;
+  animation: chat-role-rainbow-flow 3.4s linear infinite;
+}
+
+.chat-role-name-glow {
+  color: var(--role-color, #0078d4);
+  animation: chat-role-text-glow 2.2s ease-in-out infinite;
+}
+
+.chat-role-name-pulse {
+  color: var(--role-color, #0078d4);
+  display: inline-block;
+  animation: chat-role-pulse-beat 1.95s ease-in-out infinite;
+}
+
+.chat-role-name-wave {
+  background-image: linear-gradient(
+    90deg,
+    var(--role-color, #0078d4) 0%,
+    var(--role-color-2, #38bdf8) 50%,
+    var(--role-color, #0078d4) 100%
+  );
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent !important;
+  display: inline-block;
+  animation:
+    chat-role-text-flow 2.6s ease-in-out infinite,
+    chat-role-wave-float 2.1s ease-in-out infinite;
+}
+
+.chat-role-name-sparkle {
+  background-image: linear-gradient(
+    90deg,
+    var(--role-color, #d97706) 0%,
+    var(--role-color-2, #db2777) 40%,
+    #f59e0b 50%,
+    var(--role-color-2, #db2777) 60%,
+    var(--role-color, #d97706) 100%
+  );
+  background-size: 240% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent !important;
+  animation: chat-role-text-flow 2.15s linear infinite;
+}
+
+.dark .chat-role-name-sparkle {
+  background-image: linear-gradient(
+    90deg,
+    var(--role-color, #f59e0b) 0%,
+    var(--role-color-2, #ec4899) 42%,
+    #fef08a 50%,
+    var(--role-color-2, #ec4899) 58%,
+    var(--role-color, #f59e0b) 100%
+  );
+}
+
+.chat-role-avatar-animated {
+  animation: chat-role-glow-breathe 2.4s ease-in-out infinite;
+}
+
+.chat-role-avatar-rainbow {
+  animation: chat-role-ring-spin 3.8s linear infinite;
+}
+
+[data-animations="false"] .chat-msg-enter,
+[data-animations="false"] .chat-popover-in,
+[data-animations="false"] .chat-typing-dot,
+[data-animations="false"] .chat-role-badge-shimmer::after,
+[data-animations="false"] .chat-role-badge-rainbow,
+[data-animations="false"] .chat-role-badge-glow,
+[data-animations="false"] .chat-role-badge-pulse,
+[data-animations="false"] .chat-role-badge-wave,
+[data-animations="false"] .chat-role-badge-sparkle::after,
+[data-animations="false"] .chat-role-name-shimmer,
+[data-animations="false"] .chat-role-name-rainbow,
+[data-animations="false"] .chat-role-name-glow,
+[data-animations="false"] .chat-role-name-pulse,
+[data-animations="false"] .chat-role-name-wave,
+[data-animations="false"] .chat-role-name-sparkle,
+[data-animations="false"] .chat-role-avatar-animated,
+[data-animations="false"] .chat-role-avatar-rainbow,
+[data-reduce-animations="true"] .chat-msg-enter,
+[data-reduce-animations="true"] .chat-role-badge-shimmer::after,
+[data-reduce-animations="true"] .chat-role-badge-rainbow,
+[data-reduce-animations="true"] .chat-role-badge-glow,
+[data-reduce-animations="true"] .chat-role-badge-pulse,
+[data-reduce-animations="true"] .chat-role-badge-wave,
+[data-reduce-animations="true"] .chat-role-badge-sparkle::after,
+[data-reduce-animations="true"] .chat-role-name-shimmer,
+[data-reduce-animations="true"] .chat-role-name-rainbow,
+[data-reduce-animations="true"] .chat-role-name-glow,
+[data-reduce-animations="true"] .chat-role-name-pulse,
+[data-reduce-animations="true"] .chat-role-name-wave,
+[data-reduce-animations="true"] .chat-role-name-sparkle {
+  animation: none !important;
+}
+
 
 
 

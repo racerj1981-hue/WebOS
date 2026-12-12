@@ -20,6 +20,7 @@ import {
   resolveBackendUrl,
   resolveStealthBackendUrl,
   resolveFaviconUrl,
+  toStealthFaviconUrl,
 } from '../../../utils/githubHosting';
 import { encodeStealthProxyUrl } from '../../../utils/stealthTransport';
 import {
@@ -549,7 +550,7 @@ export const GoogleSearchResults: React.FC<GoogleSearchResultsProps> = ({
           coverUrl: doc.cover_i
             ? (staticMode
                 ? `https://covers.openlibrary.org/b/id/${doc.cover_i}-M.jpg`
-                : resolveBackendUrl(toLinwizeProxyPath(`https://covers.openlibrary.org/b/id/${doc.cover_i}-M.jpg`)))
+                : resolveBackendUrl(encodeStealthProxyUrl(`https://covers.openlibrary.org/b/id/${doc.cover_i}-M.jpg`)))
             : undefined,
           url: doc.key ? `https://openlibrary.org${doc.key}` : `https://openlibrary.org/search?q=${encodeURIComponent(query)}`,
           editions: typeof doc.edition_count === 'number' ? doc.edition_count : undefined,
@@ -1872,7 +1873,7 @@ export const GoogleSearchResults: React.FC<GoogleSearchResultsProps> = ({
                         >
                           {host ? (
                             <img
-                              src={resolveFaviconUrl(host)}
+                              src={toStealthFaviconUrl(resolveFaviconUrl(host))}
                               alt=""
                               className="w-4 h-4 object-contain"
                               onError={(ev) => {
@@ -1925,7 +1926,7 @@ export const GoogleSearchResults: React.FC<GoogleSearchResultsProps> = ({
                     src={
                       isStaticHostingWithoutBackend()
                         ? knowledgePanel.thumbnail
-                        : resolveBackendUrl(toLinwizeProxyPath(knowledgePanel.thumbnail))
+                        : resolveBackendUrl(encodeStealthProxyUrl(knowledgePanel.thumbnail))
                     }
                     alt={knowledgePanel.title}
                     className="w-full h-44 object-cover rounded-xl mb-3 shadow-sm"

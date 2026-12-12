@@ -310,7 +310,7 @@ export const CalculatorApp: React.FC<{ isDark?: boolean }> = ({ isDark = false }
   };
 
   // Authentic Windows 11 24H2 Calculator Mica & WinUI 3 tile styles
-  const themeBg = isDark ? 'bg-[#202020] text-neutral-100' : 'bg-[#f3f3f3] text-neutral-900';
+  const themeBg = isDark ? 'bg-transparent text-neutral-100' : 'bg-transparent text-neutral-900';
   const btnNumBg = isDark
     ? 'win11-calc-key win11-reveal bg-[#3b3b3b] hover:bg-[#323232] active:bg-[#2c2c2c] border border-white/[0.06] border-t-white/[0.11] text-white'
     : 'win11-calc-key win11-reveal bg-[#ffffff] hover:bg-[#fcfcfc] active:bg-[#f5f5f5] border border-black/[0.07] border-b-black/[0.15] text-neutral-900';

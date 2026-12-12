@@ -97,6 +97,12 @@ import { MagnifierBar } from './components/MagnifierBar';
 import { isImageFileName, resolveRunCommand } from './utils/win11AppsLogic';
 import { detectActiveMediaSession, stepMagnifierZoom } from './utils/win11PowerFeatures';
 import { warmupCompanionBackend } from './utils/githubHosting';
+import {
+  loadSavedSystemSettings,
+  resetSystemSettingsToDefault,
+  sanitizeWallpaperUrl,
+  saveSystemSettings,
+} from './utils/settingsStorage';
 
 export default function App() {
   const fs = useMemo(() => new VirtualFileSystem(), []);
@@ -105,37 +111,10 @@ export default function App() {
     warmupCompanionBackend();
   }, []);
 
-  // System Settings with LocalStorage persistence
-  const [settings, setSettings] = useState<SystemSettings>(() => {
-    if (typeof window !== 'undefined' && window.localStorage) {
-      try {
-        const saved = localStorage.getItem('win11_settings_v1');
-        if (saved) {
-          const merged: SystemSettings = { ...DEFAULT_SETTINGS, ...JSON.parse(saved) };
-          if (localStorage.getItem('win11_official_bloom_v1') !== '1') {
-            if (merged.wallpaper === '/assets/win11_bloom_daylight_hd.jpg') {
-              merged.wallpaper = '/assets/bloom_light.jpg';
-            } else if (merged.wallpaper === '/assets/win11_bloom_midnight_hd.jpg') {
-              merged.wallpaper = '/assets/bloom_dark.jpg';
-            }
-            localStorage.setItem('win11_official_bloom_v1', '1');
-            localStorage.setItem('win11_settings_v1', JSON.stringify(merged));
-          }
-          if (localStorage.getItem('win11_acrylic_24h2_v1') !== '1') {
-            merged.transparencyEnabled = true;
-            merged.reduceBlur = false;
-            if (merged.performancePreset === 'custom' && !merged.fpsBoost) {
-              merged.performancePreset = 'balanced';
-            }
-            localStorage.setItem('win11_acrylic_24h2_v1', '1');
-            localStorage.setItem('win11_settings_v1', JSON.stringify(merged));
-          }
-          return merged;
-        }
-      } catch {}
-    }
-    return DEFAULT_SETTINGS;
-  });
+  // System Settings with immediate LocalStorage persistence
+  const [settings, setSettings] = useState<SystemSettings>(() => loadSavedSystemSettings());
+  const latestSettingsRef = useRef<SystemSettings>(settings);
+  latestSettingsRef.current = settings;
 
   // OSD HUD state for Volume / Brightness / Night Light / FPS Boost / Actions
   const [osdHud, setOsdHud] = useState<{
@@ -145,15 +124,24 @@ export default function App() {
   } | null>(null);
   const osdTimerRef = useRef<number | null>(null);
 
-  const settingsSaveTimerRef = useRef<number | null>(null);
   const previousVolumeRef = useRef<number>(settings.volume > 0 ? settings.volume : 75);
   const closingTimersRef = useRef<Map<string, number>>(new Map());
   const windowSeqRef = useRef<number>(0);
 
   useEffect(() => {
+    saveSystemSettings(settings);
+  }, [settings]);
+
+  useEffect(() => {
+    const flushSettings = () => {
+      saveSystemSettings(latestSettingsRef.current);
+    };
+    window.addEventListener('beforeunload', flushSettings);
+    window.addEventListener('pagehide', flushSettings);
     return () => {
+      window.removeEventListener('beforeunload', flushSettings);
+      window.removeEventListener('pagehide', flushSettings);
       if (osdTimerRef.current) window.clearTimeout(osdTimerRef.current);
-      if (settingsSaveTimerRef.current) window.clearTimeout(settingsSaveTimerRef.current);
       closingTimersRef.current.forEach((timerId) => window.clearTimeout(timerId));
       closingTimersRef.current.clear();
     };
@@ -227,22 +215,39 @@ export default function App() {
         };
       }
 
-      let wallpaper = normalizedNewSettings.wallpaper !== undefined ? normalizedNewSettings.wallpaper : prev.wallpaper;
+      let wallpaper =
+        normalizedNewSettings.wallpaper !== undefined
+          ? sanitizeWallpaperUrl(normalizedNewSettings.wallpaper, prev.wallpaper)
+          : prev.wallpaper;
       if (normalizedNewSettings.theme && normalizedNewSettings.theme !== prev.theme && !normalizedNewSettings.wallpaper) {
         wallpaper = resolveMatchedThemeWallpaper(normalizedNewSettings.theme, prev.wallpaper);
       }
-      const updated = { ...prev, ...normalizedNewSettings, wallpaper };
-      if (typeof window !== 'undefined' && window.localStorage) {
-        if (settingsSaveTimerRef.current) window.clearTimeout(settingsSaveTimerRef.current);
-        settingsSaveTimerRef.current = window.setTimeout(() => {
-          try {
-            localStorage.setItem('win11_settings_v1', JSON.stringify(updated));
-          } catch {}
-          settingsSaveTimerRef.current = null;
-        }, 120);
-      }
+      const updated: SystemSettings = {
+        ...prev,
+        ...normalizedNewSettings,
+        wallpaper,
+        startupApps: normalizedNewSettings.startupApps
+          ? { ...(prev.startupApps || {}), ...normalizedNewSettings.startupApps }
+          : prev.startupApps,
+        bluetoothDevices: normalizedNewSettings.bluetoothDevices
+          ? { ...(prev.bluetoothDevices || {}), ...normalizedNewSettings.bluetoothDevices }
+          : prev.bluetoothDevices,
+      };
+      latestSettingsRef.current = updated;
+      saveSystemSettings(updated);
       return updated;
     });
+  }, [showOsd]);
+
+  const resetAllSettings = useCallback(() => {
+    const defaults = resetSystemSettingsToDefault();
+    latestSettingsRef.current = defaults;
+    setSettings(defaults);
+    previousVolumeRef.current = defaults.volume;
+    showOsd({ type: 'info', label: 'All settings reset to defaults' });
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('win11-volume-change', { detail: { volume: defaults.volume } }));
+    }
   }, [showOsd]);
 
   // Power & Lock states
@@ -298,8 +303,8 @@ export default function App() {
     setPinnedAppIds(savePinnedAppIds(nextOrder));
   }, []);
 
-  // Notifications, Toast Popups & Do Not Disturb
-  const [dndEnabled, setDndEnabled] = useState<boolean>(false);
+  // Notifications, Toast Popups & Do Not Disturb (synced & persisted via settings.doNotDisturb)
+  const dndEnabled = Boolean(settings.doNotDisturb);
   const [notifications, setNotifications] = useState<SystemNotification[]>([]);
   const [toasts, setToasts] = useState<SystemNotification[]>([]);
   const toastTimersRef = useRef<Record<string, number>>({});
@@ -964,6 +969,7 @@ export default function App() {
     const currentWins = windows.filter((w) => (w.desktopId || 'desktop-1') === activeDesktopId);
 
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (typeof e.key !== 'string') return;
       if (e.key === 'AudioVolumeUp') {
         e.preventDefault();
         setSettings((prev) => {
@@ -1216,6 +1222,7 @@ export default function App() {
     };
 
     const handleKeyUp = (e: KeyboardEvent) => {
+      if (typeof e.key !== 'string') return;
       if (shouldToggleStartOnMetaKeyUp(metaSoloTapRef.current, e.key)) {
         metaSoloTapRef.current = false;
         const next = !isStartMenuOpenRef.current;
@@ -1291,13 +1298,15 @@ export default function App() {
       data-suspend-tabs={String(perfFlags.suspendBackgroundTabs)}
       data-glass-material={glassProfile}
       data-taskbar-style={taskbarStyle}
+      data-high-contrast={String(Boolean(settings.highContrast))}
       style={{
         '--win-accent': settings.accentColor,
         '--win-flyout-bottom': taskbarStyle === 'floating' ? '68px' : '56px',
+        '--win-text-scale': String((settings.textSizeScale ?? 100) / 100),
       } as React.CSSProperties}
       className={`relative w-screen h-screen overflow-hidden ${
         isDark ? 'dark bg-neutral-950 text-neutral-100' : 'bg-slate-100 text-neutral-900'
-      }`}
+      } ${settings.highContrast ? 'contrast-125' : ''}`}
       onPointerDownCapture={(e) => {
         const target = e.target as HTMLElement | null;
         if (!target) return;
@@ -1315,6 +1324,7 @@ export default function App() {
       <PowerScreen
         state={powerState}
         wallpaper={settings.wallpaper}
+        accentColor={settings.accentColor}
         accountName={settings.accountName || 'User'}
         onTurnOn={() => {
           setPowerState('active');
@@ -1414,6 +1424,7 @@ export default function App() {
       <Desktop
         settings={settings}
         onUpdateSettings={updateSettings}
+        onResetSettings={resetAllSettings}
         fs={fs}
         windows={desktopWindows}
         closingWindowIds={closingWindowIds}
@@ -1639,7 +1650,7 @@ export default function App() {
         onClearNotifications={() => setNotifications([])}
         onDismissNotification={(id) => setNotifications((prev) => prev.filter((n) => n.id !== id))}
         dndEnabled={dndEnabled}
-        onToggleDnd={() => setDndEnabled((prev) => !prev)}
+        onToggleDnd={() => updateSettings({ doNotDisturb: !dndEnabled })}
         onFocusStateChange={handleFocusStateChange}
         isDark={isDark}
       />

@@ -40,6 +40,7 @@ import {
   isStaticHostingWithoutBackend,
   isTrustedProxyMessageOrigin,
   resolveBackendUrl,
+  resolveStealthBackendUrl,
 } from '../../utils/githubHosting';
 import { encodeStealthProxyUrl } from '../../utils/stealthTransport';
 
@@ -79,7 +80,7 @@ function buildLinwizeProxyUrl(rawUrl: string): string {
       return resolveBackendUrl(encodeStealthProxyUrl(rawUrl));
     }
   } catch {}
-  return resolveBackendUrl(`/api/proxy?url=${encodeURIComponent(rawUrl)}`);
+  return resolveBackendUrl(encodeStealthProxyUrl(rawUrl));
 }
 
 export const WebAppRunner: React.FC<WebAppRunnerProps> = ({
@@ -177,7 +178,7 @@ export const WebAppRunner: React.FC<WebAppRunnerProps> = ({
           let downloadedDataUrl = typeof data.dataUrl === 'string' ? data.dataUrl : undefined;
 
           if (!downloadedDataUrl && /^https?:\/\//i.test(data.url) && !isStaticHostingWithoutBackend()) {
-            const resp = await fetch(resolveBackendUrl(`/api/download-fetch?url=${encodeURIComponent(data.url)}`));
+            const resp = await fetch(resolveStealthBackendUrl(`/api/download-fetch?url=${encodeURIComponent(data.url)}`));
             if (resp.ok && (resp.headers.get('content-type') || '').includes('application/json')) {
               const json = await resp.json();
               if (json.fileName) finalName = json.fileName;

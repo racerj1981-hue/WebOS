@@ -4,7 +4,7 @@
  */
 
 import React from 'react';
-import { resolvePublicAssetUrl } from '../utils/githubHosting';
+import { resolvePublicAssetUrl, toStealthFaviconUrl } from '../utils/githubHosting';
 
 interface IconProps {
   className?: string;
@@ -12,7 +12,7 @@ interface IconProps {
 }
 
 export const Win11Logo: React.FC<IconProps> = ({ className = '', size = 20 }) => {
-  const uid = React.useId().replace(/:/g, '');
+  const uid = React.useId().replace(/[^a-zA-Z0-9_-]/g, '');
   return (
     <svg
       width={size}
@@ -54,7 +54,7 @@ export const ExplorerIcon: React.FC<IconProps> = ({ className = '', size = 32 })
 );
 
 export const ChromeIcon: React.FC<IconProps> = ({ className = '', size = 32 }) => {
-  const uid = React.useId().replace(/:/g, '');
+  const uid = React.useId().replace(/[^a-zA-Z0-9_-]/g, '');
   return (
     <svg
       width={size}
@@ -110,7 +110,7 @@ export const ChromeIcon: React.FC<IconProps> = ({ className = '', size = 32 }) =
 };
 
 export const TerminalIcon: React.FC<IconProps> = ({ className = '', size = 32 }) => {
-  const uid = React.useId().replace(/:/g, '');
+  const uid = React.useId().replace(/[^a-zA-Z0-9_-]/g, '');
   return (
     <svg width={size} height={size} viewBox="0 0 48 48" fill="none" className={`select-none ${className}`} aria-hidden="true">
       <defs>
@@ -166,7 +166,7 @@ export const SettingsIcon: React.FC<IconProps> = ({ className = '', size = 32 })
 );
 
 export const ThreeDViewerIcon: React.FC<IconProps> = ({ className = '', size = 32 }) => {
-  const uid = React.useId().replace(/:/g, '');
+  const uid = React.useId().replace(/[^a-zA-Z0-9_-]/g, '');
   return (
     <svg width={size} height={size} viewBox="0 0 48 48" fill="none" className={`select-none ${className}`} aria-hidden="true">
       <defs>
@@ -200,7 +200,7 @@ export const NotepadIcon: React.FC<IconProps> = ({ className = '', size = 32 }) 
 );
 
 export const CalcIcon: React.FC<IconProps> = ({ className = '', size = 32 }) => {
-  const uid = React.useId().replace(/:/g, '');
+  const uid = React.useId().replace(/[^a-zA-Z0-9_-]/g, '');
   return (
     <svg width={size} height={size} viewBox="0 0 48 48" fill="none" className={`select-none ${className}`} aria-hidden="true">
       <defs>
@@ -277,7 +277,7 @@ export const TaskMgrIcon: React.FC<IconProps> = ({ className = '', size = 32 }) 
 );
 
 export const OneDriveIcon: React.FC<IconProps> = ({ className = '', size = 32 }) => {
-  const uid = React.useId().replace(/:/g, '');
+  const uid = React.useId().replace(/[^a-zA-Z0-9_-]/g, '');
   return (
     <svg width={size} height={size} viewBox="0 0 48 48" fill="none" className={`select-none ${className}`} aria-hidden="true">
       <defs>
@@ -307,7 +307,7 @@ export const OneDriveIcon: React.FC<IconProps> = ({ className = '', size = 32 })
 };
 
 export const ThisPCIcon: React.FC<IconProps> = ({ className = '', size = 32 }) => {
-  const uid = React.useId().replace(/:/g, '');
+  const uid = React.useId().replace(/[^a-zA-Z0-9_-]/g, '');
   return (
     <svg width={size} height={size} viewBox="0 0 48 48" fill="none" className={`select-none ${className}`} aria-hidden="true">
       <defs>
@@ -372,7 +372,7 @@ export const TaskViewIcon: React.FC<IconProps & { isDark?: boolean }> = ({
   size = 24,
   isDark = false,
 }) => {
-  const uid = React.useId().replace(/:/g, '');
+  const uid = React.useId().replace(/[^a-zA-Z0-9_-]/g, '');
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={`select-none shrink-0 ${className}`} aria-hidden="true">
       <defs>
@@ -415,7 +415,7 @@ export const TaskViewIcon: React.FC<IconProps & { isDark?: boolean }> = ({
 };
 
 export const WeatherSunCloudIcon: React.FC<IconProps> = ({ className = '', size = 22 }) => {
-  const uid = React.useId().replace(/:/g, '');
+  const uid = React.useId().replace(/[^a-zA-Z0-9_-]/g, '');
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={`select-none shrink-0 ${className}`} aria-hidden="true">
       <defs>
@@ -426,17 +426,17 @@ export const WeatherSunCloudIcon: React.FC<IconProps> = ({ className = '', size 
         </radialGradient>
         <linearGradient id={`wx-cloud-${uid}`} x1="12" y1="8.5" x2="12" y2="20" gradientUnits="userSpaceOnUse">
           <stop offset="0%" stopColor="#FFFFFF" />
-          <stop offset="68%" stopColor="#EEF5FC" />
-          <stop offset="100%" stopColor="#C4D8EE" />
+          <stop offset="62%" stopColor="#E6F1FC" />
+          <stop offset="100%" stopColor="#B8D2EC" />
         </linearGradient>
       </defs>
       <circle cx="9.2" cy="9" r="5.1" fill={`url(#wx-sun-${uid})`} />
       <path
         d="M8.4 19.6H17.6C20 19.6 21.8 17.8 21.8 15.5C21.8 13.4 20.2 11.7 18.1 11.4C17.4 9.1 15.3 7.5 12.8 7.5C9.9 7.5 7.5 9.7 7.2 12.6C5.3 13.1 4 14.7 4 16.5C4 18.3 6 19.6 8.4 19.6Z"
         fill={`url(#wx-cloud-${uid})`}
-        stroke="#8EA8C3"
-        strokeOpacity="0.32"
-        strokeWidth="0.6"
+        stroke="#6B8BAE"
+        strokeOpacity="0.48"
+        strokeWidth="0.75"
       />
     </svg>
   );
@@ -479,7 +479,7 @@ export const BlenderIcon: React.FC<IconProps> = ({ className = '', size = 32 }) 
 );
 
 export const SearchHighlightsIcon: React.FC<IconProps> = ({ className = '', size = 22 }) => {
-  const uid = React.useId().replace(/:/g, '');
+  const uid = React.useId().replace(/[^a-zA-Z0-9_-]/g, '');
   return (
     <svg width={size} height={Math.round(size * 0.72)} viewBox="0 0 28 20" fill="none" className={`select-none shrink-0 ${className}`} aria-hidden="true">
       <defs>
@@ -516,7 +516,7 @@ export const SearchHighlightsIcon: React.FC<IconProps> = ({ className = '', size
 };
 
 export const SnippingIcon: React.FC<IconProps> = ({ className = '', size = 32 }) => {
-  const uid = React.useId().replace(/:/g, '');
+  const uid = React.useId().replace(/[^a-zA-Z0-9_-]/g, '');
   return (
     <svg width={size} height={size} viewBox="0 0 48 48" fill="none" className={`select-none ${className}`} aria-hidden="true">
       <defs>
@@ -546,7 +546,7 @@ export const SnippingIcon: React.FC<IconProps> = ({ className = '', size = 32 })
 };
 
 export const PowerShellIcon: React.FC<IconProps> = ({ className = '', size = 32 }) => {
-  const uid = React.useId().replace(/:/g, '');
+  const uid = React.useId().replace(/[^a-zA-Z0-9_-]/g, '');
   return (
     <svg width={size} height={size} viewBox="0 0 48 48" fill="none" className={`select-none ${className}`} aria-hidden="true">
       <defs>
@@ -594,7 +594,7 @@ export const WindowsShortcutArrowBadge: React.FC<{ size?: number; className?: st
 );
 
 export const ClipboardIcon: React.FC<IconProps> = ({ className = '', size = 32 }) => {
-  const uid = React.useId().replace(/:/g, '');
+  const uid = React.useId().replace(/[^a-zA-Z0-9_-]/g, '');
   return (
     <svg width={size} height={size} viewBox="0 0 48 48" fill="none" className={`select-none ${className}`} aria-hidden="true">
       <defs>
@@ -632,7 +632,7 @@ export const VSCodeIcon: React.FC<IconProps> = ({ className = '', size = 32 }) =
 
 export const PaintIcon: React.FC<IconProps> = ({ className = '', size = 32 }) => (
   <img
-    src={resolvePublicAssetUrl('/assets/aistudio/images__42__d1daf715.png')}
+    src={resolvePublicAssetUrl('/assets/aistudio/images__42_-Photoroom_f6668c37.png')}
     alt="Paint"
     width={size}
     height={size}
@@ -666,7 +666,7 @@ export const FluentFolderIcon: React.FC<
       | 'windows';
   }
 > = ({ className = '', size = 20, variant = 'default' }) => {
-  const uid = React.useId().replace(/:/g, '');
+  const uid = React.useId().replace(/[^a-zA-Z0-9_-]/g, '');
   if (variant === 'desktop') {
     return (
       <svg width={size} height={size} viewBox="0 0 48 48" fill="none" className={`select-none shrink-0 ${className}`} aria-hidden="true">
@@ -837,7 +837,7 @@ export const FluentFileIcon: React.FC<IconProps & { fileName?: string }> = ({
   size = 20,
   fileName = '',
 }) => {
-  const uid = React.useId().replace(/:/g, '');
+  const uid = React.useId().replace(/[^a-zA-Z0-9_-]/g, '');
   const ext = fileName.split('.').pop()?.toLowerCase() || '';
   const isExecutable = ['exe', 'msi', 'msix', 'appx', 'dmg', 'pkg', 'appimage', 'deb', 'rpm', 'apk', 'jar'].includes(ext);
   const isArchive = ['zip', 'rar', '7z', 'tar', 'gz', 'tgz', 'bz2', 'xz', 'iso'].includes(ext);
@@ -941,7 +941,7 @@ export const Win11ChevronUpIcon: React.FC<IconProps> = ({ className = '', size =
 
 /** Authentic Windows 11 File Explorer Home icon (blue-roofed Fluent house) */
 export const FluentHomeIcon: React.FC<IconProps> = ({ className = '', size = 16 }) => {
-  const uid = React.useId().replace(/:/g, '');
+  const uid = React.useId().replace(/[^a-zA-Z0-9_-]/g, '');
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={`select-none shrink-0 ${className}`} aria-hidden="true">
       <defs>
@@ -969,7 +969,7 @@ export const FluentGalleryIcon: React.FC<IconProps> = ({ className = '', size = 
 
 /** Authentic Windows 11 File Explorer This PC icon */
 export const FluentThisPcIcon: React.FC<IconProps> = ({ className = '', size = 16 }) => {
-  const uid = React.useId().replace(/:/g, '');
+  const uid = React.useId().replace(/[^a-zA-Z0-9_-]/g, '');
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={`select-none shrink-0 ${className}`} aria-hidden="true">
       <defs>
@@ -1236,7 +1236,7 @@ export const LocalDiskIcon: React.FC<IconProps & { isWindowsDrive?: boolean }> =
   size = 24,
   isWindowsDrive = true,
 }) => {
-  const uid = React.useId().replace(/:/g, '');
+  const uid = React.useId().replace(/[^a-zA-Z0-9_-]/g, '');
   return (
     <svg width={size} height={size} viewBox="0 0 48 48" fill="none" className={`select-none shrink-0 ${className}`} aria-hidden="true">
       <defs>
@@ -1271,7 +1271,7 @@ export const LocalDiskIcon: React.FC<IconProps & { isWindowsDrive?: boolean }> =
 };
 
 export const CodeEditorIcon: React.FC<IconProps> = ({ className = '', size = 32 }) => {
-  const uid = React.useId().replace(/:/g, '');
+  const uid = React.useId().replace(/[^a-zA-Z0-9_-]/g, '');
   return (
     <svg width={size} height={size} viewBox="0 0 48 48" fill="none" className={`select-none ${className}`} aria-hidden="true">
       <defs>
@@ -1289,7 +1289,7 @@ export const CodeEditorIcon: React.FC<IconProps> = ({ className = '', size = 32 
 };
 
 export const Game2048Icon: React.FC<IconProps> = ({ className = '', size = 32 }) => {
-  const uid = React.useId().replace(/:/g, '');
+  const uid = React.useId().replace(/[^a-zA-Z0-9_-]/g, '');
   return (
     <svg width={size} height={size} viewBox="0 0 48 48" fill="none" className={`select-none ${className}`} aria-hidden="true">
       <defs>
@@ -1316,7 +1316,7 @@ export const WikipediaIcon: React.FC<IconProps> = ({ className = '', size = 32 }
 );
 
 export const PhotosIcon: React.FC<IconProps> = ({ className = '', size = 32 }) => {
-  const uid = React.useId().replace(/:/g, '');
+  const uid = React.useId().replace(/[^a-zA-Z0-9_-]/g, '');
   return (
     <svg width={size} height={size} viewBox="0 0 48 48" fill="none" className={`select-none ${className}`} aria-hidden="true">
       <defs>
@@ -1377,7 +1377,7 @@ export const ClockIcon: React.FC<IconProps> = ({ className = '', size = 32 }) =>
 );
 
 export const ChatIcon: React.FC<IconProps> = ({ className = '', size = 32 }) => {
-  const uid = React.useId().replace(/:/g, '');
+  const uid = React.useId().replace(/[^a-zA-Z0-9_-]/g, '');
   return (
     <svg width={size} height={size} viewBox="0 0 48 48" fill="none" className={`select-none ${className}`} aria-hidden="true">
       <defs>
@@ -1413,7 +1413,7 @@ export const ChatIcon: React.FC<IconProps> = ({ className = '', size = 32 }) => 
 };
 
 export const StickyNotesIcon: React.FC<IconProps> = ({ className = '', size = 32 }) => {
-  const uid = React.useId().replace(/:/g, '');
+  const uid = React.useId().replace(/[^a-zA-Z0-9_-]/g, '');
   return (
     <svg width={size} height={size} viewBox="0 0 48 48" fill="none" className={`select-none ${className}`} aria-hidden="true">
       <defs>
@@ -1460,10 +1460,7 @@ export const renderAppIcon = (iconName: string, size = 28, className = '') => {
     const bg = decodeURIComponent(rawColor) || '#0067c0';
     const letter = decodeURIComponent(rawLetter) || 'A';
     const rawDecodedFavicon = rawFavicon ? decodeURIComponent(rawFavicon) : '';
-    const favicon =
-      rawDecodedFavicon && rawDecodedFavicon.includes('/api/favicon?') && !rawDecodedFavicon.includes('fv=')
-        ? `${rawDecodedFavicon}&fv=2`
-        : rawDecodedFavicon;
+    const favicon = toStealthFaviconUrl(rawDecodedFavicon);
     const iconPad = Math.max(2, Math.round(size * 0.16));
     return (
       <span

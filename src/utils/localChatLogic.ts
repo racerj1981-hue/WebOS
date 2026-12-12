@@ -18,6 +18,41 @@ export type ChatAvatarColor = (typeof CHAT_AVATAR_COLORS)[number];
 
 export type ChatUserRole = 'owner' | 'moderator' | 'member';
 
+export type ChatRoleAnimation =
+  | 'none'
+  | 'shimmer'
+  | 'rainbow'
+  | 'glow'
+  | 'pulse'
+  | 'wave'
+  | 'sparkle';
+
+export type ChatRoleIcon =
+  | 'none'
+  | 'crown'
+  | 'shield'
+  | 'star'
+  | 'zap'
+  | 'flame'
+  | 'sparkles'
+  | 'code'
+  | 'palette'
+  | 'heart'
+  | 'gem'
+  | 'rocket';
+
+export interface ChatCustomRole {
+  id: string;
+  name: string;
+  color: string;
+  secondaryColor?: string;
+  animation: ChatRoleAnimation;
+  icon: ChatRoleIcon;
+  createdBy: string;
+  createdAt: number;
+  updatedAt?: number;
+}
+
 export interface ChatUserPublic {
   username: string;
   usernameKey: string;
@@ -27,6 +62,7 @@ export interface ChatUserPublic {
   role: ChatUserRole;
   mutedUntil: number | null;
   banned: boolean;
+  customRoleIds?: string[];
 }
 
 export interface ChatRoom {
@@ -115,7 +151,11 @@ export type ChatModerationAction =
   | 'filter_update'
   | 'room_lock'
   | 'room_clear'
-  | 'report_resolve';
+  | 'report_resolve'
+  | 'custom_role_create'
+  | 'custom_role_update'
+  | 'custom_role_delete'
+  | 'custom_role_assign';
 
 export interface ChatModerationLogEntry {
   id: string;
@@ -139,6 +179,7 @@ export interface ChatStatePayload {
   moderation: ChatModerationSettings;
   reports: ChatReport[];
   modLog: ChatModerationLogEntry[];
+  customRoles?: ChatCustomRole[];
 }
 
 export type ChatWsClientEvent =
@@ -158,6 +199,7 @@ export type ChatWsServerEvent =
   | { type: 'room:created'; room: ChatRoom }
   | { type: 'room:cleared'; roomId: string }
   | { type: 'presence:update'; users: ChatUserPublic[] }
+  | { type: 'roles:update'; customRoles: ChatCustomRole[]; users?: ChatUserPublic[] }
   | {
       type: 'moderation:update';
       moderation: ChatModerationSettings;
@@ -619,3 +661,267 @@ export function formatChatTimestamp(timestampMs: number): string {
     return '';
   }
 }
+
+export function formatChatDateDivider(timestampMs: number, nowMs = Date.now()): string {
+  if (!Number.isFinite(timestampMs)) return '';
+  try {
+    const d = new Date(timestampMs);
+    const now = new Date(nowMs);
+    const sameDay = (a: Date, b: Date) =>
+      a.getFullYear() === b.getFullYear() &&
+      a.getMonth() === b.getMonth() &&
+      a.getDate() === b.getDate();
+    if (sameDay(d, now)) return 'Today';
+    const yesterday = new Date(now);
+    yesterday.setDate(now.getDate() - 1);
+    if (sameDay(d, yesterday)) return 'Yesterday';
+    return d.toLocaleDateString([], {
+      weekday: 'short',
+      month: 'short',
+      day: 'numeric',
+    });
+  } catch {
+    return '';
+  }
+}
+
+export const CHAT_ROLE_COLOR_PRESETS = [
+  '#0078D4',
+  '#06B6D4',
+  '#10B981',
+  '#84CC16',
+  '#F59E0B',
+  '#F97316',
+  '#EF4444',
+  '#E11D48',
+  '#EC4899',
+  '#D946EF',
+  '#8B5CF6',
+  '#6366F1',
+  '#38BDF8',
+  '#14B8A6',
+] as const;
+
+export const CHAT_ROLE_ANIMATIONS: ReadonlyArray<{
+  id: ChatRoleAnimation;
+  label: string;
+  description: string;
+}> = [
+  { id: 'none', label: 'Solid', description: 'Clean static color' },
+  { id: 'shimmer', label: 'Shimmer', description: 'Metallic light sweep' },
+  { id: 'rainbow', label: 'Rainbow', description: 'Flowing prism' },
+  { id: 'glow', label: 'Neon Glow', description: 'Luminous aura' },
+  { id: 'pulse', label: 'Pulse', description: 'Rhythmic beat' },
+  { id: 'wave', label: 'Wave', description: 'Floating glide' },
+  { id: 'sparkle', label: 'Sparkle', description: 'Starlight glint' },
+];
+
+export const CHAT_ROLE_ICONS: ReadonlyArray<{ id: ChatRoleIcon; label: string }> = [
+  { id: 'none', label: 'None' },
+  { id: 'crown', label: 'Crown' },
+  { id: 'shield', label: 'Shield' },
+  { id: 'star', label: 'Star' },
+  { id: 'zap', label: 'Bolt' },
+  { id: 'flame', label: 'Flame' },
+  { id: 'sparkles', label: 'Sparkles' },
+  { id: 'code', label: 'Code' },
+  { id: 'palette', label: 'Palette' },
+  { id: 'heart', label: 'Heart' },
+  { id: 'gem', label: 'Gem' },
+  { id: 'rocket', label: 'Rocket' },
+];
+
+export const CHAT_ROLE_TEMPLATES: ReadonlyArray<{
+  name: string;
+  color: string;
+  secondaryColor?: string;
+  animation: ChatRoleAnimation;
+  icon: ChatRoleIcon;
+}> = [
+  { name: 'VIP', color: '#F59E0B', secondaryColor: '#EF4444', animation: 'shimmer', icon: 'crown' },
+  { name: 'Developer', color: '#06B6D4', secondaryColor: '#3B82F6', animation: 'glow', icon: 'code' },
+  { name: 'Artist', color: '#EC4899', secondaryColor: '#8B5CF6', animation: 'rainbow', icon: 'palette' },
+  { name: 'Legend', color: '#F97316', secondaryColor: '#E11D48', animation: 'sparkle', icon: 'flame' },
+  { name: 'Founder', color: '#6366F1', secondaryColor: '#38BDF8', animation: 'wave', icon: 'gem' },
+  { name: 'Supporter', color: '#10B981', secondaryColor: '#14B8A6', animation: 'pulse', icon: 'heart' },
+];
+
+export const MAX_CUSTOM_ROLES = 30;
+export const MAX_ROLES_PER_USER = 8;
+export const MAX_ROLE_NAME_LENGTH = 24;
+
+const VALID_ROLE_ANIMATIONS = new Set<ChatRoleAnimation>(
+  CHAT_ROLE_ANIMATIONS.map((a) => a.id)
+);
+
+const VALID_ROLE_ICONS = new Set<ChatRoleIcon>(CHAT_ROLE_ICONS.map((i) => i.id));
+
+export function sanitizeRoleColor(color: unknown, fallback = '#0078D4'): string {
+  if (typeof color !== 'string') return fallback;
+  const trimmed = color.trim().toUpperCase();
+  if (/^#[0-9A-F]{6}$/.test(trimmed)) return trimmed;
+  if (/^#[0-9A-F]{3}$/.test(trimmed)) {
+    return `#${trimmed[1]}${trimmed[1]}${trimmed[2]}${trimmed[2]}${trimmed[3]}${trimmed[3]}`;
+  }
+  return fallback;
+}
+
+export function sanitizeOptionalRoleColor(color: unknown): string | undefined {
+  if (typeof color !== 'string' || !color.trim()) return undefined;
+  const trimmed = color.trim().toUpperCase();
+  if (/^#[0-9A-F]{6}$/.test(trimmed)) return trimmed;
+  if (/^#[0-9A-F]{3}$/.test(trimmed)) {
+    return `#${trimmed[1]}${trimmed[1]}${trimmed[2]}${trimmed[2]}${trimmed[3]}${trimmed[3]}`;
+  }
+  return undefined;
+}
+
+export function sanitizeRoleAnimation(value: unknown): ChatRoleAnimation {
+  if (typeof value === 'string' && VALID_ROLE_ANIMATIONS.has(value as ChatRoleAnimation)) {
+    return value as ChatRoleAnimation;
+  }
+  return 'none';
+}
+
+export function sanitizeRoleIcon(value: unknown): ChatRoleIcon {
+  if (typeof value === 'string' && VALID_ROLE_ICONS.has(value as ChatRoleIcon)) {
+    return value as ChatRoleIcon;
+  }
+  return 'none';
+}
+
+export function canManageCustomRoles(actorRole: ChatUserRole | undefined): boolean {
+  return actorRole === 'owner' || actorRole === 'moderator';
+}
+
+export function buildCustomRoleId(name: string): string {
+  const slug = name
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 24);
+  const suffix = Math.random().toString(36).slice(2, 7);
+  return `role_${slug || 'custom'}_${suffix}`;
+}
+
+export function validateCustomRoleInput(input: {
+  name?: unknown;
+  color?: unknown;
+  secondaryColor?: unknown;
+  animation?: unknown;
+  icon?: unknown;
+}):
+  | {
+      ok: true;
+      name: string;
+      color: string;
+      secondaryColor?: string;
+      animation: ChatRoleAnimation;
+      icon: ChatRoleIcon;
+    }
+  | { ok: false; error: string } {
+  const rawName = typeof input.name === 'string' ? input.name : '';
+  const cleanedName = rawName.replace(/[\u0000-\u001F\u007F]/g, '').replace(/\s+/g, ' ').trim();
+  if (!cleanedName) {
+    return { ok: false, error: 'Role name is required.' };
+  }
+  if (cleanedName.length > MAX_ROLE_NAME_LENGTH) {
+    return {
+      ok: false,
+      error: `Role name must be ${MAX_ROLE_NAME_LENGTH} characters or fewer.`,
+    };
+  }
+  const autoModCheck = checkBuiltInAutoMod(cleanedName);
+  if (!autoModCheck.ok) {
+    return { ok: false, error: 'That role name is not allowed by Built-in Auto-Mod.' };
+  }
+  return {
+    ok: true,
+    name: cleanedName,
+    color: sanitizeRoleColor(input.color, '#0078D4'),
+    secondaryColor: sanitizeOptionalRoleColor(input.secondaryColor),
+    animation: sanitizeRoleAnimation(input.animation),
+    icon: sanitizeRoleIcon(input.icon),
+  };
+}
+
+export function sanitizeCustomRoleIds(
+  roleIds: unknown,
+  availableRoles: ChatCustomRole[]
+): string[] {
+  if (!Array.isArray(roleIds)) return [];
+  const validSet = new Set(availableRoles.map((r) => r.id));
+  const out: string[] = [];
+  for (const id of roleIds) {
+    if (typeof id !== 'string') continue;
+    const clean = id.trim();
+    if (!clean || !validSet.has(clean) || out.includes(clean)) continue;
+    out.push(clean);
+    if (out.length >= MAX_ROLES_PER_USER) break;
+  }
+  return out;
+}
+
+export function resolveUserCustomRoles(
+  user: Pick<ChatUserPublic, 'customRoleIds'> | null | undefined,
+  customRoles: ChatCustomRole[]
+): ChatCustomRole[] {
+  if (!user || !Array.isArray(user.customRoleIds) || user.customRoleIds.length === 0) {
+    return [];
+  }
+  const byId = new Map(customRoles.map((r) => [r.id, r]));
+  const result: ChatCustomRole[] = [];
+  for (const id of user.customRoleIds) {
+    const found = byId.get(id);
+    if (found) result.push(found);
+  }
+  return result;
+}
+
+export function resolvePrimaryCustomRole(
+  user: Pick<ChatUserPublic, 'customRoleIds'> | null | undefined,
+  customRoles: ChatCustomRole[]
+): ChatCustomRole | null {
+  const roles = resolveUserCustomRoles(user, customRoles);
+  return roles.length > 0 ? roles[0] : null;
+}
+
+export function getRoleBadgeAnimationClass(animation: ChatRoleAnimation): string {
+  switch (animation) {
+    case 'shimmer':
+      return 'chat-role-badge-shimmer';
+    case 'rainbow':
+      return 'chat-role-badge-rainbow';
+    case 'glow':
+      return 'chat-role-badge-glow';
+    case 'pulse':
+      return 'chat-role-badge-pulse';
+    case 'wave':
+      return 'chat-role-badge-wave';
+    case 'sparkle':
+      return 'chat-role-badge-sparkle';
+    default:
+      return '';
+  }
+}
+
+export function getRoleNameAnimationClass(animation: ChatRoleAnimation): string {
+  switch (animation) {
+    case 'shimmer':
+      return 'chat-role-name-shimmer';
+    case 'rainbow':
+      return 'chat-role-name-rainbow';
+    case 'glow':
+      return 'chat-role-name-glow';
+    case 'pulse':
+      return 'chat-role-name-pulse';
+    case 'wave':
+      return 'chat-role-name-wave';
+    case 'sparkle':
+      return 'chat-role-name-sparkle';
+    default:
+      return '';
+  }
+}
+

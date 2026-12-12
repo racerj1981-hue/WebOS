@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { mapApiPathToStealthPath } from './stealthTransport';
+import { buildStealthApiUrl, mapApiPathToStealthPath } from './stealthTransport';
 
 const BACKEND_STORAGE_KEY = 'win11_backend_url_v1';
 export type BackendConnectionState = 'ready' | 'waking' | 'unavailable';
@@ -535,7 +535,25 @@ export function resolveBackendUrl(path: string, backendBaseOverride?: string): s
  * URL filters never see keywords like `proxy`, `linwize`, or `yt-` on network calls.
  */
 export function resolveStealthBackendUrl(path: string, backendBaseOverride?: string): string {
-  return resolveBackendUrl(mapApiPathToStealthPath(path), backendBaseOverride);
+  return resolveBackendUrl(buildStealthApiUrl(path), backendBaseOverride);
+}
+
+/**
+ * Converts a same-origin or companion-backend `/api/favicon?...` URL into a
+ * Linewize-safe `/s/icon?t=<opaque_token>` URL while leaving external S2 or
+ * data URLs unchanged.
+ */
+export function toStealthFaviconUrl(rawSrc: string): string {
+  if (!rawSrc) return rawSrc;
+  const idx = rawSrc.indexOf('/api/favicon?');
+  if (idx === -1) return rawSrc;
+  const basePrefix = rawSrc.slice(0, idx);
+  const apiPathAndQuery = rawSrc.slice(idx);
+  const withVersion = apiPathAndQuery.includes('fv=')
+    ? apiPathAndQuery
+    : `${apiPathAndQuery}&fv=2`;
+  const stealthPath = buildStealthApiUrl(withVersion);
+  return basePrefix ? `${basePrefix}${stealthPath}` : stealthPath;
 }
 
 /**

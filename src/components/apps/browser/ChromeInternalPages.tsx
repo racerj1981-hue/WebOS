@@ -270,7 +270,7 @@ export const ChromeInternalPages: React.FC<ChromeInternalPagesProps> = ({
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 15000);
     try {
-      const endpoints = ['/s/cfg', '/api/linwize-config', '/api/health'];
+      const endpoints = ['/s/cfg', '/s/health'];
       let connected = false;
       let lastStatus = 0;
       for (const ep of endpoints) {

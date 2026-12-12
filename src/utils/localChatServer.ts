@@ -13,10 +13,12 @@ import { WebSocketServer, WebSocket } from 'ws';
 import {
   BUILTIN_AUTO_MOD_BURST_LIMIT,
   BUILTIN_AUTO_MOD_BURST_WINDOW_MS,
+  buildCustomRoleId,
   buildDmRoomId,
   canAccessRoom,
   canDeleteMessage,
   canEditMessage,
+  canManageCustomRoles,
   canModerateTarget,
   checkBuiltInAutoMod,
   DEFAULT_CHAT_ROOMS,
@@ -24,10 +26,16 @@ import {
   isModeratorRole,
   isUserMuted,
   MAX_CHAT_ROOMS,
+  MAX_CUSTOM_ROLES,
   MAX_MESSAGES_PER_ROOM,
   normalizeUsernameKey,
   removeMessageById,
   sanitizeAvatarColor,
+  sanitizeCustomRoleIds,
+  sanitizeOptionalRoleColor,
+  sanitizeRoleAnimation,
+  sanitizeRoleColor,
+  sanitizeRoleIcon,
   updateMessageInList,
   upsertMessageIdempotent,
   upsertRoomIdempotent,
@@ -35,9 +43,13 @@ import {
   validateChatPassword,
   validateChatRoomName,
   validateChatUsername,
+  validateCustomRoleInput,
   type ChatAuthSession,
+  type ChatCustomRole,
   type ChatMessage,
   type ChatModerationSettings,
+  type ChatRoleAnimation,
+  type ChatRoleIcon,
   type ChatRoom,
   type ChatStatePayload,
   type ChatUserPublic,
@@ -56,6 +68,7 @@ interface StoredChatAccount {
   role: ChatUserRole;
   mutedUntil: number | null;
   banned: boolean;
+  customRoleIds?: string[];
 }
 
 interface PersistedChatStore {
@@ -63,6 +76,7 @@ interface PersistedChatStore {
   rooms: ChatRoom[];
   messagesByRoom: Record<string, ChatMessage[]>;
   moderation?: ChatModerationSettings;
+  customRoles?: ChatCustomRole[];
 }
 
 interface ActiveSession {
@@ -155,6 +169,30 @@ export interface LocalChatService {
     actorKey: string,
     roomId: string
   ): { ok: true; roomId: string } | { ok: false; status: number; error: string };
+  saveCustomRole(
+    actorKey: string,
+    input: {
+      id?: string;
+      name: string;
+      color: string;
+      secondaryColor?: string;
+      animation: ChatRoleAnimation;
+      icon: ChatRoleIcon;
+    }
+  ): { ok: true; role: ChatCustomRole; customRoles: ChatCustomRole[] } | { ok: false; status: number; error: string };
+  deleteCustomRole(
+    actorKey: string,
+    roleId: string
+  ): { ok: true; customRoles: ChatCustomRole[] } | { ok: false; status: number; error: string };
+  assignUserCustomRoles(
+    actorKey: string,
+    targetUsername: string,
+    roleIds: string[]
+  ): { ok: true; user: ChatUserPublic } | { ok: false; status: number; error: string };
+  updateAvatarColor(
+    actorKey: string,
+    avatarColor: string
+  ): { ok: true; user: ChatUserPublic } | { ok: false; status: number; error: string };
   mountExpressRoutes(app: Express): void;
   handleWebSocketUpgrade(req: IncomingMessage, socket: Duplex, head: Buffer): void;
 }
@@ -168,6 +206,7 @@ export function createLocalChatService(options?: { persistPath?: string | null }
   const accounts = new Map<string, StoredChatAccount>();
   let rooms: ChatRoom[] = DEFAULT_CHAT_ROOMS.map((r) => ({ ...r, members: [...r.members] }));
   const messagesByRoom = new Map<string, ChatMessage[]>();
+  let customRoles: ChatCustomRole[] = [];
   let moderation: ChatModerationSettings = {
     blockedWords: [],
     slowModeSeconds: 0,
@@ -210,11 +249,14 @@ export function createLocalChatService(options?: { persistPath?: string | null }
                 usernameKey: acct.usernameKey,
                 salt: acct.salt,
                 passwordHash: acct.passwordHash,
-                avatarColor: sanitizeAvatarColor(acct.avatarColor),
+                avatarColor: sanitizeRoleColor(acct.avatarColor, sanitizeAvatarColor(acct.avatarColor)),
                 createdAt: typeof acct.createdAt === 'number' ? acct.createdAt : Date.now(),
                 role,
                 mutedUntil,
                 banned: Boolean(acct.banned),
+                customRoleIds: Array.isArray(acct.customRoleIds)
+                  ? acct.customRoleIds.filter((id): id is string => typeof id === 'string').slice(0, 8)
+                  : [],
               });
             }
           }
@@ -267,6 +309,22 @@ export function createLocalChatService(options?: { persistPath?: string | null }
             autoModLocked: true,
           };
         }
+        if (Array.isArray(parsed.customRoles)) {
+          customRoles = parsed.customRoles
+            .filter((r) => r && typeof r.id === 'string' && typeof r.name === 'string')
+            .slice(0, MAX_CUSTOM_ROLES)
+            .map((r) => ({
+              id: r.id,
+              name: r.name.slice(0, 24),
+              color: sanitizeRoleColor(r.color, '#0078D4'),
+              secondaryColor: sanitizeOptionalRoleColor(r.secondaryColor),
+              animation: sanitizeRoleAnimation(r.animation),
+              icon: sanitizeRoleIcon(r.icon),
+              createdBy: typeof r.createdBy === 'string' ? r.createdBy : 'Owner',
+              createdAt: typeof r.createdAt === 'number' ? r.createdAt : Date.now(),
+              updatedAt: typeof r.updatedAt === 'number' ? r.updatedAt : undefined,
+            }));
+        }
       }
     } catch {
       // Fall back cleanly to fresh defaults if local file is unreadable
@@ -288,6 +346,7 @@ export function createLocalChatService(options?: { persistPath?: string | null }
           lockedRoomIds: [...moderation.lockedRoomIds],
           autoModLocked: true,
         },
+        customRoles: [...customRoles],
       };
       const tmpPath = `${persistPath}.tmp`;
       fs.writeFileSync(tmpPath, JSON.stringify(payload, null, 2), { encoding: 'utf-8', mode: 0o600 });
@@ -323,6 +382,7 @@ export function createLocalChatService(options?: { persistPath?: string | null }
       role: acct.role,
       mutedUntil,
       banned: acct.banned,
+      customRoleIds: sanitizeCustomRoleIds(acct.customRoleIds || [], customRoles),
     };
   };
 
@@ -346,6 +406,18 @@ export function createLocalChatService(options?: { persistPath?: string | null }
   const broadcastPresence = () => {
     const users = listPublicUsers();
     const payload: ChatWsServerEvent = { type: 'presence:update', users };
+    for (const meta of authedSockets) {
+      sendEvent(meta.ws, payload);
+    }
+  };
+
+  const broadcastRolesUpdate = () => {
+    const users = listPublicUsers();
+    const payload: ChatWsServerEvent = {
+      type: 'roles:update',
+      customRoles: [...customRoles],
+      users,
+    };
     for (const meta of authedSockets) {
       sendEvent(meta.ws, payload);
     }
@@ -455,6 +527,7 @@ export function createLocalChatService(options?: { persistPath?: string | null }
       },
       reports: [],
       modLog: [],
+      customRoles: [...customRoles],
     };
   };
 
@@ -492,6 +565,7 @@ export function createLocalChatService(options?: { persistPath?: string | null }
       role,
       mutedUntil: null,
       banned: false,
+      customRoleIds: [],
     };
     accounts.set(acct.usernameKey, acct);
     persistStore();
@@ -916,6 +990,97 @@ export function createLocalChatService(options?: { persistPath?: string | null }
     return { ok: true, roomId: room.id };
   };
 
+  const saveCustomRole: LocalChatService['saveCustomRole'] = (actorKey, input) => {
+    const actor = accounts.get(normalizeUsernameKey(actorKey));
+    if (!actor || actor.banned) return { ok: false, status: 401, error: 'Sign in required.' };
+    if (!canManageCustomRoles(actor.role)) {
+      return { ok: false, status: 403, error: 'Moderator or owner permission required to manage roles.' };
+    }
+    const check = validateCustomRoleInput(input);
+    if (!check.ok) {
+      return { ok: false, status: 400, error: check.error };
+    }
+    const now = Date.now();
+    const existingIdx = input.id ? customRoles.findIndex((r) => r.id === input.id) : -1;
+    const duplicate = customRoles.find(
+      (r, i) => i !== existingIdx && r.name.toLowerCase() === check.name.toLowerCase()
+    );
+    if (duplicate) {
+      return { ok: false, status: 409, error: `A role named "${duplicate.name}" already exists.` };
+    }
+    if (existingIdx < 0 && customRoles.length >= MAX_CUSTOM_ROLES) {
+      return { ok: false, status: 400, error: `Maximum of ${MAX_CUSTOM_ROLES} custom roles reached.` };
+    }
+    const existing = existingIdx >= 0 ? customRoles[existingIdx] : null;
+    const saved: ChatCustomRole = {
+      id: existing ? existing.id : buildCustomRoleId(check.name),
+      name: check.name,
+      color: check.color,
+      secondaryColor: check.secondaryColor,
+      animation: check.animation,
+      icon: check.icon,
+      createdBy: existing ? existing.createdBy : actor.username,
+      createdAt: existing ? existing.createdAt : now,
+      updatedAt: now,
+    };
+    if (existingIdx >= 0) {
+      customRoles = customRoles.map((r, i) => (i === existingIdx ? saved : r));
+    } else {
+      customRoles = [...customRoles, saved];
+    }
+    persistStore();
+    broadcastRolesUpdate();
+    return { ok: true, role: saved, customRoles: [...customRoles] };
+  };
+
+  const deleteCustomRole: LocalChatService['deleteCustomRole'] = (actorKey, roleId) => {
+    const actor = accounts.get(normalizeUsernameKey(actorKey));
+    if (!actor || actor.banned) return { ok: false, status: 401, error: 'Sign in required.' };
+    if (!canManageCustomRoles(actor.role)) {
+      return { ok: false, status: 403, error: 'Moderator or owner permission required to delete roles.' };
+    }
+    const cleanId = String(roleId || '').trim();
+    if (!customRoles.some((r) => r.id === cleanId)) {
+      return { ok: false, status: 404, error: 'Role not found.' };
+    }
+    customRoles = customRoles.filter((r) => r.id !== cleanId);
+    for (const acct of accounts.values()) {
+      if (Array.isArray(acct.customRoleIds) && acct.customRoleIds.includes(cleanId)) {
+        acct.customRoleIds = acct.customRoleIds.filter((id) => id !== cleanId);
+      }
+    }
+    persistStore();
+    broadcastRolesUpdate();
+    return { ok: true, customRoles: [...customRoles] };
+  };
+
+  const assignUserCustomRoles: LocalChatService['assignUserCustomRoles'] = (
+    actorKey,
+    targetUsername,
+    roleIds
+  ) => {
+    const actor = accounts.get(normalizeUsernameKey(actorKey));
+    if (!actor || actor.banned) return { ok: false, status: 401, error: 'Sign in required.' };
+    if (!canManageCustomRoles(actor.role)) {
+      return { ok: false, status: 403, error: 'Moderator or owner permission required to assign roles.' };
+    }
+    const target = accounts.get(normalizeUsernameKey(targetUsername));
+    if (!target) return { ok: false, status: 404, error: 'User not found.' };
+    target.customRoleIds = sanitizeCustomRoleIds(roleIds, customRoles);
+    persistStore();
+    broadcastRolesUpdate();
+    return { ok: true, user: toPublicUser(target, getOnlineKeys()) };
+  };
+
+  const updateAvatarColor: LocalChatService['updateAvatarColor'] = (actorKey, avatarColor) => {
+    const actor = accounts.get(normalizeUsernameKey(actorKey));
+    if (!actor || actor.banned) return { ok: false, status: 401, error: 'Sign in required.' };
+    actor.avatarColor = sanitizeRoleColor(avatarColor, actor.avatarColor);
+    persistStore();
+    broadcastPresence();
+    return { ok: true, user: toPublicUser(actor, getOnlineKeys()) };
+  };
+
   const requireAuth = (req: Request, res: Response): StoredChatAccount | null => {
     const token = extractBearerToken(req);
     const acct = verifyToken(token);
@@ -1115,6 +1280,64 @@ export function createLocalChatService(options?: { persistPath?: string | null }
       }
       res.json({ ok: true, roomId: result.roomId });
     });
+
+    app.post('/api/local-chat/roles', (req, res) => {
+      const acct = requireAuth(req, res);
+      if (!acct) return;
+      const result = saveCustomRole(acct.usernameKey, {
+        id: typeof req.body?.id === 'string' ? req.body.id : undefined,
+        name: String(req.body?.name || ''),
+        color: String(req.body?.color || '#0078D4'),
+        secondaryColor: typeof req.body?.secondaryColor === 'string' ? req.body.secondaryColor : undefined,
+        animation: sanitizeRoleAnimation(req.body?.animation),
+        icon: sanitizeRoleIcon(req.body?.icon),
+      });
+      if (!result.ok) {
+        res.status(result.status).json({ error: result.error });
+        return;
+      }
+      res.json({ role: result.role, customRoles: result.customRoles });
+    });
+
+    app.delete('/api/local-chat/roles/:id', (req, res) => {
+      const acct = requireAuth(req, res);
+      if (!acct) return;
+      const result = deleteCustomRole(acct.usernameKey, String(req.params.id || ''));
+      if (!result.ok) {
+        res.status(result.status).json({ error: result.error });
+        return;
+      }
+      res.json({ ok: true, customRoles: result.customRoles });
+    });
+
+    app.post('/api/local-chat/roles/assign', (req, res) => {
+      const acct = requireAuth(req, res);
+      if (!acct) return;
+      const roleIds = Array.isArray(req.body?.roleIds)
+        ? req.body.roleIds.map((id: unknown) => String(id || ''))
+        : [];
+      const result = assignUserCustomRoles(
+        acct.usernameKey,
+        String(req.body?.targetUsername || ''),
+        roleIds
+      );
+      if (!result.ok) {
+        res.status(result.status).json({ error: result.error });
+        return;
+      }
+      res.json({ user: result.user });
+    });
+
+    app.patch('/api/local-chat/profile/color', (req, res) => {
+      const acct = requireAuth(req, res);
+      if (!acct) return;
+      const result = updateAvatarColor(acct.usernameKey, String(req.body?.avatarColor || ''));
+      if (!result.ok) {
+        res.status(result.status).json({ error: result.error });
+        return;
+      }
+      res.json({ user: result.user });
+    });
   };
 
   const chatWss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 });
@@ -1289,6 +1512,10 @@ export function createLocalChatService(options?: { persistPath?: string | null }
     setUserBan,
     updateModerationSettings,
     clearRoomMessages,
+    saveCustomRole,
+    deleteCustomRole,
+    assignUserCustomRoles,
+    updateAvatarColor,
     mountExpressRoutes,
     handleWebSocketUpgrade,
   };

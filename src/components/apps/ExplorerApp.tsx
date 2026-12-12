@@ -778,7 +778,7 @@ export const ExplorerApp: React.FC<ExplorerAppProps> = ({
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (isRenaming || editingPath) return;
+    if (isRenaming || editingPath || typeof e.key !== 'string') return;
 
     const targetEl = e.target as HTMLElement | null;
     if (targetEl && (targetEl.tagName === 'INPUT' || targetEl.tagName === 'TEXTAREA')) {
@@ -922,12 +922,12 @@ export const ExplorerApp: React.FC<ExplorerAppProps> = ({
     setContextMenu(null);
   };
 
-  const themeBg = isDark ? 'bg-[#191a1d] text-neutral-100' : 'bg-[#ffffff] text-neutral-900';
-  const sidebarBg = isDark ? 'bg-[#1e2025]/95 border-white/[0.06]' : 'bg-[#f2f6fb]/95 border-black/[0.06]';
-  const navBarBg = isDark ? 'bg-[#282b30] border-white/[0.07]' : 'bg-[#f7fafe] border-black/[0.06]';
-  const commandBarBg = isDark ? 'bg-[#202227] border-white/[0.06]' : 'bg-[#f7fafe] border-black/[0.06]';
-  const tabStripBg = isDark ? 'bg-[#1c1e23]/92' : 'bg-[#e7eef8]/92';
-  const statusBarBg = isDark ? 'bg-[#1e2025] border-white/[0.06]' : 'bg-[#f2f6fb] border-black/[0.06]';
+  const themeBg = isDark ? 'bg-transparent text-neutral-100' : 'bg-transparent text-neutral-900';
+  const sidebarBg = isDark ? 'bg-white/[0.025] border-white/[0.06]' : 'bg-white/32 border-black/[0.06]';
+  const navBarBg = isDark ? 'bg-[#282b30]/94 border-white/[0.07]' : 'bg-[#f8fafe]/94 border-black/[0.06]';
+  const commandBarBg = isDark ? 'bg-[#202227]/90 border-white/[0.06]' : 'bg-[#f8fafe]/90 border-black/[0.06]';
+  const tabStripBg = 'bg-transparent';
+  const statusBarBg = isDark ? 'bg-white/[0.02] border-white/[0.06]' : 'bg-white/35 border-black/[0.06]';
   const cardBorder = isDark
     ? 'border-transparent hover:bg-white/[0.075] hover:border-white/[0.12] transition-[background-color,border-color] duration-100'
     : 'border-transparent hover:bg-[#e5f3ff] hover:border-[#b8dcff] transition-[background-color,border-color] duration-100';
@@ -1948,7 +1948,7 @@ export const ExplorerApp: React.FC<ExplorerAppProps> = ({
         {/* Main Content Area */}
         <div
           ref={gridContainerRef}
-          className="flex-1 p-4 overflow-y-auto"
+          className="flex-1 p-4 overflow-y-auto bg-white/95 dark:bg-[#191a1d]/95"
           onClick={() => {
             setSelectedIds([]);
             setContextMenu(null);

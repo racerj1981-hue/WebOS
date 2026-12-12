@@ -11,6 +11,7 @@
         "role": { "type": "string", "enum": ["owner", "moderator", "member"] },
         "mutedUntil": { "type": ["number", "null"], "description": "Epoch ms until unmute, 0 for indefinite, or null" },
         "banned": { "type": "boolean" },
+        "customRoleIds": { "type": "array", "items": { "type": "string" }, "description": "Assigned custom role IDs (max 8)" },
         "createdAt": { "type": "number", "description": "Account creation epoch ms" }
       },
       "required": ["username", "usernameKey", "avatarColor", "role", "mutedUntil", "banned", "createdAt"]
@@ -81,6 +82,23 @@
         "updatedAt": { "type": "number" }
       },
       "required": ["lockedRoomIds", "updatedAt"]
+    },
+    "ChatCustomRole": {
+      "title": "ChatCustomRole",
+      "description": "Custom assignable chat role with hex color, optional gradient color, badge icon, and animation effect.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "color": { "type": "string" },
+        "secondaryColor": { "type": ["string", "null"] },
+        "animation": { "type": "string", "enum": ["none", "shimmer", "rainbow", "glow", "pulse", "wave", "sparkle"] },
+        "icon": { "type": "string", "enum": ["none", "crown", "shield", "star", "zap", "flame", "sparkles", "code", "palette", "heart", "gem", "rocket"] },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": "number" },
+        "updatedAt": { "type": ["number", "null"] }
+      },
+      "required": ["id", "name", "color", "animation", "icon", "createdBy", "createdAt"]
     }
   },
   "firestore": {
@@ -107,6 +125,10 @@
     "/chat_meta/{docId}": {
       "schema": { "$ref": "#/entities/ChatModerationConfig" },
       "description": "Shared chat moderation room locks (docId: moderation)."
+    },
+    "/chat_roles/{roleId}": {
+      "schema": { "$ref": "#/entities/ChatCustomRole" },
+      "description": "Custom assignable roles with colors, icons, and live animation effects."
     }
   }
 }

@@ -243,3 +243,107 @@ test('localChatServer enforces built-in immutable Auto-Mod, hides logs/reports, 
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('localChatServer creates, assigns, persists, and cleans up custom animated roles with strict RBAC', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'win11-local-chat-roles-'));
+  const persistPath = path.join(tmpDir, 'chat-store.json');
+
+  try {
+    const svc1 = createLocalChatService({ persistPath });
+    assert.equal(svc1.register({ username: 'OwnerAlex', password: 'password123' }).ok, true);
+    assert.equal(svc1.register({ username: 'MemberSam', password: 'password123' }).ok, true);
+
+    // Regular member cannot create custom roles
+    const memberCreate = svc1.saveCustomRole('membersam', {
+      name: 'Hacker',
+      color: '#EF4444',
+      animation: 'rainbow',
+      icon: 'flame',
+    });
+    assert.equal(memberCreate.ok, false);
+    if (!memberCreate.ok) assert.equal(memberCreate.status, 403);
+
+    // Owner creates two custom roles with gradient + animations
+    const vipRes = svc1.saveCustomRole('owneralex', {
+      name: 'VIP',
+      color: '#F59E0B',
+      secondaryColor: '#EF4444',
+      animation: 'shimmer',
+      icon: 'crown',
+    });
+    assert.equal(vipRes.ok, true);
+    if (!vipRes.ok) return;
+
+    const devRes = svc1.saveCustomRole('owneralex', {
+      name: 'Developer',
+      color: '#06B6D4',
+      secondaryColor: '#3B82F6',
+      animation: 'glow',
+      icon: 'code',
+    });
+    assert.equal(devRes.ok, true);
+    if (!devRes.ok) return;
+
+    // Duplicate role name rejected with 409
+    const dupRes = svc1.saveCustomRole('owneralex', {
+      name: 'vip',
+      color: '#22C55E',
+      animation: 'pulse',
+      icon: 'star',
+    });
+    assert.equal(dupRes.ok, false);
+    if (!dupRes.ok) assert.equal(dupRes.status, 409);
+
+    // Regular member cannot assign roles
+    const badAssign = svc1.assignUserCustomRoles('membersam', 'membersam', [vipRes.role.id]);
+    assert.equal(badAssign.ok, false);
+    if (!badAssign.ok) assert.equal(badAssign.status, 403);
+
+    // Owner assigns both roles to MemberSam and VIP to self
+    const assignSam = svc1.assignUserCustomRoles('owneralex', 'membersam', [
+      vipRes.role.id,
+      devRes.role.id,
+      'nonexistent-role',
+    ]);
+    assert.equal(assignSam.ok, true);
+    if (assignSam.ok) {
+      assert.deepEqual(assignSam.user.customRoleIds, [vipRes.role.id, devRes.role.id]);
+    }
+    assert.equal(
+      svc1.assignUserCustomRoles('owneralex', 'owneralex', [vipRes.role.id]).ok,
+      true
+    );
+
+    // Any signed-in user can update their own avatar color
+    const colorRes = svc1.updateAvatarColor('membersam', '#EC4899');
+    assert.equal(colorRes.ok, true);
+    if (colorRes.ok) assert.equal(colorRes.user.avatarColor, '#EC4899');
+
+    // Restart from disk and verify custom roles + assignments + avatar color persisted
+    const svc2 = createLocalChatService({ persistPath });
+    const state2 = svc2.getStateForUser('owneralex');
+    assert.ok(state2);
+    assert.equal(state2.customRoles?.length, 2);
+    const sam2 = state2.users.find((u) => u.usernameKey === 'membersam');
+    assert.deepEqual(sam2?.customRoleIds, [vipRes.role.id, devRes.role.id]);
+    assert.equal(sam2?.avatarColor, '#EC4899');
+
+    // Deleting a role removes it from customRoles and cleans up every user's customRoleIds
+    const delRes = svc2.deleteCustomRole('owneralex', vipRes.role.id);
+    assert.equal(delRes.ok, true);
+    const stateAfterDel = svc2.getStateForUser('owneralex');
+    assert.ok(stateAfterDel);
+    assert.equal(stateAfterDel.customRoles?.length, 1);
+    assert.deepEqual(
+      stateAfterDel.users.find((u) => u.usernameKey === 'membersam')?.customRoleIds,
+      [devRes.role.id]
+    );
+    assert.deepEqual(
+      stateAfterDel.users.find((u) => u.usernameKey === 'owneralex')?.customRoleIds,
+      []
+    );
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+

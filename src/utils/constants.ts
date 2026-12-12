@@ -114,6 +114,11 @@ export const DEFAULT_SETTINGS: SystemSettings = {
   proxyEnabled: false,
   proxyAddress: '',
   bluetoothEnabled: true,
+  bluetoothDevices: {
+    mouse: true,
+    headphones: true,
+    controller: false,
+  },
   mousePrimaryButton: 'left',
   mouseSpeed: 10,
   touchpadTapToClick: true,
@@ -145,6 +150,7 @@ export const DEFAULT_SETTINGS: SystemSettings = {
   findMyDevice: true,
   autoUpdatesEnabled: true,
   updatesPausedUntil: null,
+  lastUpdateCheckTime: '',
   activeHoursStart: '08:00',
   activeHoursEnd: '17:00',
 };

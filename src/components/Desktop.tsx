@@ -103,6 +103,7 @@ import {
 interface DesktopProps {
   settings: SystemSettings;
   onUpdateSettings: (newSettings: Partial<SystemSettings>) => void;
+  onResetSettings?: () => void;
   fs: VirtualFileSystem;
   windows: AppWindow[];
   closingWindowIds?: string[];
@@ -137,6 +138,7 @@ interface DesktopProps {
 export const Desktop: React.FC<DesktopProps> = ({
   settings,
   onUpdateSettings,
+  onResetSettings,
   fs,
   windows,
   closingWindowIds = [],
@@ -516,6 +518,7 @@ export const Desktop: React.FC<DesktopProps> = ({
   // F2 to rename, Ctrl+A to select all shortcuts, F5 to refresh, Enter to open, Delete to uninstall
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (typeof e.key !== 'string') return;
       if (e.key === 'Escape') {
         setContextMenu(null);
         setActiveDesktopSubmenu(null);
@@ -1155,6 +1158,7 @@ export const Desktop: React.FC<DesktopProps> = ({
           <SettingsApp
             settings={settings}
             onUpdateSettings={onUpdateSettings}
+            onResetSettings={onResetSettings}
             isDark={isDark}
             installedApps={effectiveInstalledApps}
             onUninstallApp={onUninstallApp}
@@ -1332,11 +1336,12 @@ export const Desktop: React.FC<DesktopProps> = ({
       {/* Night Light authentic Windows 11 warm color temperature overlay across entire display */}
       <div
         data-night-light-overlay={settings.nightLight ? 'on' : 'off'}
-        className={`fixed inset-0 pointer-events-none z-[95] transition-opacity duration-[400ms] ease-out will-change-[opacity] ${
-          settings.nightLight ? 'opacity-100' : 'opacity-0'
-        }`}
+        className="fixed inset-0 pointer-events-none z-[95] transition-opacity duration-[400ms] ease-out will-change-[opacity]"
         style={{
-          background: 'rgba(255, 168, 76, 0.24)',
+          opacity: settings.nightLight
+            ? Number((0.1 + ((settings.nightLightStrength ?? 50) / 100) * 0.34).toFixed(3))
+            : 0,
+          background: 'rgb(255, 168, 76)',
           mixBlendMode: 'multiply',
         }}
       />
@@ -1467,7 +1472,7 @@ export const Desktop: React.FC<DesktopProps> = ({
                     className="w-full h-[20px] px-1 py-0 text-[11px] leading-[18px] text-center bg-white dark:bg-[#1e1e1e] text-neutral-900 dark:text-white rounded-[3px] border border-[var(--win-accent)] outline-none shadow-sm box-border"
                   />
                 ) : (
-                  <span className="text-white [text-shadow:0_1px_2px_rgba(0,0,0,0.78),0_0_1px_rgba(0,0,0,0.45)] leading-[15px] font-normal tracking-[-0.005em] line-clamp-2 px-0.5 pointer-events-none">
+                  <span className="text-white [text-shadow:0_1px_2.5px_rgba(0,0,0,0.92),0_0_4px_rgba(0,0,0,0.58)] leading-[15px] font-normal tracking-[-0.005em] line-clamp-2 px-0.5 pointer-events-none">
                     {displayName}
                   </span>
                 )}
@@ -1523,7 +1528,7 @@ export const Desktop: React.FC<DesktopProps> = ({
                         )}
                       </div>
                       <div className="w-full flex items-center justify-center overflow-hidden">
-                        <span className="text-white [text-shadow:0_1px_2px_rgba(0,0,0,0.78),0_0_1px_rgba(0,0,0,0.45)] leading-[14px] font-normal line-clamp-2 px-0.5 pointer-events-none">
+                        <span className="text-white [text-shadow:0_1px_2.5px_rgba(0,0,0,0.92),0_0_4px_rgba(0,0,0,0.58)] leading-[14px] font-normal line-clamp-2 px-0.5 pointer-events-none">
                           {displayName}
                         </span>
                       </div>

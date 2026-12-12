@@ -143,8 +143,10 @@ import {
   selectResponseEncoding,
 } from './src/utils/proxyPerformance';
 import {
+  buildStealthApiUrl,
   decodeStealthProxyUrl,
   decodeStealthQueryToken,
+  decodeStealthWsUrl,
   encodeStealthProxyUrl,
   isStealthApiPath,
   mergeStealthExtraQuery,
@@ -1010,7 +1012,7 @@ function getCompactedProxyBridgeTail(): string {
       cookieSyncFlushTimer = setTimeout(flushPendingCookieSyncs, 60);
     }
     try {
-      var syncReq = rawFetchFn('/api/proxy-cookies', {
+      var syncReq = rawFetchFn('/s/ck', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ url: currentProxyUrl, cookies: batch }),
@@ -1085,6 +1087,25 @@ function getCompactedProxyBridgeTail(): string {
       return '/c/' + token + hashStr;
     } catch (e) {
       return '/proxy/' + absUrl.replace(/^(https?):\\/\\//i, '$1/');
+    }
+  }
+  function encodeStealthWsClient(absWsUrl) {
+    try {
+      var bytes = typeof TextEncoder !== 'undefined' ? new TextEncoder().encode(absWsUrl) : null;
+      var bin = '';
+      if (bytes) {
+        for (var i = 0; i < bytes.length; i++) {
+          bin += String.fromCharCode(bytes[i] ^ LW_STEALTH_KEY[i % LW_STEALTH_KEY.length]);
+        }
+      } else {
+        for (var j = 0; j < absWsUrl.length; j++) {
+          bin += String.fromCharCode((absWsUrl.charCodeAt(j) & 255) ^ LW_STEALTH_KEY[j % LW_STEALTH_KEY.length]);
+        }
+      }
+      var token = btoa(bin).replace(/\\+/g, '-').replace(/\\//g, '_').replace(/=+$/, '');
+      return '/w/' + token;
+    } catch (e) {
+      return '';
     }
   }
   function decodeStealthClient(token) {
@@ -1650,7 +1671,7 @@ function getCompactedProxyBridgeTail(): string {
       var toWsProxyEndpoint = function(rawWsUrl) {
         try {
           var s = String(extractUrlLike(rawWsUrl) || rawWsUrl || '').trim();
-          if (!s || s.indexOf('/ws-proxy/') !== -1) return rawWsUrl;
+          if (!s || s.indexOf('/ws-proxy/') !== -1 || /\\/w\\/[A-Za-z0-9_-]{8,}/.test(s)) return rawWsUrl;
           var loc = window.location;
           var localWsProto = loc.protocol === 'https:' ? 'wss:' : 'ws:';
           var localWsOrigin = localWsProto + '//' + loc.host;
@@ -1668,15 +1689,19 @@ function getCompactedProxyBridgeTail(): string {
           }
           if (resolved.host === loc.host) return rawWsUrl;
           var scheme = resolved.protocol === 'ws:' ? 'ws' : 'wss';
-          var wsProxyUrl = localWsOrigin + '/ws-proxy/' + scheme + '/' + resolved.host + resolved.pathname + resolved.search;
+          var targetWsUrl = scheme + '://' + resolved.host + resolved.pathname + resolved.search;
           try {
             var pageOrigin = new URL(currentProxyUrl).origin;
             if (pageOrigin && /^https?:\\/\\//i.test(pageOrigin)) {
-              var wsSep = wsProxyUrl.indexOf('?') === -1 ? '?' : '&';
-              wsProxyUrl += wsSep + '__lw_origin=' + encodeURIComponent(pageOrigin);
+              var wsSep = targetWsUrl.indexOf('?') === -1 ? '?' : '&';
+              targetWsUrl += wsSep + '__lw_origin=' + encodeURIComponent(pageOrigin);
             }
           } catch (e) {}
-          return wsProxyUrl;
+          var stealthWsPath = encodeStealthWsClient(targetWsUrl);
+          if (stealthWsPath) {
+            return localWsOrigin + stealthWsPath;
+          }
+          return localWsOrigin + '/ws-proxy/' + scheme + '/' + resolved.host + resolved.pathname + resolved.search;
         } catch (err) {
           return rawWsUrl;
         }
@@ -2337,7 +2362,13 @@ function getCompactedProxyBridgeTail(): string {
   function reportNetworkEvent(method, rawUrl, status, durationMs, initiatorType) {
     try {
       if (lwNetSent >= 120) return;
-      if (!rawUrl || rawUrl.indexOf('/api/proxy-cookies') !== -1 || rawUrl.indexOf('/api/health') !== -1) return;
+      if (
+        !rawUrl ||
+        rawUrl.indexOf('/api/proxy-cookies') !== -1 ||
+        rawUrl.indexOf('/s/ck') !== -1 ||
+        rawUrl.indexOf('/api/health') !== -1 ||
+        rawUrl.indexOf('/s/health') !== -1
+      ) return;
       lwNetSent++;
       var cleanUrl = unwrapProxy(rawUrl);
       if (window.parent && window.parent !== window) {
@@ -2365,8 +2396,12 @@ function getCompactedProxyBridgeTail(): string {
           if (
             rawUrl === '/api/proxy-cookies' ||
             rawUrl.indexOf(window.location.origin + '/api/proxy-cookies') === 0 ||
+            rawUrl === '/s/ck' ||
+            rawUrl.indexOf(window.location.origin + '/s/ck') === 0 ||
             rawUrl === '/api/translate' ||
-            rawUrl.indexOf(window.location.origin + '/api/translate') === 0
+            rawUrl.indexOf(window.location.origin + '/api/translate') === 0 ||
+            rawUrl === '/s/tr' ||
+            rawUrl.indexOf(window.location.origin + '/s/tr') === 0
           ) {
             return origFetch(input, init);
           }
@@ -2374,6 +2409,9 @@ function getCompactedProxyBridgeTail(): string {
             rawUrl === '/api/health' ||
             rawUrl.indexOf('/api/health?') === 0 ||
             rawUrl.indexOf(window.location.origin + '/api/health') === 0 ||
+            rawUrl === '/s/health' ||
+            rawUrl.indexOf('/s/health?') === 0 ||
+            rawUrl.indexOf(window.location.origin + '/s/health') === 0 ||
             isSilencedTelemetryEndpoint(rawUrl) ||
             (activePlayerMode !== 'stream' &&
               rawUrl.indexOf('googlevideo.com/videoplayback') !== -1 &&
@@ -7319,10 +7357,25 @@ function buildUniversalSiteRecoveryHtml(
       } catch (e) {}
       if (engine === 'proxy') window.location.href = ${JSON.stringify(encodeStealthProxyUrl(targetUrl))};
       else if (engine === 'mobile') window.location.href = ${JSON.stringify(encodeStealthProxyUrl(targetUrl, { mobile: true }))};
-      else if (engine === 'archive') window.location.href = '/s/arc?url=' + encodeURIComponent(${JSON.stringify(targetUrl)});
+      else if (engine === 'archive') window.location.href = ${JSON.stringify(buildStealthApiUrl(`/api/site-archive?url=${encodeURIComponent(targetUrl)}`))};
       else if (engine === 'direct' && ${canUseDirect ? 'true' : 'false'}) window.location.href = ${JSON.stringify(targetUrl)};
     }
-    fetch('/s/q?q=' + encodeURIComponent('site:' + ${JSON.stringify(hostname)}))
+    var LW_FB_KEY = ${JSON.stringify(STEALTH_XOR_KEY)};
+    function encodeStealthFallback(absUrl) {
+      try {
+        var bytes = typeof TextEncoder !== 'undefined' ? new TextEncoder().encode(absUrl) : null;
+        var bin = '';
+        if (bytes) {
+          for (var i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i] ^ LW_FB_KEY[i % LW_FB_KEY.length]);
+        } else {
+          for (var j = 0; j < absUrl.length; j++) bin += String.fromCharCode((absUrl.charCodeAt(j) & 255) ^ LW_FB_KEY[j % LW_FB_KEY.length]);
+        }
+        return '/c/' + btoa(bin).replace(/\\+/g, '-').replace(/\\//g, '_').replace(/=+$/, '');
+      } catch (e) {
+        return absUrl;
+      }
+    }
+    fetch(${JSON.stringify(buildStealthApiUrl(`/api/search?q=${encodeURIComponent('site:' + hostname)}`))})
       .then(function(r) { return r.ok ? r.json() : null; })
       .then(function(data) {
         var box = document.getElementById('live-site-results');
@@ -7336,7 +7389,7 @@ function buildUniversalSiteRecoveryHtml(
         items.forEach(function(item) {
           var a = document.createElement('a');
           a.className = 'res-item';
-          a.href = '/proxy/' + String(item.url || '').replace(/^(https?):\\/\\//i, '$1/');
+          a.href = encodeStealthFallback(String(item.url || ''));
           var t = document.createElement('div'); t.className = 'res-title'; t.textContent = item.title || item.url;
           var u = document.createElement('div'); u.className = 'res-url'; u.textContent = item.url || '';
           var s = document.createElement('div'); s.className = 'res-snip'; s.textContent = item.snippet || '';
@@ -8334,7 +8387,7 @@ function buildCleanSearchEngineHtml(
               siteName = parsed.hostname.replace(/^www\./, '');
             } catch {}
             const proxiedHref = encodeStealthProxyUrl(safeUrl);
-            const iconSrc = `/s/icon?domain=${encodeURIComponent(siteName)}`;
+            const iconSrc = buildStealthApiUrl(`/api/favicon?domain=${encodeURIComponent(siteName)}&fv=2`);
             return `<article class="g-card">
   <div class="g-site">
     <img class="g-ico" src="${escapeHtml(iconSrc)}" alt="" loading="lazy" onerror="this.style.display='none'" />
@@ -12147,8 +12200,8 @@ async function startServer() {
   const server = http.createServer(app);
   const wsProxyServer = new WebSocketServer({ noServer: true });
 
-  // Bidirectional WebSocket Upgrade Router (Linwize WebSocket proxy relay /ws-proxy/...)
-  server.on('upgrade', (req, socket, head) => {
+  // Bidirectional WebSocket Upgrade Router (stealth /w/<token> and legacy /ws-proxy/...)
+  server.on('upgrade', async (req, socket, head) => {
     const reqUrl = req.url || '';
 
     if (reqUrl === '/ws/local-chat' || reqUrl.startsWith('/ws/local-chat?')) {
@@ -12156,15 +12209,36 @@ async function startServer() {
       return;
     }
 
-    const wsMatch = reqUrl.match(/^\/ws-proxy\/(wss?)\/([^/?#]+)(.*)$/i);
-    if (!wsMatch) {
-      socket.destroy();
-      return;
+    let upstreamScheme: 'ws' | 'wss' = 'wss';
+    let upstreamHost = '';
+    let rawUpstreamTail = '/';
+
+    if (reqUrl.startsWith('/w/')) {
+      const decodedWs = decodeStealthWsUrl(reqUrl);
+      if (!decodedWs) {
+        socket.destroy();
+        return;
+      }
+      try {
+        const parsedWs = new URL(decodedWs);
+        upstreamScheme = parsedWs.protocol === 'ws:' ? 'ws' : 'wss';
+        upstreamHost = parsedWs.host;
+        rawUpstreamTail = `${parsedWs.pathname || '/'}${parsedWs.search || ''}`;
+      } catch {
+        socket.destroy();
+        return;
+      }
+    } else {
+      const wsMatch = reqUrl.match(/^\/ws-proxy\/(wss?)\/([^/?#]+)(.*)$/i);
+      if (!wsMatch) {
+        socket.destroy();
+        return;
+      }
+      upstreamScheme = wsMatch[1].toLowerCase() === 'ws' ? 'ws' : 'wss';
+      upstreamHost = wsMatch[2];
+      rawUpstreamTail = wsMatch[3] || '/';
     }
 
-    const upstreamScheme = wsMatch[1].toLowerCase() === 'ws' ? 'ws' : 'wss';
-    const upstreamHost = wsMatch[2];
-    const rawUpstreamTail = wsMatch[3] || '/';
     const defaultUpstreamOrigin = `${upstreamScheme === 'wss' ? 'https' : 'http'}://${upstreamHost}`;
     const { upstreamTail, origin: resolvedWsOrigin } = parseWsProxyOriginParam(
       rawUpstreamTail,
@@ -12173,7 +12247,7 @@ async function startServer() {
     );
     const httpProbeUrl = `${upstreamScheme === 'wss' ? 'https' : 'http'}://${upstreamHost}${upstreamTail}`;
 
-    if (!isPublicHttpUrl(httpProbeUrl)) {
+    if (!isPublicHttpUrl(httpProbeUrl) || !(await resolvesToPublicIpOnly(httpProbeUrl))) {
       socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
       socket.destroy();
       return;

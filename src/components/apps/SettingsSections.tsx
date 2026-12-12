@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Bluetooth,
   Check,
@@ -120,6 +120,10 @@ export const NetworkSettingsSection: React.FC<SectionProps> = ({
   const airplaneOn = Boolean(settings.airplaneMode);
   const currentSsid = settings.wifiNetworkName || 'Home-WiFi-5G';
   const [proxyDraft, setProxyDraft] = useState(settings.proxyAddress || 'http://127.0.0.1:8080');
+
+  useEffect(() => {
+    setProxyDraft(settings.proxyAddress || 'http://127.0.0.1:8080');
+  }, [settings.proxyAddress]);
 
   return (
     <div className="flex flex-col gap-5" data-testid="settings-network-section">
@@ -301,16 +305,23 @@ export const BluetoothDevicesSection: React.FC<SectionProps> = ({
   cardBg,
 }) => {
   const btOn = settings.bluetoothEnabled !== false && !settings.airplaneMode;
-  const [pairedDevices, setPairedDevices] = useState([
-    { id: 'mouse', name: 'Surface Precision Mouse', type: 'Input', battery: '86%', connected: true },
-    { id: 'headphones', name: 'Studio Wireless Headphones', type: 'Audio', battery: '74%', connected: true },
-    { id: 'controller', name: 'Xbox Wireless Controller', type: 'Gaming', battery: '92%', connected: false },
-  ]);
+  const btMap = settings.bluetoothDevices || {};
+  const pairedDevices = [
+    { id: 'mouse', name: 'Surface Precision Mouse', type: 'Input', battery: '86%', connected: btMap.mouse !== false },
+    { id: 'headphones', name: 'Studio Wireless Headphones', type: 'Audio', battery: '74%', connected: btMap.headphones !== false },
+    { id: 'controller', name: 'Xbox Wireless Controller', type: 'Gaming', battery: '92%', connected: Boolean(btMap.controller) },
+  ];
 
   const toggleDevice = (id: string) => {
-    setPairedDevices((prev) =>
-      prev.map((d) => (d.id === id ? { ...d, connected: !d.connected } : d))
-    );
+    const current = pairedDevices.find((d) => d.id === id)?.connected ?? false;
+    onUpdateSettings({
+      bluetoothDevices: {
+        mouse: btMap.mouse !== false,
+        headphones: btMap.headphones !== false,
+        controller: Boolean(btMap.controller),
+        [id]: !current,
+      },
+    });
   };
 
   return (
@@ -440,6 +451,12 @@ export const EditableAccountsSection: React.FC<SectionProps> = ({
   const [editingPin, setEditingPin] = useState(false);
   const [pinDraft, setPinDraft] = useState(settings.lockPin || '1234');
   const [pinSavedMsg, setPinSavedMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    setNameDraft(settings.accountName || 'User');
+    setEmailDraft(settings.accountEmail || 'user@windows11.local');
+    setPinDraft(settings.lockPin || '1234');
+  }, [settings.accountName, settings.accountEmail, settings.lockPin]);
 
   const handleSaveProfile = (e: React.FormEvent) => {
     e.preventDefault();

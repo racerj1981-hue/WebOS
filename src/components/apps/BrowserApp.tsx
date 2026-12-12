@@ -147,6 +147,7 @@ import {
   setBackendConnectionState,
   subscribeBackendAvailability,
 } from '../../utils/githubHosting';
+import { encodeStealthProxyUrl } from '../../utils/stealthTransport';
 import { fetchServerlessSuggestions } from '../../utils/serverlessWeb';
 import {
   isDownloadableUrl,
@@ -461,7 +462,15 @@ export const BrowserApp: React.FC<{
     } catch {}
     return initialProfile.searchEngine ?? 'Google';
   });
-  const [cloakPresetId, setCloakPresetId] = useState<TabCloakPreset['id']>('off');
+  const [cloakPresetId, setCloakPresetId] = useState<TabCloakPreset['id']>(() => {
+    try {
+      const saved = localStorage.getItem('win11_tab_cloak_v1') as TabCloakPreset['id'] | null;
+      if (saved && TAB_CLOAK_PRESETS.some((p) => p.id === saved)) {
+        return saved;
+      }
+    } catch {}
+    return 'off';
+  });
   const [quickProxyUrl, setQuickProxyUrl] = useState<string>('');
   const [tabSearchQuery, setTabSearchQuery] = useState<string>('');
   const [showTabSearchPopover, setShowTabSearchPopover] = useState<boolean>(false);
@@ -761,8 +770,11 @@ export const BrowserApp: React.FC<{
     handleSwitchProfile(created);
   };
 
-  // Tab Cloak: disguise host browser document.title & favicon from screen monitors
+  // Tab Cloak: persist selection & disguise host browser document.title & favicon from screen monitors
   useEffect(() => {
+    try {
+      localStorage.setItem('win11_tab_cloak_v1', cloakPresetId);
+    } catch {}
     document.title = activeCloakPreset.pageTitle;
     let iconLink = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
     const originalHref = iconLink?.getAttribute('href') || '';
@@ -845,8 +857,7 @@ export const BrowserApp: React.FC<{
         let contentType = res.headers.get('content-type') || '';
         if (!res.ok || !contentType.includes('application/json')) {
           for (const fallbackUrl of [
-            resolveBackendUrl('/api/linwize-config'),
-            resolveBackendUrl('/api/health'),
+            resolveStealthBackendUrl('/api/health'),
           ]) {
             try {
               const directRes = await fetch(fallbackUrl, {
@@ -1952,7 +1963,7 @@ export const BrowserApp: React.FC<{
 
     window.addEventListener('message', handleMessage);
     const onWindowKeyDown = (e: KeyboardEvent) => {
-      if (e.defaultPrevented) return;
+      if (e.defaultPrevented || typeof e.key !== 'string') return;
       const rootEl = browserRootRef.current;
       if (!viewportRef.current || !rootEl || rootEl.offsetParent === null) return;
       const targetEl = e.target as HTMLElement | null;
@@ -2564,7 +2575,7 @@ export const BrowserApp: React.FC<{
           if (liveHtml && liveHtml.length > 100) {
             fileContent = liveHtml;
           } else {
-            const resp = await fetch(resolveBackendUrl(toLinwizeProxyPath(activeTab.url)));
+            const resp = await fetch(resolveBackendUrl(encodeStealthProxyUrl(activeTab.url)));
             if (resp.ok) {
               fileContent = await resp.text();
             }
@@ -2648,6 +2659,8 @@ export const BrowserApp: React.FC<{
     altKey?: boolean;
     preventDefault?: () => void;
   }) => {
+    if (typeof ev.key !== 'string') return;
+    if (typeof ev.key !== 'string') return;
     const mod = Boolean(ev.ctrlKey || ev.metaKey);
     const lower = ev.key.toLowerCase();
     if (ev.key === 'Escape' && webContextMenu) {
@@ -3841,7 +3854,7 @@ export const BrowserApp: React.FC<{
                               onClick={async () => {
                                 setShowEngineMenu(false);
                                 try {
-                                  const res = await fetch(resolveBackendUrl(toLinwizeProxyPath(activeTab.url)));
+                                  const res = await fetch(resolveBackendUrl(encodeStealthProxyUrl(activeTab.url)));
                                   const html = await res.text();
                                   const fileName = buildDownloadFilename(
                                     activeTab.url,
@@ -7228,7 +7241,7 @@ export const BrowserApp: React.FC<{
         return (
           <ChromePipMiniWindow
             tab={pipTab}
-            proxySrc={resolveBackendUrl(toLinwizeProxyPath(pipTab.url))}
+            proxySrc={resolveBackendUrl(encodeStealthProxyUrl(pipTab.url))}
             isDark={isDarkTheme}
             onReturnToTab={() => {
               setActiveTabId(pipTab.id);

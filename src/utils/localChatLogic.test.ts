@@ -295,3 +295,93 @@ test('edit/delete permissions, role hierarchy, mute status, and blocked words fi
   assert.equal(onlineAfterClose.has('sam'), false);
 });
 
+test('custom roles validation, color/animation/icon sanitization, permissions, and resolution work reliably', async () => {
+  const logic = await import('./localChatLogic');
+
+  // Role management permissions
+  assert.equal(logic.canManageCustomRoles('owner'), true);
+  assert.equal(logic.canManageCustomRoles('moderator'), true);
+  assert.equal(logic.canManageCustomRoles('member'), false);
+
+  // Color, animation, and icon sanitization
+  assert.equal(logic.sanitizeRoleColor('#ff00aa'), '#FF00AA');
+  assert.equal(logic.sanitizeRoleColor('not-a-color'), logic.CHAT_ROLE_COLOR_PRESETS[0]);
+  assert.equal(logic.sanitizeOptionalRoleColor('#00ff88'), '#00FF88');
+  assert.equal(logic.sanitizeOptionalRoleColor(''), undefined);
+  assert.equal(logic.sanitizeOptionalRoleColor('rgb(1,2,3)'), undefined);
+  assert.equal(logic.sanitizeRoleAnimation('shimmer'), 'shimmer');
+  assert.equal(logic.sanitizeRoleAnimation('invalid-anim'), 'none');
+  assert.equal(logic.sanitizeRoleIcon('crown'), 'crown');
+  assert.equal(logic.sanitizeRoleIcon('unknown-icon'), 'none');
+
+  // Input validation (including built-in Auto-Mod rejection)
+  const validRole = logic.validateCustomRoleInput({
+    name: '  VIP Legend  ',
+    color: '#7c3aed',
+    secondaryColor: '#ec4899',
+    animation: 'rainbow',
+    icon: 'crown',
+  });
+  assert.equal(validRole.ok, true);
+  if (validRole.ok) {
+    assert.equal(validRole.name, 'VIP Legend');
+    assert.equal(validRole.color, '#7C3AED');
+    assert.equal(validRole.secondaryColor, '#EC4899');
+    assert.equal(validRole.animation, 'rainbow');
+    assert.equal(validRole.icon, 'crown');
+  }
+
+  assert.equal(logic.validateCustomRoleInput({ name: '   ' }).ok, false);
+  assert.equal(logic.validateCustomRoleInput({ name: 'a'.repeat(25) }).ok, false);
+  assert.equal(logic.validateCustomRoleInput({ name: 'bullshit' }).ok, false);
+
+  // Deduplication and max cap on assigned role IDs
+  const customRoles = [
+    {
+      id: 'role_vip',
+      name: 'VIP',
+      color: '#F59E0B',
+      secondaryColor: '#EF4444',
+      animation: 'shimmer' as const,
+      icon: 'crown' as const,
+      createdBy: 'alex',
+      createdAt: 100,
+    },
+    {
+      id: 'role_dev',
+      name: 'Developer',
+      color: '#06B6D4',
+      animation: 'glow' as const,
+      icon: 'code' as const,
+      createdBy: 'alex',
+      createdAt: 200,
+    },
+  ];
+  assert.deepEqual(
+    logic.sanitizeCustomRoleIds(['role_vip', 'role_vip', 'missing', 'role_dev'], customRoles),
+    ['role_vip', 'role_dev']
+  );
+
+  const resolved = logic.resolveUserCustomRoles(
+    { customRoleIds: ['role_dev', 'role_vip'] },
+    customRoles
+  );
+  assert.deepEqual(
+    resolved.map((r) => r.id),
+    ['role_dev', 'role_vip']
+  );
+  assert.equal(logic.resolvePrimaryCustomRole({ customRoleIds: ['role_dev', 'role_vip'] }, customRoles)?.id, 'role_dev');
+  assert.equal(logic.resolvePrimaryCustomRole({ customRoleIds: [] }, customRoles), null);
+
+  // Animation class mapping
+  assert.equal(logic.getRoleBadgeAnimationClass('shimmer'), 'chat-role-badge-shimmer');
+  assert.equal(logic.getRoleNameAnimationClass('rainbow'), 'chat-role-name-rainbow');
+  assert.equal(logic.getRoleBadgeAnimationClass('none'), '');
+  assert.equal(logic.getRoleNameAnimationClass('none'), '');
+
+  // Date divider formatting
+  const now = new Date('2026-06-15T15:00:00Z').getTime();
+  assert.equal(logic.formatChatDateDivider(now - 30_000, now), 'Today');
+  assert.equal(logic.formatChatDateDivider(now - 24 * 60 * 60 * 1000, now), 'Yesterday');
+});
+

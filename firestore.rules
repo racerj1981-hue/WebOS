@@ -30,7 +30,8 @@ service cloud.firestore {
     function isValidAccountCreate(usernameKey) {
       let d = request.resource.data;
       return isValidUsernameKey(usernameKey)
-        && d.keys().hasOnly(['username', 'usernameKey', 'avatarColor', 'role', 'mutedUntil', 'banned', 'createdAt'])
+        && d.keys().hasOnly(['username', 'usernameKey', 'avatarColor', 'role', 'mutedUntil', 'banned', 'createdAt', 'customRoleIds'])
+        && d.keys().hasAll(['username', 'usernameKey', 'avatarColor', 'role', 'mutedUntil', 'banned', 'createdAt'])
         && d.username is string
         && d.username.size() >= 3
         && d.username.size() <= 24
@@ -41,7 +42,8 @@ service cloud.firestore {
         && d.banned is bool
         && d.banned == false
         && d.createdAt is int
-        && d.createdAt > 1600000000000;
+        && d.createdAt > 1600000000000
+        && (!('customRoleIds' in d) || (d.customRoleIds is list && d.customRoleIds.size() == 0));
     }
 
     function isValidAccountModerationUpdate() {
@@ -52,6 +54,42 @@ service cloud.firestore {
         && resource.data.role != 'owner'
         && (d.mutedUntil == null || (d.mutedUntil is int && d.mutedUntil >= 0))
         && d.banned is bool;
+    }
+
+    function isValidAccountCustomRolesUpdate() {
+      let d = request.resource.data;
+      let diff = d.diff(resource.data);
+      return diff.affectedKeys().hasOnly(['customRoleIds'])
+        && d.customRoleIds is list
+        && d.customRoleIds.size() <= 8;
+    }
+
+    function isValidAccountAvatarUpdate() {
+      let d = request.resource.data;
+      let diff = d.diff(resource.data);
+      return diff.affectedKeys().hasOnly(['avatarColor'])
+        && isValidHexColor(d.avatarColor);
+    }
+
+    function isValidCustomRoleWrite(roleId) {
+      let d = request.resource.data;
+      return isValidDocId(roleId)
+        && d.keys().hasOnly(['id', 'name', 'color', 'secondaryColor', 'animation', 'icon', 'createdBy', 'createdAt', 'updatedAt'])
+        && d.keys().hasAll(['id', 'name', 'color', 'animation', 'icon', 'createdBy', 'createdAt'])
+        && d.id == roleId
+        && d.name is string
+        && d.name.size() >= 1
+        && d.name.size() <= 24
+        && isValidHexColor(d.color)
+        && (!('secondaryColor' in d) || d.secondaryColor == null || isValidHexColor(d.secondaryColor))
+        && d.animation in ['none', 'shimmer', 'rainbow', 'glow', 'pulse', 'wave', 'sparkle']
+        && d.icon in ['none', 'crown', 'shield', 'star', 'zap', 'flame', 'sparkles', 'code', 'palette', 'heart', 'gem', 'rocket']
+        && d.createdBy is string
+        && d.createdBy.size() >= 2
+        && d.createdBy.size() <= 32
+        && d.createdAt is int
+        && d.createdAt > 1600000000000
+        && (!('updatedAt' in d) || d.updatedAt == null || (d.updatedAt is int && d.updatedAt >= d.createdAt));
     }
 
     function isValidCredentialCreate(usernameKey) {
@@ -157,7 +195,9 @@ service cloud.firestore {
       allow get: if isValidUsernameKey(usernameKey);
       allow list: if request.query.limit != null && request.query.limit <= 300;
       allow create: if isValidAccountCreate(usernameKey);
-      allow update: if isValidAccountModerationUpdate();
+      allow update: if isValidAccountModerationUpdate()
+        || isValidAccountCustomRolesUpdate()
+        || isValidAccountAvatarUpdate();
       allow delete: if false;
     }
 
@@ -200,6 +240,14 @@ service cloud.firestore {
       allow list: if false;
       allow create, update: if isValidModerationWrite(docId);
       allow delete: if false;
+    }
+
+    // Custom assignable chat roles with colors, icons, and animations
+    match /chat_roles/{roleId} {
+      allow get: if isValidDocId(roleId);
+      allow list: if request.query.limit != null && request.query.limit <= 50;
+      allow create, update: if isValidCustomRoleWrite(roleId);
+      allow delete: if isValidDocId(roleId);
     }
 
     // Connection probe doc (read-only)

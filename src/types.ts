@@ -128,6 +128,7 @@ export interface SystemSettings {
   proxyEnabled?: boolean;
   proxyAddress?: string;
   bluetoothEnabled?: boolean;
+  bluetoothDevices?: Record<string, boolean>;
   mousePrimaryButton?: 'left' | 'right';
   mouseSpeed?: number;
   touchpadTapToClick?: boolean;
@@ -154,6 +155,7 @@ export interface SystemSettings {
   findMyDevice?: boolean;
   autoUpdatesEnabled?: boolean;
   updatesPausedUntil?: string | null;
+  lastUpdateCheckTime?: string;
   activeHoursStart?: string;
   activeHoursEnd?: string;
 }

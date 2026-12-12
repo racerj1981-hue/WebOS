@@ -366,6 +366,7 @@ export const NotepadApp: React.FC<NotepadAppProps> = ({
   };
 
   const handleEditorShortcut = (e: React.KeyboardEvent) => {
+    if (typeof e.key !== 'string') return;
     if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 's') {
       e.preventDefault();
       setSaveAsDialog({
@@ -425,8 +426,8 @@ export const NotepadApp: React.FC<NotepadAppProps> = ({
   const charsCount = effectiveActiveTab.content.length;
   const computedFontSize = Math.round((fontSizePx * zoom) / 100);
 
-  const chromeBg = isDark ? 'bg-[#202020] text-neutral-100' : 'bg-[#f3f3f3] text-neutral-900';
-  const canvasBg = isDark ? 'bg-[#272727] text-neutral-100' : 'bg-[#ffffff] text-neutral-900';
+  const chromeBg = isDark ? 'bg-transparent text-neutral-100' : 'bg-transparent text-neutral-900';
+  const canvasBg = isDark ? 'bg-[#272727]/96 text-neutral-100' : 'bg-[#ffffff]/96 text-neutral-900';
   const menuPanelBg = isDark
     ? 'bg-[#2c2c2c] border-white/[0.12] text-neutral-100'
     : 'bg-[#fcfcfc] border-black/[0.1] text-neutral-800';
@@ -445,7 +446,7 @@ export const NotepadApp: React.FC<NotepadAppProps> = ({
     <div
       data-testid="win11-notepad-app"
       onKeyDown={handleEditorShortcut}
-      className={`flex flex-col h-full w-full select-none text-xs font-sans relative ${canvasBg}`}
+      className={`flex flex-col h-full w-full select-none text-xs font-sans relative ${chromeBg}`}
     >
       {/* Windows 11 23H2 Integrated Mica Titlebar + Tab Strip */}
       <div
