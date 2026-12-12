@@ -147,11 +147,11 @@ export const CalendarFlyout: React.FC<CalendarFlyoutProps> = ({
     : 'win11-acrylic border-black/[0.085] text-neutral-900 shadow-[0_22px_52px_-12px_rgba(0,0,0,0.20)]';
 
   const headerSolidBg = isDark
-    ? 'win11-flyout-footer bg-black/[0.22] border-white/[0.07]'
-    : 'win11-flyout-footer bg-black/[0.03] border-black/[0.065]';
+    ? 'win11-flyout-footer border-white/[0.07]'
+    : 'win11-flyout-footer border-black/[0.065]';
   const footerSolidBg = isDark
-    ? 'win11-flyout-footer bg-black/[0.22] border-white/[0.07]'
-    : 'win11-flyout-footer bg-black/[0.03] border-black/[0.065]';
+    ? 'win11-flyout-footer border-white/[0.07]'
+    : 'win11-flyout-footer border-black/[0.065]';
   const accentFill = isDark ? '#60CDFF' : 'var(--win-accent)';
   const accentTextClass = isDark ? 'text-[#111111]' : 'text-white';
 

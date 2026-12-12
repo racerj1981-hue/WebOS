@@ -28,6 +28,8 @@ import {
   MAX_CHAT_ROOMS,
   MAX_CUSTOM_ROLES,
   MAX_MESSAGES_PER_ROOM,
+  ROLES_STUDIO_PASSCODE_SALT,
+  ROLES_STUDIO_PASSCODE_SCRYPT,
   normalizeUsernameKey,
   removeMessageById,
   sanitizeAvatarColor,
@@ -94,9 +96,29 @@ interface AuthedSocketMeta {
 }
 
 const SESSION_TTL_MS = 24 * 60 * 60 * 1000;
+const ROLES_UNLOCK_TTL_MS = 12 * 60 * 60 * 1000;
+const ROLES_UNLOCK_WINDOW_MS = 60 * 1000;
+const MAX_ROLES_UNLOCK_FAILURES = 8;
 const LOGIN_WINDOW_MS = 2 * 60 * 1000;
 const MAX_LOGIN_FAILURES = 8;
 const MAX_ACCOUNTS = 200;
+
+function verifyRolesStudioPasscodeServer(password: string): boolean {
+  if (typeof password !== 'string' || password.length === 0 || password.length > 128) {
+    return false;
+  }
+  try {
+    const envOverride = (process.env.LOCAL_CHAT_ROLES_PASSWORD || '').trim();
+    const computed = crypto.scryptSync(password, ROLES_STUDIO_PASSCODE_SALT, 32);
+    const expected = envOverride
+      ? crypto.scryptSync(envOverride, ROLES_STUDIO_PASSCODE_SALT, 32)
+      : Buffer.from(ROLES_STUDIO_PASSCODE_SCRYPT, 'hex');
+    if (computed.length !== expected.length) return false;
+    return crypto.timingSafeEqual(computed, expected);
+  } catch {
+    return false;
+  }
+}
 
 function hashPasswordScrypt(password: string, salt: string): string {
   return crypto.scryptSync(password, salt, 64).toString('hex');
@@ -169,6 +191,13 @@ export interface LocalChatService {
     actorKey: string,
     roomId: string
   ): { ok: true; roomId: string } | { ok: false; status: number; error: string };
+  unlockRolesStudio(
+    password: string,
+    rateLimitKey: string,
+    actorKey?: string | null
+  ): { ok: true; unlockToken: string } | { ok: false; status: number; error: string };
+  isRolesUnlockTokenValid(token: string | null | undefined, actorKey?: string | null): boolean;
+  revokeRolesUnlockToken(token: string | null | undefined): void;
   saveCustomRole(
     actorKey: string,
     input: {
@@ -178,16 +207,19 @@ export interface LocalChatService {
       secondaryColor?: string;
       animation: ChatRoleAnimation;
       icon: ChatRoleIcon;
-    }
+    },
+    options?: { passcodeUnlocked?: boolean }
   ): { ok: true; role: ChatCustomRole; customRoles: ChatCustomRole[] } | { ok: false; status: number; error: string };
   deleteCustomRole(
     actorKey: string,
-    roleId: string
+    roleId: string,
+    options?: { passcodeUnlocked?: boolean }
   ): { ok: true; customRoles: ChatCustomRole[] } | { ok: false; status: number; error: string };
   assignUserCustomRoles(
     actorKey: string,
     targetUsername: string,
-    roleIds: string[]
+    roleIds: string[],
+    options?: { passcodeUnlocked?: boolean }
   ): { ok: true; user: ChatUserPublic } | { ok: false; status: number; error: string };
   updateAvatarColor(
     actorKey: string,
@@ -216,6 +248,8 @@ export function createLocalChatService(options?: { persistPath?: string | null }
 
   const sessions = new Map<string, ActiveSession>();
   const loginFailures = new Map<string, { count: number; resetAt: number }>();
+  const rolesUnlockTokens = new Map<string, { actorKey: string | null; expiresAt: number }>();
+  const rolesUnlockFailures = new Map<string, { count: number; resetAt: number }>();
   const recentMessageTimestampsByUser = new Map<string, number[]>();
   const authedSockets = new Set<AuthedSocketMeta>();
 
@@ -990,10 +1024,70 @@ export function createLocalChatService(options?: { persistPath?: string | null }
     return { ok: true, roomId: room.id };
   };
 
-  const saveCustomRole: LocalChatService['saveCustomRole'] = (actorKey, input) => {
+  const unlockRolesStudio: LocalChatService['unlockRolesStudio'] = (
+    password,
+    rateLimitKey,
+    actorKey = null
+  ) => {
+    const key = String(rateLimitKey || 'anonymous').slice(0, 120);
+    const now = Date.now();
+    const failEntry = rolesUnlockFailures.get(key);
+    if (failEntry && failEntry.resetAt > now && failEntry.count >= MAX_ROLES_UNLOCK_FAILURES) {
+      return {
+        ok: false,
+        status: 429,
+        error: 'Too many password attempts. Please wait a minute and try again.',
+      };
+    }
+    if (typeof password !== 'string' || password.length === 0) {
+      return { ok: false, status: 400, error: 'Please enter the password.' };
+    }
+    if (!verifyRolesStudioPasscodeServer(password)) {
+      const nextCount =
+        failEntry && failEntry.resetAt > now ? failEntry.count + 1 : 1;
+      rolesUnlockFailures.set(key, {
+        count: nextCount,
+        resetAt: failEntry && failEntry.resetAt > now ? failEntry.resetAt : now + ROLES_UNLOCK_WINDOW_MS,
+      });
+      return { ok: false, status: 403, error: 'Incorrect password. Try again.' };
+    }
+    rolesUnlockFailures.delete(key);
+    const unlockToken = crypto.randomBytes(32).toString('hex');
+    const normalizedActor = actorKey ? normalizeUsernameKey(actorKey) : null;
+    rolesUnlockTokens.set(unlockToken, {
+      actorKey: normalizedActor,
+      expiresAt: now + ROLES_UNLOCK_TTL_MS,
+    });
+    return { ok: true, unlockToken };
+  };
+
+  const isRolesUnlockTokenValid: LocalChatService['isRolesUnlockTokenValid'] = (
+    token,
+    actorKey = null
+  ) => {
+    if (typeof token !== 'string' || token.length < 16) return false;
+    const entry = rolesUnlockTokens.get(token);
+    if (!entry) return false;
+    if (entry.expiresAt <= Date.now()) {
+      rolesUnlockTokens.delete(token);
+      return false;
+    }
+    if (entry.actorKey && actorKey) {
+      return entry.actorKey === normalizeUsernameKey(actorKey);
+    }
+    return true;
+  };
+
+  const revokeRolesUnlockToken: LocalChatService['revokeRolesUnlockToken'] = (token) => {
+    if (typeof token === 'string' && token.length > 0) {
+      rolesUnlockTokens.delete(token);
+    }
+  };
+
+  const saveCustomRole: LocalChatService['saveCustomRole'] = (actorKey, input, options) => {
     const actor = accounts.get(normalizeUsernameKey(actorKey));
     if (!actor || actor.banned) return { ok: false, status: 401, error: 'Sign in required.' };
-    if (!canManageCustomRoles(actor.role)) {
+    if (!options?.passcodeUnlocked && !canManageCustomRoles(actor.role)) {
       return { ok: false, status: 403, error: 'Moderator or owner permission required to manage roles.' };
     }
     const check = validateCustomRoleInput(input);
@@ -1033,10 +1127,10 @@ export function createLocalChatService(options?: { persistPath?: string | null }
     return { ok: true, role: saved, customRoles: [...customRoles] };
   };
 
-  const deleteCustomRole: LocalChatService['deleteCustomRole'] = (actorKey, roleId) => {
+  const deleteCustomRole: LocalChatService['deleteCustomRole'] = (actorKey, roleId, options) => {
     const actor = accounts.get(normalizeUsernameKey(actorKey));
     if (!actor || actor.banned) return { ok: false, status: 401, error: 'Sign in required.' };
-    if (!canManageCustomRoles(actor.role)) {
+    if (!options?.passcodeUnlocked && !canManageCustomRoles(actor.role)) {
       return { ok: false, status: 403, error: 'Moderator or owner permission required to delete roles.' };
     }
     const cleanId = String(roleId || '').trim();
@@ -1057,11 +1151,12 @@ export function createLocalChatService(options?: { persistPath?: string | null }
   const assignUserCustomRoles: LocalChatService['assignUserCustomRoles'] = (
     actorKey,
     targetUsername,
-    roleIds
+    roleIds,
+    options
   ) => {
     const actor = accounts.get(normalizeUsernameKey(actorKey));
     if (!actor || actor.banned) return { ok: false, status: 401, error: 'Sign in required.' };
-    if (!canManageCustomRoles(actor.role)) {
+    if (!options?.passcodeUnlocked && !canManageCustomRoles(actor.role)) {
       return { ok: false, status: 403, error: 'Moderator or owner permission required to assign roles.' };
     }
     const target = accounts.get(normalizeUsernameKey(targetUsername));
@@ -1281,17 +1376,48 @@ export function createLocalChatService(options?: { persistPath?: string | null }
       res.json({ ok: true, roomId: result.roomId });
     });
 
+    app.post('/api/local-chat/roles/unlock', (req, res) => {
+      const token = extractBearerToken(req);
+      const authedAcct = token ? verifyToken(token) : null;
+      const rateLimitKey = authedAcct?.usernameKey || req.ip || 'anonymous';
+      const result = unlockRolesStudio(
+        String(req.body?.password || ''),
+        rateLimitKey,
+        authedAcct?.usernameKey || null
+      );
+      if (!result.ok) {
+        res.status(result.status).json({ error: result.error });
+        return;
+      }
+      res.json({ ok: true, unlockToken: result.unlockToken });
+    });
+
+    app.post('/api/local-chat/roles/lock', (req, res) => {
+      const unlockToken = req.header('x-roles-unlock-token');
+      revokeRolesUnlockToken(unlockToken);
+      res.json({ ok: true });
+    });
+
     app.post('/api/local-chat/roles', (req, res) => {
       const acct = requireAuth(req, res);
       if (!acct) return;
-      const result = saveCustomRole(acct.usernameKey, {
-        id: typeof req.body?.id === 'string' ? req.body.id : undefined,
-        name: String(req.body?.name || ''),
-        color: String(req.body?.color || '#0078D4'),
-        secondaryColor: typeof req.body?.secondaryColor === 'string' ? req.body.secondaryColor : undefined,
-        animation: sanitizeRoleAnimation(req.body?.animation),
-        icon: sanitizeRoleIcon(req.body?.icon),
-      });
+      const unlockToken = req.header('x-roles-unlock-token');
+      if (!isRolesUnlockTokenValid(unlockToken, acct.usernameKey)) {
+        res.status(403).json({ error: 'Unlock Roles & Effects with the password first.' });
+        return;
+      }
+      const result = saveCustomRole(
+        acct.usernameKey,
+        {
+          id: typeof req.body?.id === 'string' ? req.body.id : undefined,
+          name: String(req.body?.name || ''),
+          color: String(req.body?.color || '#0078D4'),
+          secondaryColor: typeof req.body?.secondaryColor === 'string' ? req.body.secondaryColor : undefined,
+          animation: sanitizeRoleAnimation(req.body?.animation),
+          icon: sanitizeRoleIcon(req.body?.icon),
+        },
+        { passcodeUnlocked: true }
+      );
       if (!result.ok) {
         res.status(result.status).json({ error: result.error });
         return;
@@ -1302,7 +1428,14 @@ export function createLocalChatService(options?: { persistPath?: string | null }
     app.delete('/api/local-chat/roles/:id', (req, res) => {
       const acct = requireAuth(req, res);
       if (!acct) return;
-      const result = deleteCustomRole(acct.usernameKey, String(req.params.id || ''));
+      const unlockToken = req.header('x-roles-unlock-token');
+      if (!isRolesUnlockTokenValid(unlockToken, acct.usernameKey)) {
+        res.status(403).json({ error: 'Unlock Roles & Effects with the password first.' });
+        return;
+      }
+      const result = deleteCustomRole(acct.usernameKey, String(req.params.id || ''), {
+        passcodeUnlocked: true,
+      });
       if (!result.ok) {
         res.status(result.status).json({ error: result.error });
         return;
@@ -1313,13 +1446,19 @@ export function createLocalChatService(options?: { persistPath?: string | null }
     app.post('/api/local-chat/roles/assign', (req, res) => {
       const acct = requireAuth(req, res);
       if (!acct) return;
+      const unlockToken = req.header('x-roles-unlock-token');
+      if (!isRolesUnlockTokenValid(unlockToken, acct.usernameKey)) {
+        res.status(403).json({ error: 'Unlock Roles & Effects with the password first.' });
+        return;
+      }
       const roleIds = Array.isArray(req.body?.roleIds)
         ? req.body.roleIds.map((id: unknown) => String(id || ''))
         : [];
       const result = assignUserCustomRoles(
         acct.usernameKey,
         String(req.body?.targetUsername || ''),
-        roleIds
+        roleIds,
+        { passcodeUnlocked: true }
       );
       if (!result.ok) {
         res.status(result.status).json({ error: result.error });
@@ -1512,6 +1651,9 @@ export function createLocalChatService(options?: { persistPath?: string | null }
     setUserBan,
     updateModerationSettings,
     clearRoomMessages,
+    unlockRolesStudio,
+    isRolesUnlockTokenValid,
+    revokeRolesUnlockToken,
     saveCustomRole,
     deleteCustomRole,
     assignUserCustomRoles,

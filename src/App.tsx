@@ -76,6 +76,7 @@ import { WidgetsFlyout } from './components/WidgetsFlyout';
 import { RunDialog } from './components/RunDialog';
 import { LockScreen } from './components/LockScreen';
 import { PowerScreen } from './components/PowerScreen';
+import { ShutDownWindowsDialog } from './components/ShutDownWindowsDialog';
 import { TaskViewOverlay } from './components/TaskViewOverlay';
 import { AltTabOverlay } from './components/AltTabOverlay';
 import { ToastCenter } from './components/ToastCenter';
@@ -253,6 +254,7 @@ export default function App() {
   // Power & Lock states
   const [powerState, setPowerState] = useState<'active' | 'shutdown' | 'off' | 'restart' | 'sleep'>('active');
   const [isLocked, setIsLocked] = useState<boolean>(false);
+  const [isShutDownDialogOpen, setIsShutDownDialogOpen] = useState<boolean>(false);
 
   // Installed / Uninstalled Apps State synced with LocalStorage & Recycle Bin
   const [installedApps, setInstalledApps] = useState<InstalledAppsMap>(() => loadInstalledApps());
@@ -1189,9 +1191,12 @@ export default function App() {
         setIsLocked(true);
         closeAllFlyouts();
       } else if (e.altKey && !e.metaKey && !e.ctrlKey && e.key === 'F4') {
+        e.preventDefault();
         if (activeWindowId) {
-          e.preventDefault();
           closeWindow(activeWindowId);
+        } else {
+          closeAllFlyouts();
+          setIsShutDownDialogOpen(true);
         }
       } else if (e.altKey && !e.metaKey && !e.ctrlKey && e.key === 'Tab') {
         e.preventDefault();
@@ -1326,6 +1331,10 @@ export default function App() {
         wallpaper={settings.wallpaper}
         accentColor={settings.accentColor}
         accountName={settings.accountName || 'User'}
+        openApps={windows
+          .filter((w) => !closingWindowIds.includes(w.id))
+          .map((w) => ({ id: w.id, appId: w.appId, title: w.title }))}
+        onCancelPower={() => setPowerState('active')}
         onTurnOn={() => {
           setPowerState('active');
           setIsLocked(false);
@@ -1335,6 +1344,21 @@ export default function App() {
           setIsLocked(true);
         }}
         soundsEnabled={settings.soundsEnabled}
+      />
+
+      {/* Classic-Modernized Windows 11 Alt+F4 Shut Down Windows Dialog */}
+      <ShutDownWindowsDialog
+        isOpen={isShutDownDialogOpen}
+        isDark={settings.theme === 'dark'}
+        onClose={() => setIsShutDownDialogOpen(false)}
+        onConfirm={(action) => {
+          closeAllFlyouts();
+          if (action === 'lock') {
+            setIsLocked(true);
+          } else {
+            setPowerState(action);
+          }
+        }}
       />
 
       {/* Lock Screen with PIN login & Power menu */}

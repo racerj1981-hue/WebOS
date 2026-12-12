@@ -135,7 +135,7 @@ export const ChatRoleBadge: React.FC<ChatRoleBadgeProps> = ({
             onRemove();
           }}
           aria-label={`Remove ${role.name} role`}
-          className="ml-0.5 p-0.5 rounded hover:bg-black/15 dark:hover:bg-white/20 cursor-pointer"
+          className="ml-0.5 p-0.5 rounded hover:bg-black/15 dark:hover:bg-white/20 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0078d4] dark:focus-visible:ring-[#60cdff]"
         >
           <X size={10} />
         </button>
@@ -239,6 +239,7 @@ export const ChatAvatar: React.FC<ChatAvatarProps> = ({
   return (
     <div className="relative shrink-0">
       <span
+        aria-hidden="true"
         style={avatarBg}
         className={`${dim} rounded-full text-white font-semibold flex items-center justify-center shadow-2xs ${
           hasAnimatedRole
@@ -251,12 +252,15 @@ export const ChatAvatar: React.FC<ChatAvatarProps> = ({
         {getInitials(username)}
       </span>
       {showPresence && (
-        <span
-          aria-hidden="true"
-          className={`absolute -bottom-0.5 -right-0.5 ${dotSize} rounded-full border-2 ${
-            ringSurfaceClass || (isDark ? 'border-[#202020]' : 'border-[#f3f3f3]')
-          } ${online ? 'bg-emerald-500' : 'bg-neutral-400 dark:bg-neutral-500'}`}
-        />
+        <>
+          <span
+            aria-hidden="true"
+            className={`absolute -bottom-0.5 -right-0.5 ${dotSize} rounded-full border-2 ${
+              ringSurfaceClass || (isDark ? 'border-[#202020]' : 'border-[#f3f3f3]')
+            } ${online ? 'bg-emerald-500' : 'bg-neutral-400 dark:bg-neutral-500'}`}
+          />
+          <span className="sr-only">{online ? 'Online' : 'Offline'}</span>
+        </>
       )}
     </div>
   );

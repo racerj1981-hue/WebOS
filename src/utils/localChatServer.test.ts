@@ -347,3 +347,79 @@ test('localChatServer creates, assigns, persists, and cleans up custom animated 
   }
 });
 
+test('Roles & Effects password gate verifies scrypt digest, rate-limits brute force, revokes tokens, and unlocks regular members', () => {
+  const svc = createLocalChatService({ persistPath: null });
+  const owner = svc.register({ username: 'OwnerOne', password: 'password123' });
+  const member = svc.register({ username: 'MemberTwo', password: 'password123' });
+  assert.equal(owner.ok, true);
+  assert.equal(member.ok, true);
+
+  // Empty password -> 400
+  const emptyRes = svc.unlockRolesStudio('', 'membertwo', 'membertwo');
+  assert.equal(emptyRes.ok, false);
+  if (!emptyRes.ok) assert.equal(emptyRes.status, 400);
+
+  // Wrong case & wrong password -> 403
+  const wrongCase = svc.unlockRolesStudio('racerjay', 'membertwo', 'membertwo');
+  assert.equal(wrongCase.ok, false);
+  if (!wrongCase.ok) assert.equal(wrongCase.status, 403);
+
+  // Exact password succeeds and yields a valid token scoped to actor
+  const okRes = svc.unlockRolesStudio('RacerJay', 'membertwo', 'membertwo');
+  assert.equal(okRes.ok, true);
+  if (!okRes.ok) return;
+  assert.equal(svc.isRolesUnlockTokenValid(okRes.unlockToken, 'membertwo'), true);
+  assert.equal(svc.isRolesUnlockTokenValid(okRes.unlockToken, 'ownerone'), false);
+
+  // With passcodeUnlocked: true, a regular member can create and assign custom roles
+  const created = svc.saveCustomRole(
+    'membertwo',
+    {
+      name: 'Racer',
+      color: '#EF4444',
+      secondaryColor: '#F59E0B',
+      animation: 'shimmer',
+      icon: 'zap',
+    },
+    { passcodeUnlocked: true }
+  );
+  assert.equal(created.ok, true);
+  if (created.ok) {
+    const assigned = svc.assignUserCustomRoles('membertwo', 'membertwo', [created.role.id], {
+      passcodeUnlocked: true,
+    });
+    assert.equal(assigned.ok, true);
+    if (assigned.ok) {
+      assert.deepEqual(assigned.user.customRoleIds, [created.role.id]);
+    }
+  }
+
+  // Revoking the unlock token immediately invalidates it
+  svc.revokeRolesUnlockToken(okRes.unlockToken);
+  assert.equal(svc.isRolesUnlockTokenValid(okRes.unlockToken, 'membertwo'), false);
+
+  // Brute-force attempts hit rate limit (8 failures -> 9th returns 429)
+  for (let i = 0; i < 8; i++) {
+    const fail = svc.unlockRolesStudio(`bad-${i}`, 'brute-client');
+    assert.equal(fail.ok, false);
+    if (!fail.ok) assert.equal(fail.status, 403);
+  }
+  const throttled = svc.unlockRolesStudio('RacerJay', 'brute-client');
+  assert.equal(throttled.ok, false);
+  if (!throttled.ok) assert.equal(throttled.status, 429);
+
+  // Optional env override works when set
+  const prevEnv = process.env.LOCAL_CHAT_ROLES_PASSWORD;
+  try {
+    process.env.LOCAL_CHAT_ROLES_PASSWORD = 'CustomOverride99';
+    assert.equal(svc.unlockRolesStudio('RacerJay', 'env-client').ok, false);
+    assert.equal(svc.unlockRolesStudio('CustomOverride99', 'env-client').ok, true);
+  } finally {
+    if (prevEnv === undefined) {
+      delete process.env.LOCAL_CHAT_ROLES_PASSWORD;
+    } else {
+      process.env.LOCAL_CHAT_ROLES_PASSWORD = prevEnv;
+    }
+  }
+});
+

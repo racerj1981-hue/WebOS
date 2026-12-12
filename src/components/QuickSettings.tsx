@@ -535,7 +535,7 @@ export const QuickSettings: React.FC<QuickSettingsProps> = ({
                       onUpdateSettings({ theme: settings.theme === 'dark' ? 'light' : 'dark' })
                     }
                     style={settings.theme === 'dark' ? activeTileStyle : undefined}
-                    className={`w-full h-[48px] rounded-[4px] border flex items-center justify-center transition-[background-color,border-color,box-shadow,transform,filter] duration-120 cursor-default win11-reveal ${
+                    className={`w-full h-[48px] rounded-[5px] border flex items-center justify-center transition-[background-color,border-color,box-shadow,transform,filter] duration-120 cursor-default win11-reveal ${
                       settings.theme === 'dark' ? activeTileBtn : inactiveTileBtn
                     }`}
                     title="Toggle Dark mode"
@@ -554,7 +554,7 @@ export const QuickSettings: React.FC<QuickSettingsProps> = ({
                     onMouseMove={handleFluentRevealMove}
                     onClick={() => setEnergySaver((v) => !v)}
                     style={energySaver ? activeTileStyle : undefined}
-                    className={`w-full h-[48px] rounded-[4px] border flex items-center justify-center transition-[background-color,border-color,box-shadow,transform,filter] duration-120 cursor-default win11-reveal ${
+                    className={`w-full h-[48px] rounded-[5px] border flex items-center justify-center transition-[background-color,border-color,box-shadow,transform,filter] duration-120 cursor-default win11-reveal ${
                       energySaver ? activeTileBtn : inactiveTileBtn
                     }`}
                     title="Toggle Energy saver"
@@ -573,7 +573,7 @@ export const QuickSettings: React.FC<QuickSettingsProps> = ({
                     onMouseMove={handleFluentRevealMove}
                     onClick={() => onUpdateSettings({ nightLight: !settings.nightLight })}
                     style={settings.nightLight ? activeTileStyle : undefined}
-                    className={`w-full h-[48px] rounded-[4px] border flex items-center justify-center transition-[background-color,border-color,box-shadow,transform,filter] duration-120 cursor-default win11-reveal ${
+                    className={`w-full h-[48px] rounded-[5px] border flex items-center justify-center transition-[background-color,border-color,box-shadow,transform,filter] duration-120 cursor-default win11-reveal ${
                       settings.nightLight ? activeTileBtn : inactiveTileBtn
                     }`}
                     title="Toggle Night light"
@@ -592,7 +592,7 @@ export const QuickSettings: React.FC<QuickSettingsProps> = ({
                     onMouseMove={handleFluentRevealMove}
                     onClick={() => setSubPanel('accessibility')}
                     style={liveCaptions ? activeTileStyle : undefined}
-                    className={`w-full h-[48px] rounded-[4px] border flex items-center justify-center gap-2 transition-[background-color,border-color,box-shadow,transform,filter] duration-120 cursor-default win11-reveal ${
+                    className={`w-full h-[48px] rounded-[5px] border flex items-center justify-center gap-2 transition-[background-color,border-color,box-shadow,transform,filter] duration-120 cursor-default win11-reveal ${
                       liveCaptions ? activeTileBtn : inactiveTileBtn
                     }`}
                     title="Accessibility options"
@@ -629,7 +629,7 @@ export const QuickSettings: React.FC<QuickSettingsProps> = ({
                     onMouseMove={handleFluentRevealMove}
                     onClick={handleToggleAirplane}
                     style={isAirplaneOn ? activeTileStyle : undefined}
-                    className={`w-full h-[48px] rounded-[4px] border flex items-center justify-center transition-[background-color,border-color,box-shadow,transform,filter] duration-120 cursor-default win11-reveal ${
+                    className={`w-full h-[48px] rounded-[5px] border flex items-center justify-center transition-[background-color,border-color,box-shadow,transform,filter] duration-120 cursor-default win11-reveal ${
                       isAirplaneOn ? activeTileBtn : inactiveTileBtn
                     }`}
                   >
@@ -645,7 +645,7 @@ export const QuickSettings: React.FC<QuickSettingsProps> = ({
                     onMouseMove={handleFluentRevealMove}
                     onClick={toggleLiveCaptions}
                     style={liveCaptions ? activeTileStyle : undefined}
-                    className={`w-full h-[48px] rounded-[4px] border flex items-center justify-center transition-[background-color,border-color,box-shadow,transform,filter] duration-120 cursor-default win11-reveal ${
+                    className={`w-full h-[48px] rounded-[5px] border flex items-center justify-center transition-[background-color,border-color,box-shadow,transform,filter] duration-120 cursor-default win11-reveal ${
                       liveCaptions ? activeTileBtn : inactiveTileBtn
                     }`}
                   >
@@ -660,7 +660,7 @@ export const QuickSettings: React.FC<QuickSettingsProps> = ({
                     onMouseMove={handleFluentRevealMove}
                     onClick={() => onUpdateSettings({ fpsBoost: !settings.fpsBoost })}
                     style={settings.fpsBoost ? activeTileStyle : undefined}
-                    className={`w-full h-[48px] rounded-[4px] border flex items-center justify-center transition-[background-color,border-color,box-shadow,transform,filter] duration-120 cursor-default win11-reveal ${
+                    className={`w-full h-[48px] rounded-[5px] border flex items-center justify-center transition-[background-color,border-color,box-shadow,transform,filter] duration-120 cursor-default win11-reveal ${
                       settings.fpsBoost ? activeTileBtn : inactiveTileBtn
                     }`}
                   >
@@ -675,7 +675,7 @@ export const QuickSettings: React.FC<QuickSettingsProps> = ({
                     onMouseMove={handleFluentRevealMove}
                     onClick={() => setCastActive((v) => !v)}
                     style={castActive ? activeTileStyle : undefined}
-                    className={`w-full h-[48px] rounded-[4px] border flex items-center justify-center transition-[background-color,border-color,box-shadow,transform,filter] duration-120 cursor-default win11-reveal ${
+                    className={`w-full h-[48px] rounded-[5px] border flex items-center justify-center transition-[background-color,border-color,box-shadow,transform,filter] duration-120 cursor-default win11-reveal ${
                       castActive ? activeTileBtn : inactiveTileBtn
                     }`}
                   >
@@ -699,7 +699,7 @@ export const QuickSettings: React.FC<QuickSettingsProps> = ({
                       }
                     }}
                     style={isProjectExtended ? activeTileStyle : undefined}
-                    className={`w-full h-[48px] rounded-[4px] border flex items-center justify-center transition-[background-color,border-color,box-shadow,transform,filter] duration-120 cursor-default win11-reveal ${
+                    className={`w-full h-[48px] rounded-[5px] border flex items-center justify-center transition-[background-color,border-color,box-shadow,transform,filter] duration-120 cursor-default win11-reveal ${
                       isProjectExtended ? activeTileBtn : inactiveTileBtn
                     }`}
                   >

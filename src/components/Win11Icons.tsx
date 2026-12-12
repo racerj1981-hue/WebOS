@@ -109,47 +109,19 @@ export const ChromeIcon: React.FC<IconProps> = ({ className = '', size = 32 }) =
   );
 };
 
-export const TerminalIcon: React.FC<IconProps> = ({ className = '', size = 32 }) => {
-  const uid = React.useId().replace(/[^a-zA-Z0-9_-]/g, '');
-  return (
-    <svg width={size} height={size} viewBox="0 0 48 48" fill="none" className={`select-none ${className}`} aria-hidden="true">
-      <defs>
-        <linearGradient id={`term-bg-${uid}`} x1="4" y1="7" x2="44" y2="41" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#43474F" />
-          <stop offset="48%" stopColor="#2A2D33" />
-          <stop offset="100%" stopColor="#16181C" />
-        </linearGradient>
-        <linearGradient id={`term-bar-${uid}`} x1="4" y1="7" x2="44" y2="15" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#525761" />
-          <stop offset="100%" stopColor="#353941" />
-        </linearGradient>
-        <linearGradient id={`term-chevron-${uid}`} x1="11" y1="21" x2="21" y2="34" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#FFFFFF" />
-          <stop offset="100%" stopColor="#CBD5E1" />
-        </linearGradient>
-        <linearGradient id={`term-line-${uid}`} x1="23" y1="30" x2="36" y2="34" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#F8FAFC" />
-          <stop offset="100%" stopColor="#94A3B8" />
-        </linearGradient>
-      </defs>
-      {/* Subtle grounded drop shadow */}
-      <rect x="4" y="8.5" width="40" height="33.5" rx="5.5" fill="#000000" fillOpacity="0.22" />
-      {/* Anodized Windows Terminal chassis */}
-      <rect x="4" y="7" width="40" height="34" rx="5.5" fill={`url(#term-bg-${uid})`} stroke="#6B7280" strokeOpacity="0.45" strokeWidth="1" />
-      {/* Official Windows 11 Terminal multi-tab strip */}
-      <path d="M4.5 12C4.5 9.5 6.5 7.5 9 7.5H39C41.5 7.5 43.5 9.5 43.5 12V15.5H4.5V12Z" fill={`url(#term-bar-${uid})`} />
-      {/* Active left tab + recessed secondary tabs */}
-      <path d="M7.5 11.4C7.5 10.1 8.5 9 9.8 9H17.6C18.9 9 19.9 10.1 19.9 11.4V15.5H7.5V11.4Z" fill="#2A2D33" />
-      <rect x="21.5" y="9.8" width="9.2" height="4.4" rx="1.5" fill="#23262C" fillOpacity="0.72" />
-      <rect x="32.3" y="9.8" width="7.2" height="4.4" rx="1.5" fill="#23262C" fillOpacity="0.48" />
-      {/* Top specular glass rim */}
-      <path d="M9 8H39" stroke="#FFFFFF" strokeOpacity="0.26" strokeWidth="0.9" strokeLinecap="round" />
-      {/* Official crisp bold >_ prompt */}
-      <path d="M12.5 22.2L20.2 27.6L12.5 33" stroke={`url(#term-chevron-${uid})`} strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" />
-      <line x1="23.2" y1="33" x2="35" y2="33" stroke={`url(#term-line-${uid})`} strokeWidth="3.2" strokeLinecap="round" />
-    </svg>
-  );
-};
+export const TerminalIcon: React.FC<IconProps> = ({ className = '', size = 32 }) => (
+  <img
+    src={resolvePublicAssetUrl('/assets/aistudio/a955f3c7-7f29-4e61-b40e-b7c2613d242a_removalai_preview_08ef87f8.png')}
+    alt="Terminal"
+    width={size}
+    height={size}
+    className={`object-contain select-none drop-shadow-xs ${className}`}
+    style={{ width: `${size}px`, height: `${size}px` }}
+    loading="eager"
+    decoding="sync"
+    draggable={false}
+  />
+);
 
 export const SettingsIcon: React.FC<IconProps> = ({ className = '', size = 32 }) => (
   <img
@@ -576,17 +548,17 @@ export const WindowsShortcutArrowBadge: React.FC<{ size?: number; className?: st
     className={`select-none pointer-events-none ${className}`}
     aria-hidden="true"
   >
-    <rect x="0.75" y="0.75" width="12.5" height="12.5" rx="2.4" fill="#FFFFFF" fillOpacity="0.96" stroke="#64748B" strokeOpacity="0.45" strokeWidth="0.85" />
+    <rect x="0.75" y="0.75" width="12.5" height="12.5" rx="2.2" fill="#FFFFFF" fillOpacity="0.97" stroke="#0F172A" strokeOpacity="0.22" strokeWidth="0.65" />
     <path
-      d="M4.2 10C4.4 7.3 6.2 5.7 9.1 5.7H9.9"
-      stroke="#0067C0"
-      strokeWidth="1.65"
+      d="M4.1 10.1C4.35 7.25 6.15 5.65 9.1 5.65H9.95"
+      stroke="#005FB8"
+      strokeWidth="1.6"
       strokeLinecap="round"
     />
     <path
-      d="M7.5 3.6L10.1 5.7L7.5 7.8"
-      stroke="#0067C0"
-      strokeWidth="1.65"
+      d="M7.55 3.55L10.15 5.65L7.55 7.75"
+      stroke="#005FB8"
+      strokeWidth="1.6"
       strokeLinecap="round"
       strokeLinejoin="round"
     />

@@ -722,7 +722,7 @@ export const Taskbar: React.FC<TaskbarProps> = ({
     : 'win11-acrylic border-black/[0.085] text-neutral-900 shadow-[0_16px_40px_rgba(0,0,0,0.18)]';
 
   const activePillClass =
-    'win11-solid-active-plate bg-white/82 hover:bg-white/95 dark:bg-white/[0.095] dark:hover:bg-white/[0.135] border border-black/[0.075] border-b-black/[0.13] dark:border-white/[0.09] dark:border-t-white/[0.15] shadow-[0_1px_2px_rgba(0,0,0,0.045)] dark:shadow-none';
+    'win11-solid-active-plate bg-white/62 hover:bg-white/80 dark:bg-white/[0.085] dark:hover:bg-white/[0.125] border border-black/[0.06] border-b-black/[0.11] dark:border-white/[0.08] dark:border-t-white/[0.14] shadow-[0_1px_2px_rgba(0,0,0,0.045),inset_0_1px_0_rgba(255,255,255,0.75)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]';
 
   const [isHovered, setIsHovered] = useState<boolean>(false);
   const isAnyFlyoutOpen =
@@ -1686,7 +1686,7 @@ export const Taskbar: React.FC<TaskbarProps> = ({
                       } ${
                         indicator.isAccentPill
                           ? ''
-                          : 'win11-running-pill-inactive bg-neutral-500/80 dark:bg-neutral-400/85'
+                          : 'win11-running-pill-inactive bg-neutral-600/85 dark:bg-neutral-400/90'
                       } ${
                         pinVisual.showRunningPill
                           ? 'win11-running-pill-visible'

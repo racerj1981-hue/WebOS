@@ -925,3 +925,40 @@ export function getRoleNameAnimationClass(animation: ChatRoleAnimation): string 
   }
 }
 
+export const ROLES_STUDIO_PASSCODE_SALT = 'win11-localchat-roles-v1';
+export const ROLES_STUDIO_PASSCODE_SCRYPT =
+  'a9e2888713c33ddd45e7907e2b72dd7beacb662db867fa54c1d317de9bab1475';
+export const ROLES_STUDIO_PASSCODE_SHA256 =
+  '904225ca9475ead0d44f85f5627c3d9400dfa5f9abdcca7357d90ecff2198158';
+
+export function timingSafeHexEqual(a: string, b: string): boolean {
+  if (typeof a !== 'string' || typeof b !== 'string' || a.length !== b.length || a.length === 0) {
+    return false;
+  }
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+export async function verifyRolesStudioPasscodeOffline(input: string): Promise<boolean> {
+  if (typeof input !== 'string' || input.length === 0 || input.length > 128) {
+    return false;
+  }
+  const subtle = globalThis.crypto?.subtle;
+  if (!subtle) {
+    return false;
+  }
+  try {
+    const encoded = new TextEncoder().encode(`${ROLES_STUDIO_PASSCODE_SALT}:${input}`);
+    const digest = await subtle.digest('SHA-256', encoded);
+    const hex = Array.from(new Uint8Array(digest))
+      .map((byte) => byte.toString(16).padStart(2, '0'))
+      .join('');
+    return timingSafeHexEqual(hex, ROLES_STUDIO_PASSCODE_SHA256);
+  } catch {
+    return false;
+  }
+}
+

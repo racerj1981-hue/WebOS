@@ -1440,9 +1440,9 @@ export const Desktop: React.FC<DesktopProps> = ({
                 {showShortcutArrow && (
                   <span
                     data-shortcut-arrow="true"
-                    className="absolute -bottom-0.5 -left-0.5 pointer-events-none drop-shadow-[0_1px_1.5px_rgba(0,0,0,0.38)]"
+                    className="absolute bottom-0 left-0 pointer-events-none drop-shadow-[0_1px_1.5px_rgba(0,0,0,0.34)]"
                   >
-                    <WindowsShortcutArrowBadge size={Math.max(10, shortcutArrowSize - 1)} />
+                    <WindowsShortcutArrowBadge size={Math.max(9, shortcutArrowSize - 2)} />
                   </span>
                 )}
               </div>

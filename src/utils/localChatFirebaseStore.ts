@@ -882,10 +882,11 @@ export async function firebaseSaveCustomRole(
     animation: ChatRoleAnimation;
     icon: ChatRoleIcon;
   },
-  existingRoles: ChatCustomRole[]
+  existingRoles: ChatCustomRole[],
+  passcodeUnlocked = false
 ): Promise<{ ok: true; role: ChatCustomRole } | { ok: false; error: string }> {
-  if (!canManageCustomRoles(actor.role)) {
-    return { ok: false, error: 'Only the workspace owner or moderators can manage roles.' };
+  if (!passcodeUnlocked && !canManageCustomRoles(actor.role)) {
+    return { ok: false, error: 'Unlock Roles & Effects with the password first.' };
   }
   const check = validateCustomRoleInput(input);
   if (!check.ok) return { ok: false, error: check.error };
@@ -931,10 +932,11 @@ export async function firebaseSaveCustomRole(
 export async function firebaseDeleteCustomRole(
   actor: ChatUserPublic,
   roleId: string,
-  users: ChatUserPublic[]
+  users: ChatUserPublic[],
+  passcodeUnlocked = false
 ): Promise<{ ok: true } | { ok: false; error: string }> {
-  if (!canManageCustomRoles(actor.role)) {
-    return { ok: false, error: 'Only the workspace owner or moderators can delete roles.' };
+  if (!passcodeUnlocked && !canManageCustomRoles(actor.role)) {
+    return { ok: false, error: 'Unlock Roles & Effects with the password first.' };
   }
   const cleanId = String(roleId || '').trim();
   if (!cleanId) return { ok: false, error: 'Role ID required.' };
@@ -963,10 +965,11 @@ export async function firebaseAssignUserCustomRoles(
   actor: ChatUserPublic,
   target: ChatUserPublic,
   roleIds: string[],
-  availableRoles: ChatCustomRole[]
+  availableRoles: ChatCustomRole[],
+  passcodeUnlocked = false
 ): Promise<{ ok: true; customRoleIds: string[] } | { ok: false; error: string }> {
-  if (!canManageCustomRoles(actor.role)) {
-    return { ok: false, error: 'Only the workspace owner or moderators can assign roles.' };
+  if (!passcodeUnlocked && !canManageCustomRoles(actor.role)) {
+    return { ok: false, error: 'Unlock Roles & Effects with the password first.' };
   }
   const nextIds = sanitizeCustomRoleIds(roleIds, availableRoles);
   try {

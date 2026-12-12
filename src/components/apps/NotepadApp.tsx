@@ -427,11 +427,13 @@ export const NotepadApp: React.FC<NotepadAppProps> = ({
   const computedFontSize = Math.round((fontSizePx * zoom) / 100);
 
   const chromeBg = isDark ? 'bg-transparent text-neutral-100' : 'bg-transparent text-neutral-900';
-  const canvasBg = isDark ? 'bg-[#272727]/96 text-neutral-100' : 'bg-[#ffffff]/96 text-neutral-900';
+  const menuStripBg = isDark ? 'bg-[#2c2c2c] text-neutral-100' : 'bg-[#f9f9f9] text-neutral-900';
+  const canvasBg = isDark ? 'bg-[#272727] text-neutral-100' : 'bg-[#ffffff] text-neutral-900';
+  const statusBarBg = isDark ? 'bg-[#202020]/90 text-neutral-400' : 'bg-[#f3f3f3]/92 text-neutral-600';
   const menuPanelBg = isDark
     ? 'bg-[#2c2c2c] border-white/[0.12] text-neutral-100'
     : 'bg-[#fcfcfc] border-black/[0.1] text-neutral-800';
-  const borderCol = isDark ? 'border-white/[0.08]' : 'border-black/[0.08]';
+  const borderCol = isDark ? 'border-white/[0.08]' : 'border-black/[0.075]';
 
   const vfsQuickFolders = [
     { id: 'desktop', name: 'Desktop' },
@@ -448,17 +450,18 @@ export const NotepadApp: React.FC<NotepadAppProps> = ({
       onKeyDown={handleEditorShortcut}
       className={`flex flex-col h-full w-full select-none text-xs font-sans relative ${chromeBg}`}
     >
-      {/* Windows 11 23H2 Integrated Mica Titlebar + Tab Strip */}
+      {/* Windows 11 24H2 Integrated Mica Titlebar + Curved Tab Strip */}
       <div
         data-testid="notepad-tab-strip"
         onPointerDown={startWindowDrag}
         onDoubleClick={toggleMaximize}
-        className={`flex items-end pl-2.5 pr-[144px] pt-1.5 gap-1 border-b ${borderCol} ${chromeBg} h-[38px] shrink-0`}
+        className={`flex items-end pl-2.5 pr-[144px] pt-1.5 gap-1 relative ${chromeBg} h-[38px] shrink-0`}
       >
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-px bg-black/[0.06] dark:bg-white/[0.06]" />
         <div className="flex items-center pb-1.5 pr-1 shrink-0 pointer-events-none">
           {renderAppIcon('notepad', 15)}
         </div>
-        <div className="flex items-end gap-1 overflow-x-auto no-scrollbar max-w-[calc(100%-56px)]">
+        <div className="flex items-end gap-1 px-2 overflow-x-auto no-scrollbar max-w-[calc(100%-56px)]">
           {tabs.map((tab) => {
             const isCurrent = tab.id === effectiveActiveTab.id;
             const isDirty = tab.content !== tab.savedContent;
@@ -472,12 +475,34 @@ export const NotepadApp: React.FC<NotepadAppProps> = ({
                   setActiveTabId(tab.id);
                   setTimeout(() => textareaRef.current?.focus(), 0);
                 }}
-                className={`group flex items-center gap-2 pl-3 pr-1.5 h-[30px] min-w-[130px] max-w-[200px] rounded-t-[7px] text-xs cursor-pointer shrink-0 transition-colors duration-75 ${
+                className={`group relative flex items-center gap-2 pl-3 pr-1.5 h-[30px] min-w-[130px] max-w-[200px] rounded-t-[8px] text-xs cursor-pointer shrink-0 transition-colors duration-75 ${
                   isCurrent
-                    ? `${canvasBg} font-medium border-t border-x ${borderCol} shadow-[0_-1px_4px_rgba(0,0,0,0.04)]`
-                    : 'text-neutral-500 dark:text-neutral-400 hover:bg-black/[0.04] dark:hover:bg-white/[0.06]'
+                    ? `${menuStripBg} font-medium z-10 shadow-[0_-1px_3px_rgba(0,0,0,0.04)]`
+                    : 'text-neutral-600 dark:text-neutral-400 hover:bg-black/[0.045] dark:hover:bg-white/[0.06] mb-1 h-[26px] rounded-[6px]'
                 }`}
               >
+                {isCurrent && (
+                  <>
+                    <svg
+                      width="7"
+                      height="7"
+                      viewBox="0 0 7 7"
+                      className="pointer-events-none absolute -left-[7px] bottom-0"
+                      aria-hidden="true"
+                    >
+                      <path d="M7 0V7H0C3.87 7 7 3.87 7 0Z" fill={isDark ? '#2c2c2c' : '#f9f9f9'} />
+                    </svg>
+                    <svg
+                      width="7"
+                      height="7"
+                      viewBox="0 0 7 7"
+                      className="pointer-events-none absolute -right-[7px] bottom-0"
+                      aria-hidden="true"
+                    >
+                      <path d="M0 0V7H7C3.13 7 0 3.87 0 0Z" fill={isDark ? '#2c2c2c' : '#f9f9f9'} />
+                    </svg>
+                  </>
+                )}
                 <span className="truncate flex-1">{tab.fileName}</span>
                 {isDirty && (
                   <span
@@ -516,7 +541,7 @@ export const NotepadApp: React.FC<NotepadAppProps> = ({
       {/* Classic Windows 11 File | Edit | View Menu Bar */}
       <div
         onClick={(e) => e.stopPropagation()}
-        className={`flex items-center justify-between px-2 py-1 border-b ${borderCol} ${canvasBg} relative z-30`}
+        className={`flex items-center justify-between px-2 py-1 border-b ${borderCol} ${menuStripBg} relative z-30`}
       >
         <div className="flex items-center gap-0.5">
           {/* File Menu */}
@@ -909,8 +934,8 @@ export const NotepadApp: React.FC<NotepadAppProps> = ({
         </div>
       )}
 
-      {/* Main Editor Canvas */}
-      <div className="flex-1 p-4 overflow-auto">
+      {/* Main Editor Canvas (Authentic Windows 11 24H2 Elevated White / Charcoal Sheet) */}
+      <div className={`flex-1 p-4 overflow-auto ${canvasBg}`}>
         <textarea
           ref={textareaRef}
           data-testid="notepad-editor"
@@ -930,7 +955,7 @@ export const NotepadApp: React.FC<NotepadAppProps> = ({
           }}
           className={`w-full h-full bg-transparent border-none outline-none resize-none leading-[1.6] select-text ${
             wordWrap ? 'whitespace-pre-wrap' : 'whitespace-pre overflow-x-auto'
-          } ${isDark ? 'text-neutral-100' : 'text-neutral-900'}`}
+          } ${isDark ? 'text-neutral-100 placeholder:text-neutral-500' : 'text-neutral-900 placeholder:text-neutral-400'}`}
         />
       </div>
 
@@ -938,7 +963,7 @@ export const NotepadApp: React.FC<NotepadAppProps> = ({
       {showStatusBar && (
         <div
           data-testid="notepad-status-bar"
-          className={`flex items-center justify-between px-4 h-[28px] border-t ${borderCol} text-[11px] text-neutral-600 dark:text-neutral-400 ${chromeBg} shrink-0`}
+          className={`flex items-center justify-between px-4 h-[28px] border-t ${borderCol} text-[11px] ${statusBarBg} shrink-0`}
         >
           <div className="flex items-center gap-3">
             <span className="tabular-nums">Ln {cursor.line}, Col {cursor.col}</span>

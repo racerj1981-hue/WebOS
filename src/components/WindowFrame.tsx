@@ -656,10 +656,10 @@ export const WindowFrame: React.FC<WindowFrameProps> = React.memo(({
   const micaBg = isDark
     ? effectiveActive
       ? 'win11-mica-window text-neutral-100'
-      : 'bg-[#1e1f23] text-neutral-400'
+      : 'bg-[#202020] text-neutral-400'
     : effectiveActive
     ? 'win11-mica-window text-neutral-900'
-    : 'bg-[#eceff4] text-neutral-600';
+    : 'bg-[#f3f3f3] text-neutral-600';
 
   const isFullyHidden = win.isMinimized && minPhase === 'minimized' && !isClosing;
   const openCloseMotion = computeWindowOpenCloseMotion(win.isMaximized);
@@ -764,11 +764,11 @@ export const WindowFrame: React.FC<WindowFrameProps> = React.memo(({
             : `flex items-center justify-between h-[34px] pl-3.5 pr-0 shrink-0 cursor-default select-none border-b ${
                 isDark
                   ? effectiveActive
-                    ? 'border-white/[0.06] bg-white/[0.02]'
-                    : 'border-white/[0.04] bg-[#1e1f23]'
+                    ? 'border-white/[0.065] bg-white/[0.025]'
+                    : 'border-white/[0.045] bg-[#202020]'
                   : effectiveActive
-                  ? 'border-black/[0.055] bg-white/25'
-                  : 'border-black/[0.06] bg-[#eceff4]'
+                  ? 'border-black/[0.055] bg-white/32'
+                  : 'border-black/[0.06] bg-[#f3f3f3]'
               }`
         }
       >
@@ -851,12 +851,17 @@ export const WindowFrame: React.FC<WindowFrameProps> = React.memo(({
             >
               {win.isMaximized ? (
                 <svg width="10" height="10" viewBox="0 0 10 10" fill="none" className="pointer-events-none" aria-hidden="true">
-                  <path d="M2.5 2.5V0.5H9.5V7.5H7.5" stroke="currentColor" strokeWidth="1" />
-                  <rect x="0.5" y="2.5" width="7" height="7" stroke="currentColor" strokeWidth="1" />
+                  <path
+                    d="M2.5 2.4V1.8C2.5 1.08 3.08 0.5 3.8 0.5H8.2C8.92 0.5 9.5 1.08 9.5 1.8V6.2C9.5 6.92 8.92 7.5 8.2 7.5H7.6"
+                    stroke="currentColor"
+                    strokeWidth="1"
+                    strokeLinecap="round"
+                  />
+                  <rect x="0.5" y="2.5" width="7" height="7" rx="1.25" stroke="currentColor" strokeWidth="1" />
                 </svg>
               ) : (
                 <svg width="10" height="10" viewBox="0 0 10 10" fill="none" className="pointer-events-none" aria-hidden="true">
-                  <rect x="0.5" y="0.5" width="9" height="9" rx="1" stroke="currentColor" strokeWidth="1" />
+                  <rect x="0.5" y="0.5" width="9" height="9" rx="1.6" stroke="currentColor" strokeWidth="1" />
                 </svg>
               )}
             </button>

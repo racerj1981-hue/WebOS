@@ -924,8 +924,8 @@ export const ExplorerApp: React.FC<ExplorerAppProps> = ({
 
   const themeBg = isDark ? 'bg-transparent text-neutral-100' : 'bg-transparent text-neutral-900';
   const sidebarBg = isDark ? 'bg-white/[0.025] border-white/[0.06]' : 'bg-white/32 border-black/[0.06]';
-  const navBarBg = isDark ? 'bg-[#282b30]/94 border-white/[0.07]' : 'bg-[#f8fafe]/94 border-black/[0.06]';
-  const commandBarBg = isDark ? 'bg-[#202227]/90 border-white/[0.06]' : 'bg-[#f8fafe]/90 border-black/[0.06]';
+  const navBarBg = isDark ? 'bg-[#282b30] border-white/[0.07]' : 'bg-[#f7fafe] border-black/[0.06]';
+  const commandBarBg = isDark ? 'bg-[#202227]/94 border-white/[0.065]' : 'bg-[#f7fafe]/92 border-black/[0.06]';
   const tabStripBg = 'bg-transparent';
   const statusBarBg = isDark ? 'bg-white/[0.02] border-white/[0.06]' : 'bg-white/35 border-black/[0.06]';
   const cardBorder = isDark
@@ -1171,10 +1171,10 @@ export const ExplorerApp: React.FC<ExplorerAppProps> = ({
               setPathError(null);
             }
           }}
-          className={`flex-1 flex items-center gap-1.5 h-[32px] pl-2.5 pr-1 rounded-[4px] border text-[12px] overflow-hidden cursor-text win11-input-focus ${
+          className={`flex-1 flex items-center gap-1.5 h-[32px] pl-2.5 pr-1 rounded-[5px] border text-[12px] overflow-hidden cursor-text win11-input-focus ${
             isDark
-              ? 'bg-[#363636] border-white/[0.08] text-neutral-100'
-              : 'bg-white border-black/[0.08] text-neutral-900'
+              ? 'bg-[#32353b] border-white/[0.08] border-t-white/[0.11] text-neutral-100'
+              : 'bg-white border-black/[0.08] border-b-black/[0.16] text-neutral-900 shadow-[0_1px_1px_rgba(0,0,0,0.03)]'
           }`}
         >
           {renderFolderOrVirtualIcon(currentFolder.id, 15)}
@@ -1234,10 +1234,10 @@ export const ExplorerApp: React.FC<ExplorerAppProps> = ({
             placeholder={`Search ${currentFolder.name}`}
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className={`w-full h-[32px] pl-3 pr-8 rounded-[4px] border text-[12px] outline-none win11-input-focus ${
+            className={`w-full h-[32px] pl-3 pr-8 rounded-[5px] border text-[12px] outline-none win11-input-focus ${
               isDark
-                ? 'bg-[#363636] border-white/[0.08] text-neutral-100 placeholder:text-neutral-400'
-                : 'bg-white border-black/[0.08] text-neutral-900 placeholder:text-neutral-500'
+                ? 'bg-[#32353b] border-white/[0.08] border-t-white/[0.11] text-neutral-100 placeholder:text-neutral-400'
+                : 'bg-white border-black/[0.08] border-b-black/[0.16] text-neutral-900 placeholder:text-neutral-500 shadow-[0_1px_1px_rgba(0,0,0,0.03)]'
             }`}
           />
           {searchQuery ? (

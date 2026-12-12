@@ -706,12 +706,13 @@ export function offlineSaveCustomRole(
     secondaryColor?: string;
     animation: ChatRoleAnimation;
     icon: ChatRoleIcon;
-  }
+  },
+  passcodeUnlocked = false
 ): { ok: true; role: ChatCustomRole } | { ok: false; error: string } {
   const store = readStaticStore();
   const actor = store.accounts.find((a) => a.usernameKey === normalizeUsernameKey(actorKey));
-  if (!actor || !canManageCustomRoles(actor.role)) {
-    return { ok: false, error: 'Moderator or owner permission required.' };
+  if (!actor || (!passcodeUnlocked && !canManageCustomRoles(actor.role))) {
+    return { ok: false, error: 'Unlock Roles & Effects with the password first.' };
   }
   const check = validateCustomRoleInput(input);
   if (!check.ok) return { ok: false, error: check.error };
@@ -749,12 +750,13 @@ export function offlineSaveCustomRole(
 
 export function offlineDeleteCustomRole(
   actorKey: string,
-  roleId: string
+  roleId: string,
+  passcodeUnlocked = false
 ): { ok: true } | { ok: false; error: string } {
   const store = readStaticStore();
   const actor = store.accounts.find((a) => a.usernameKey === normalizeUsernameKey(actorKey));
-  if (!actor || !canManageCustomRoles(actor.role)) {
-    return { ok: false, error: 'Moderator or owner permission required.' };
+  if (!actor || (!passcodeUnlocked && !canManageCustomRoles(actor.role))) {
+    return { ok: false, error: 'Unlock Roles & Effects with the password first.' };
   }
   store.customRoles = store.customRoles.filter((r) => r.id !== roleId);
   for (const acct of store.accounts) {
@@ -769,12 +771,13 @@ export function offlineDeleteCustomRole(
 export function offlineAssignUserCustomRoles(
   actorKey: string,
   targetUsername: string,
-  roleIds: string[]
+  roleIds: string[],
+  passcodeUnlocked = false
 ): { ok: true } | { ok: false; error: string } {
   const store = readStaticStore();
   const actor = store.accounts.find((a) => a.usernameKey === normalizeUsernameKey(actorKey));
-  if (!actor || !canManageCustomRoles(actor.role)) {
-    return { ok: false, error: 'Moderator or owner permission required.' };
+  if (!actor || (!passcodeUnlocked && !canManageCustomRoles(actor.role))) {
+    return { ok: false, error: 'Unlock Roles & Effects with the password first.' };
   }
   const target = store.accounts.find((a) => a.usernameKey === normalizeUsernameKey(targetUsername));
   if (!target) return { ok: false, error: 'User not found.' };

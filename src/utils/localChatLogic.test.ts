@@ -385,3 +385,19 @@ test('custom roles validation, color/animation/icon sanitization, permissions, a
   assert.equal(logic.formatChatDateDivider(now - 24 * 60 * 60 * 1000, now), 'Yesterday');
 });
 
+test('Roles & Effects offline password verification accepts exact password and rejects wrong or case-mismatched values', async () => {
+  const logic = await import('./localChatLogic');
+
+  assert.equal(logic.timingSafeHexEqual('abcd1234', 'abcd1234'), true);
+  assert.equal(logic.timingSafeHexEqual('abcd1234', 'abcd1235'), false);
+  assert.equal(logic.timingSafeHexEqual('abcd', 'abcd1234'), false);
+  assert.equal(logic.timingSafeHexEqual('', ''), false);
+
+  assert.equal(await logic.verifyRolesStudioPasscodeOffline('RacerJay'), true);
+  assert.equal(await logic.verifyRolesStudioPasscodeOffline('racerjay'), false);
+  assert.equal(await logic.verifyRolesStudioPasscodeOffline('RACERJAY'), false);
+  assert.equal(await logic.verifyRolesStudioPasscodeOffline('RacerJay '), false);
+  assert.equal(await logic.verifyRolesStudioPasscodeOffline('wrongpass'), false);
+  assert.equal(await logic.verifyRolesStudioPasscodeOffline(''), false);
+});
+

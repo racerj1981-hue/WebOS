@@ -554,8 +554,8 @@ export const StartMenu: React.FC<StartMenuProps> = ({
       >
       {/* Top Search Input (Authentic Windows 11 24H2 Pill Search Bar) */}
       <div className="px-8 pt-6 pb-4">
-        <div className="relative flex items-center bg-white/95 dark:bg-[#1e1f23]/92 rounded-full border border-black/[0.085] border-b-black/[0.18] dark:border-white/[0.09] dark:border-b-white/[0.18] focus-within:border-b-[#0067c0] dark:focus-within:border-b-[#60cdff] shadow-[0_1px_2px_rgba(0,0,0,0.04)] win11-start-search px-4 h-[34px] transition-colors">
-          <Search size={14} strokeWidth={2} className="-scale-x-100 text-neutral-600 dark:text-neutral-300 mr-2.5 shrink-0" />
+        <div className="group relative flex items-center bg-white/94 dark:bg-[#1e2025]/92 rounded-full border border-black/[0.085] border-b-black/[0.20] dark:border-white/[0.09] dark:border-b-white/[0.20] shadow-[0_1px_2px_rgba(0,0,0,0.04),inset_0_1px_0_rgba(255,255,255,0.85)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] win11-start-search px-4 h-[34px] transition-colors">
+          <Search size={14} strokeWidth={2} className="-scale-x-100 text-neutral-600 dark:text-neutral-300 group-focus-within:text-[#0067c0] dark:group-focus-within:text-[#60cdff] mr-2.5 shrink-0 transition-colors" />
           <input
             type="text"
             data-testid="start-search-input"
@@ -1525,9 +1525,21 @@ export const StartMenu: React.FC<StartMenuProps> = ({
               <Power size={16} strokeWidth={1.75} />
             </button>
 
-            {/* Power Options Menu: Sleep, Shut Down, Restart */}
+            {/* Power Options Menu: Lock, Sleep, Shut down, Restart */}
             {showPowerMenu && (
               <div className={`absolute bottom-12 right-0 w-44 p-1 rounded-[8px] border shadow-2xl flex flex-col gap-0.5 z-50 win11-menu-pop ${popoverBg}`}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onPowerAction('lock');
+                    setShowPowerMenu(false);
+                    onClose();
+                  }}
+                  className="flex items-center gap-2.5 px-3 py-2 win11-menu-item text-xs text-left"
+                >
+                  <Lock size={14} className="text-neutral-500 dark:text-neutral-300" />
+                  <span>Lock</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => {

@@ -7,8 +7,15 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Power, User } from 'lucide-react';
 import { playSound } from '../utils/soundEffects';
 import { resolvePublicAssetUrl } from '../utils/githubHosting';
-import { Win11Logo } from './Win11Icons';
+import { Win11Logo, renderAppIcon } from './Win11Icons';
 import { Win11Spinner } from './Win11Spinner';
+import {
+  OpenAppSummary,
+  formatClosingAppsHeading,
+  getForceActionLabel,
+  getPowerCurtainStatusLabel,
+  shouldShowClosingAppsScreen,
+} from '../utils/win11PowerFlow';
 
 export type PowerFlowState = 'active' | 'shutdown' | 'off' | 'restart' | 'sleep';
 
@@ -17,6 +24,7 @@ type InternalPhase =
   | 'sleeping_fade'
   | 'sleeping'
   | 'waking'
+  | 'closing_apps'
   | 'shutting_down'
   | 'fade_to_off'
   | 'off'
@@ -31,36 +39,33 @@ interface PowerScreenProps {
   wallpaper?: string;
   accentColor?: string;
   accountName?: string;
+  openApps?: OpenAppSummary[];
+  onCancelPower?: () => void;
   onTurnOn: () => void;
   onWakeUp: () => void;
   soundsEnabled?: boolean;
 }
 
-const DEFAULT_WIN11_SHUTDOWN_BLUE = '#0067C0';
-
-function resolveShutdownCurtainColor(accentColor?: string): string {
-  if (typeof accentColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(accentColor.trim())) {
-    return accentColor.trim();
-  }
-  return DEFAULT_WIN11_SHUTDOWN_BLUE;
-}
-
 export const PowerScreen: React.FC<PowerScreenProps> = ({
   state,
   wallpaper = '/assets/bloom_light.jpg',
-  accentColor = DEFAULT_WIN11_SHUTDOWN_BLUE,
   accountName = 'User',
+  openApps = [],
+  onCancelPower,
   onTurnOn,
   onWakeUp,
   soundsEnabled = false,
 }) => {
   const [phase, setPhase] = useState<InternalPhase>('active');
+  const [closingSnapshot, setClosingSnapshot] = useState<OpenAppSummary[]>([]);
   const [sleepHintVisible, setSleepHintVisible] = useState<boolean>(false);
   const [powerHintVisible, setPowerHintVisible] = useState<boolean>(false);
   const timersRef = useRef<number[]>([]);
   const sleepHintTimerRef = useRef<number | null>(null);
   const powerHintTimerRef = useRef<number | null>(null);
   const wakingTriggeredRef = useRef<boolean>(false);
+  const openAppsRef = useRef<OpenAppSummary[]>(openApps);
+  openAppsRef.current = openApps;
 
   const clearAllTimers = () => {
     timersRef.current.forEach((id) => window.clearTimeout(id));
@@ -78,6 +83,26 @@ export const PowerScreen: React.FC<PowerScreenProps> = ({
   const schedule = (fn: () => void, ms: number) => {
     const id = window.setTimeout(fn, ms);
     timersRef.current.push(id);
+  };
+
+  const beginPureBlackShutdown = () => {
+    clearAllTimers();
+    setPhase('shutting_down');
+    schedule(() => setPhase('fade_to_off'), 2200);
+    schedule(() => setPhase('off'), 2750);
+  };
+
+  const beginPureBlackRestart = () => {
+    clearAllTimers();
+    setPhase('restarting');
+    schedule(() => setPhase('restart_blackout'), 1900);
+    schedule(() => setPhase('booting'), 2350);
+    schedule(() => setPhase('welcome'), 4150);
+    schedule(() => setPhase('welcome_fade_out'), 5050);
+    schedule(() => {
+      playSound('startup', soundsEnabled);
+      onTurnOn();
+    }, 5380);
   };
 
   const triggerWake = () => {
@@ -103,6 +128,21 @@ export const PowerScreen: React.FC<PowerScreenProps> = ({
     }, 3030);
   };
 
+  const handleCancelClosing = () => {
+    clearAllTimers();
+    setClosingSnapshot([]);
+    setPhase('active');
+    onCancelPower?.();
+  };
+
+  const handleForceProceed = () => {
+    if (state === 'restart') {
+      beginPureBlackRestart();
+    } else {
+      beginPureBlackShutdown();
+    }
+  };
+
   useEffect(() => {
     clearAllTimers();
     wakingTriggeredRef.current = false;
@@ -110,6 +150,7 @@ export const PowerScreen: React.FC<PowerScreenProps> = ({
     setPowerHintVisible(false);
 
     if (state === 'active') {
+      setClosingSnapshot([]);
       setPhase('active');
       return;
     }
@@ -120,23 +161,26 @@ export const PowerScreen: React.FC<PowerScreenProps> = ({
       return clearAllTimers;
     }
 
-    if (state === 'shutdown') {
-      setPhase('shutting_down');
-      schedule(() => setPhase('fade_to_off'), 2100);
-      schedule(() => setPhase('off'), 2750);
-      return clearAllTimers;
-    }
+    if (state === 'shutdown' || state === 'restart') {
+      const currentOpen = openAppsRef.current;
+      if (shouldShowClosingAppsScreen(currentOpen, state)) {
+        setClosingSnapshot(currentOpen);
+        setPhase('closing_apps');
+        schedule(() => {
+          if (state === 'restart') {
+            beginPureBlackRestart();
+          } else {
+            beginPureBlackShutdown();
+          }
+        }, 2600);
+        return clearAllTimers;
+      }
 
-    if (state === 'restart') {
-      setPhase('restarting');
-      schedule(() => setPhase('restart_blackout'), 1800);
-      schedule(() => setPhase('booting'), 2300);
-      schedule(() => setPhase('welcome'), 4100);
-      schedule(() => setPhase('welcome_fade_out'), 5000);
-      schedule(() => {
-        playSound('startup', soundsEnabled);
-        onTurnOn();
-      }, 5330);
+      if (state === 'restart') {
+        beginPureBlackRestart();
+      } else {
+        beginPureBlackShutdown();
+      }
       return clearAllTimers;
     }
 
@@ -146,6 +190,20 @@ export const PowerScreen: React.FC<PowerScreenProps> = ({
 
     return clearAllTimers;
   }, [state]);
+
+  // Allow Escape to cancel the "Closing apps and shutting down" interruption screen
+  useEffect(() => {
+    if (phase !== 'closing_apps') return;
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        handleCancelClosing();
+      }
+    };
+    window.addEventListener('keydown', handleEsc, true);
+    return () => window.removeEventListener('keydown', handleEsc, true);
+  }, [phase]);
 
   // Wake smoothly on any key press when sleeping
   useEffect(() => {
@@ -198,7 +256,6 @@ export const PowerScreen: React.FC<PowerScreenProps> = ({
   if (phase === 'active') return null;
 
   const resolvedWallpaper = resolvePublicAssetUrl(wallpaper);
-  const curtainColor = resolveShutdownCurtainColor(accentColor);
   const displayName = accountName.trim() || 'User';
 
   // 1. Sleep Screen: authentic Windows 11 smooth backlight dim to pure black standby
@@ -230,7 +287,80 @@ export const PowerScreen: React.FC<PowerScreenProps> = ({
     );
   }
 
-  // 2. Shutting down / Restarting: Authentic Windows 11 solid accent-blue full-screen curtain + white progressive ring + Segoe UI Light status
+  // 2. Closing Apps Screen: Authentic Windows 11 dark translucent Acrylic session-end overlay
+  if (phase === 'closing_apps') {
+    const actionKind: 'shutdown' | 'restart' = state === 'restart' ? 'restart' : 'shutdown';
+    const visibleApps = closingSnapshot.slice(0, 4);
+    const hiddenCount = Math.max(0, closingSnapshot.length - visibleApps.length);
+
+    return (
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={formatClosingAppsHeading(closingSnapshot.length, actionKind)}
+        data-power-phase="closing_apps"
+        data-testid="win11-closing-apps-screen"
+        className="fixed inset-0 z-[110] bg-black/78 backdrop-blur-2xl text-white flex flex-col items-center justify-center px-6 select-none font-sans win11-power-curtain-in"
+      >
+        <div className="w-full max-w-[540px] flex flex-col items-start">
+          <div className="flex items-center gap-3.5 mb-6">
+            <Win11Spinner size={24} strokeWidth={2.8} color="#ffffff" trackColor="rgba(255,255,255,0.16)" />
+            <h2 className="text-[22px] font-light tracking-[0.005em] text-white">
+              {formatClosingAppsHeading(closingSnapshot.length, actionKind)}
+            </h2>
+          </div>
+
+          <ul className="w-full flex flex-col gap-3.5 mb-7 pl-1">
+            {visibleApps.map((app) => (
+              <li key={app.id} className="flex items-center gap-3.5">
+                <div className="w-8 h-8 flex items-center justify-center shrink-0">
+                  {renderAppIcon(app.appId, 28)}
+                </div>
+                <div className="min-w-0">
+                  <div className="text-[14.5px] font-medium text-white truncate">
+                    {app.title}
+                  </div>
+                  <div className="text-[12.5px] text-white/65">
+                    Closing app and saving state...
+                  </div>
+                </div>
+              </li>
+            ))}
+            {hiddenCount > 0 && (
+              <li className="pl-[46px] text-[12.5px] text-white/60">
+                And {hiddenCount} more {hiddenCount === 1 ? 'app' : 'apps'}
+              </li>
+            )}
+          </ul>
+
+          <p className="text-[13.5px] text-white/75 leading-relaxed mb-7">
+            To go back and save your work, click Cancel and finish what you need to.
+          </p>
+
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              data-testid="win11-force-power-btn"
+              onClick={handleForceProceed}
+              className="h-9 px-5 rounded-[4px] bg-white/[0.14] hover:bg-white/[0.22] active:bg-white/[0.1] border border-white/30 text-[13.5px] font-normal text-white transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+            >
+              {getForceActionLabel(actionKind)}
+            </button>
+            <button
+              type="button"
+              data-testid="win11-cancel-power-btn"
+              onClick={handleCancelClosing}
+              className="h-9 px-6 rounded-[4px] bg-white/[0.06] hover:bg-white/[0.14] active:bg-white/[0.04] border border-white/25 text-[13.5px] font-normal text-white transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // 3. Shutting down / Restarting: Authentic Windows 11 22H2/24H2 pure pitch-black full-screen curtain + crisp white progressive ring + Segoe UI status
   if (
     phase === 'shutting_down' ||
     phase === 'fade_to_off' ||
@@ -239,37 +369,25 @@ export const PowerScreen: React.FC<PowerScreenProps> = ({
   ) {
     const isRestartFlow = phase === 'restarting' || phase === 'restart_blackout';
     const isDimmingOut = phase === 'fade_to_off' || phase === 'restart_blackout';
-    const label = isRestartFlow ? 'Restarting' : 'Shutting down';
+    const label = getPowerCurtainStatusLabel(isRestartFlow ? 'restart' : 'shutdown');
 
     return (
       <div
+        role="status"
+        aria-live="assertive"
         data-power-phase={phase}
         data-testid="win11-power-curtain"
-        className="fixed inset-0 z-[110] bg-black text-white flex flex-col items-center justify-center select-none font-sans overflow-hidden"
+        className="fixed inset-0 z-[110] bg-black text-white flex flex-col items-center justify-center select-none font-sans overflow-hidden win11-power-curtain-in"
       >
-        {/* Solid authentic Windows 11 accent color curtain (smoothly fades to pure black on power cut) */}
         <div
-          aria-hidden="true"
-          style={{
-            backgroundColor: curtainColor,
-            backgroundImage:
-              'radial-gradient(circle at 50% 42%, rgba(255,255,255,0.06) 0%, rgba(0,0,0,0.12) 100%)',
-          }}
-          className={`absolute inset-0 transition-opacity ease-[cubic-bezier(0.4,0,0.2,1)] ${
-            isDimmingOut ? 'opacity-0 duration-500' : 'opacity-100 duration-200 win11-power-curtain-in'
-          }`}
-        />
-
-        {/* Centered authentic Windows 11 progressive white ring + Segoe UI Variable Light text */}
-        <div
-          className={`relative z-10 flex flex-col items-center gap-[22px] transition-all ease-[cubic-bezier(0.4,0,0.2,1)] ${
+          className={`relative z-10 flex flex-col items-center gap-[20px] transition-all ease-[cubic-bezier(0.4,0,0.2,1)] ${
             isDimmingOut
-              ? 'opacity-0 scale-[0.98] duration-350'
+              ? 'opacity-0 scale-[0.985] duration-400'
               : 'opacity-100 scale-100 duration-200 win11-fade-zoom'
           }`}
         >
-          <Win11Spinner size={46} strokeWidth={3.2} color="#ffffff" trackColor="transparent" />
-          <h2 className="text-[22px] font-light tracking-[0.008em] text-white">
+          <Win11Spinner size={40} strokeWidth={3.1} color="#ffffff" trackColor="transparent" />
+          <h2 className="text-[21px] font-normal tracking-[0.008em] text-white/95">
             {label}
           </h2>
         </div>
@@ -277,24 +395,25 @@ export const PowerScreen: React.FC<PowerScreenProps> = ({
     );
   }
 
-  // 3. Booting Screen: Authentic Windows 11 22H2/24H2 pure black UEFI boot screen (4-pane logo + lower progressive ring)
+  // 4. Booting Screen: Authentic Windows 11 22H2/24H2 pure black UEFI boot screen (4-pane logo + lower progressive ring)
   if (phase === 'booting') {
     return (
       <div
         data-power-phase="booting"
+        data-testid="win11-boot-screen"
         className="fixed inset-0 z-[110] bg-black text-white flex flex-col items-center justify-center select-none font-sans"
       >
         <div className="flex flex-col items-center win11-boot-logo-in">
-          <div className="-mt-8 mb-24">
+          <div className="-mt-10 mb-24">
             <Win11Logo size={92} />
           </div>
-          <Win11Spinner size={38} strokeWidth={3} color="#ffffff" trackColor="transparent" />
+          <Win11Spinner size={36} strokeWidth={3} color="#ffffff" trackColor="transparent" />
         </div>
       </div>
     );
   }
 
-  // 4. Welcome Screen: Authentic Windows 11 blurred Bloom wallpaper + circular avatar + accountName + progressive ring
+  // 5. Welcome Screen: Authentic Windows 11 blurred Bloom wallpaper + circular avatar + accountName + progressive ring
   if (phase === 'welcome' || phase === 'welcome_fade_out') {
     const isFadingOut = phase === 'welcome_fade_out';
     return (
@@ -329,7 +448,7 @@ export const PowerScreen: React.FC<PowerScreenProps> = ({
     );
   }
 
-  // 5. Powered Off: Authentic pitch-black display with a subtle bottom monitor hardware power button & standby LED
+  // 6. Powered Off: Authentic pitch-black display with a subtle bottom monitor hardware power button & standby LED
   if (phase === 'off') {
     return (
       <div

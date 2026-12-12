@@ -7,12 +7,17 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
   Check,
+  Eye,
+  EyeOff,
+  KeyRound,
+  Lock,
   Palette,
   Plus,
   Search,
   Sparkles,
   Tag,
   Trash2,
+  Unlock,
   Users,
   Wand2,
   X,
@@ -23,7 +28,6 @@ import {
   CHAT_ROLE_ICONS,
   CHAT_ROLE_TEMPLATES,
   MAX_ROLE_NAME_LENGTH,
-  canManageCustomRoles,
   resolveUserCustomRoles,
   validateCustomRoleInput,
   type ChatCustomRole,
@@ -44,6 +48,9 @@ interface LocalChatRolesStudioProps {
   users: ChatUserPublic[];
   customRoles: ChatCustomRole[];
   initialRoleId?: string | null;
+  isUnlocked: boolean;
+  onUnlock: (password: string) => Promise<{ ok: true } | { ok: false; error: string }>;
+  onLock: () => void;
   onClose: () => void;
   onSaveRole: (input: {
     id?: string;
@@ -62,18 +69,59 @@ interface LocalChatRolesStudioProps {
 
 type StudioTab = 'appearance' | 'members';
 
+const LOCK_PREVIEW_ROLES: ChatCustomRole[] = [
+  {
+    id: 'preview-vip',
+    name: 'VIP',
+    color: '#F59E0B',
+    secondaryColor: '#EF4444',
+    animation: 'shimmer',
+    icon: 'crown',
+    createdBy: 'system',
+    createdAt: 0,
+  },
+  {
+    id: 'preview-nitro',
+    name: 'Cosmic',
+    color: '#8B5CF6',
+    secondaryColor: '#EC4899',
+    animation: 'rainbow',
+    icon: 'sparkles',
+    createdBy: 'system',
+    createdAt: 0,
+  },
+  {
+    id: 'preview-glow',
+    name: 'Neon',
+    color: '#06B6D4',
+    secondaryColor: '#3B82F6',
+    animation: 'glow',
+    icon: 'zap',
+    createdBy: 'system',
+    createdAt: 0,
+  },
+];
+
 export const LocalChatRolesStudio: React.FC<LocalChatRolesStudioProps> = ({
   isDark,
   currentUser,
   users,
   customRoles,
   initialRoleId,
+  isUnlocked,
+  onUnlock,
+  onLock,
   onClose,
   onSaveRole,
   onDeleteRole,
   onAssignUserRoles,
 }) => {
-  const canManage = canManageCustomRoles(currentUser.role);
+  const canManage = isUnlocked;
+  const [passcodeInput, setPasscodeInput] = useState('');
+  const [showPasscode, setShowPasscode] = useState(false);
+  const [unlockBusy, setUnlockBusy] = useState(false);
+  const [unlockError, setUnlockError] = useState<string | null>(null);
+
   const [selectedRoleId, setSelectedRoleId] = useState<string | 'new'>(() => {
     if (initialRoleId && customRoles.some((r) => r.id === initialRoleId)) {
       return initialRoleId;
@@ -267,7 +315,178 @@ export const LocalChatRolesStudio: React.FC<LocalChatRolesStudioProps> = ({
     }
   };
 
+  const handleUnlockSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (unlockBusy) return;
+    if (!passcodeInput) {
+      setUnlockError('Please enter the password.');
+      return;
+    }
+    setUnlockBusy(true);
+    setUnlockError(null);
+    try {
+      const res = await onUnlock(passcodeInput);
+      if (!res.ok) {
+        setUnlockError(res.error);
+        return;
+      }
+      setPasscodeInput('');
+      setShowPasscode(false);
+    } finally {
+      setUnlockBusy(false);
+    }
+  };
+
   const assignedCount = selectedRole ? memberCountByRoleId.get(selectedRole.id) || 0 : 0;
+
+  if (!isUnlocked) {
+    return (
+      <div
+        data-testid="local-chat-roles-studio"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Unlock Roles & Effects"
+        className="absolute inset-0 z-50 flex items-center justify-center p-4 bg-black/45"
+        onClick={(e) => {
+          if (e.target === e.currentTarget) onClose();
+        }}
+      >
+        <div
+          data-testid="roles-studio-lock-gate"
+          className={`chat-popover-in w-full max-w-[430px] rounded-[10px] border shadow-2xl overflow-hidden select-text ${
+            isDark
+              ? 'bg-[#202124] border-white/[0.12] text-[#f3f4f6]'
+              : 'bg-[#f8f9fb] border-black/[0.12] text-[#111827]'
+          }`}
+        >
+          {/* Lock Header */}
+          <div
+            className={`px-5 py-3.5 border-b flex items-center justify-between gap-3 ${
+              isDark ? 'bg-[#25262b] border-white/[0.08]' : 'bg-white border-black/[0.08]'
+            }`}
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-8 h-8 rounded-[7px] bg-gradient-to-br from-[#0078d4] to-[#8b5cf6] text-white flex items-center justify-center shrink-0">
+                <Lock size={15} />
+              </div>
+              <div className="min-w-0">
+                <h2 className="text-[14.5px] font-semibold leading-tight truncate">
+                  Roles &amp; Effects Locked
+                </h2>
+                <p className="text-[11.5px] opacity-65 truncate">
+                  Password required to access roles &amp; effects
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              aria-label="Close Roles Studio"
+              onClick={onClose}
+              className="p-1.5 rounded-md hover:bg-black/[0.06] dark:hover:bg-white/[0.08] opacity-75 hover:opacity-100 cursor-pointer"
+            >
+              <X size={16} />
+            </button>
+          </div>
+
+          {/* Lock Body */}
+          <form onSubmit={(e) => void handleUnlockSubmit(e)} className="p-5 flex flex-col gap-4">
+            <div
+              className={`p-3.5 rounded-[8px] border flex flex-col gap-2.5 ${
+                isDark
+                  ? 'bg-[#1a1b1f] border-white/[0.08]'
+                  : 'bg-white border-black/[0.08]'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11.5px] font-semibold opacity-75 flex items-center gap-1.5">
+                  <Sparkles size={12} className="text-[#8b5cf6] dark:text-[#a78bfa]" />
+                  <span>Included in Roles &amp; Effects</span>
+                </span>
+                <span className="text-[11px] opacity-55">Colors · Gradients · Animations</span>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {LOCK_PREVIEW_ROLES.map((r) => (
+                  <ChatRoleBadge key={r.id} role={r} isDark={isDark} size="sm" />
+                ))}
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <label
+                htmlFor="roles-studio-password-input"
+                className="text-[12px] font-medium flex items-center gap-1.5"
+              >
+                <KeyRound size={12.5} className="opacity-70" />
+                <span>Enter Password</span>
+              </label>
+              <div className="relative">
+                <input
+                  id="roles-studio-password-input"
+                  data-testid="roles-studio-password-input"
+                  type={showPasscode ? 'text' : 'password'}
+                  autoFocus
+                  autoComplete="off"
+                  value={passcodeInput}
+                  onChange={(e) => {
+                    setPasscodeInput(e.target.value);
+                    if (unlockError) setUnlockError(null);
+                  }}
+                  placeholder="Enter Roles & Effects password"
+                  className={`w-full pl-3 pr-9 py-2 rounded-[6px] border text-[13px] outline-none transition-colors ${
+                    isDark
+                      ? 'bg-[#2a2b30] border-white/[0.14] focus:border-[#4cc2ff] text-white placeholder:text-neutral-500'
+                      : 'bg-white border-black/[0.15] focus:border-[#0078d4] text-[#111827] placeholder:text-neutral-400'
+                  }`}
+                />
+                <button
+                  type="button"
+                  aria-label={showPasscode ? 'Hide password' : 'Show password'}
+                  onClick={() => setShowPasscode((v) => !v)}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded opacity-65 hover:opacity-100 cursor-pointer"
+                >
+                  {showPasscode ? <EyeOff size={14} /> : <Eye size={14} />}
+                </button>
+              </div>
+            </div>
+
+            {unlockError && (
+              <div
+                data-testid="roles-studio-password-error"
+                role="alert"
+                className="flex items-center gap-2 px-3 py-2 rounded-[6px] bg-red-500/12 border border-red-500/30 text-red-600 dark:text-red-400 text-[12px]"
+              >
+                <AlertCircle size={14} className="shrink-0" />
+                <span>{unlockError}</span>
+              </div>
+            )}
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={onClose}
+                className={`px-3.5 py-2 rounded-[6px] border text-[12.5px] font-medium cursor-pointer transition-colors ${
+                  isDark
+                    ? 'bg-[#2a2b30] border-white/[0.12] hover:bg-white/[0.08]'
+                    : 'bg-white border-black/[0.12] hover:bg-black/[0.04]'
+                }`}
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                data-testid="roles-studio-unlock-btn"
+                disabled={unlockBusy || !passcodeInput}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-[6px] bg-[#0078d4] hover:bg-[#106ebe] disabled:opacity-50 text-white text-[12.5px] font-medium cursor-pointer transition-colors"
+              >
+                <Unlock size={13.5} />
+                <span>{unlockBusy ? 'Checking…' : 'Unlock Roles & Effects'}</span>
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div
@@ -306,14 +525,30 @@ export const LocalChatRolesStudio: React.FC<LocalChatRolesStudioProps> = ({
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            aria-label="Close Roles Studio"
-            onClick={onClose}
-            className="p-1.5 rounded-md hover:bg-black/[0.06] dark:hover:bg-white/[0.08] opacity-75 hover:opacity-100 cursor-pointer"
-          >
-            <X size={16} />
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              data-testid="roles-studio-lock-btn"
+              onClick={onLock}
+              title="Lock Roles & Effects"
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[6px] border text-[12px] font-medium transition-colors cursor-pointer ${
+                isDark
+                  ? 'bg-[#1c1d21] border-white/[0.12] hover:bg-white/[0.08] text-neutral-200'
+                  : 'bg-[#f4f6f9] border-black/[0.12] hover:bg-black/[0.05] text-[#111827]'
+              }`}
+            >
+              <Lock size={12.5} />
+              <span>Lock</span>
+            </button>
+            <button
+              type="button"
+              aria-label="Close Roles Studio"
+              onClick={onClose}
+              className="p-1.5 rounded-md hover:bg-black/[0.06] dark:hover:bg-white/[0.08] opacity-75 hover:opacity-100 cursor-pointer"
+            >
+              <X size={16} />
+            </button>
+          </div>
         </div>
 
         {/* Two-Column Studio Workspace */}
