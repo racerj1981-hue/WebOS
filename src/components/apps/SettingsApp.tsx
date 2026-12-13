@@ -25,7 +25,9 @@ import { WALLPAPERS, ACCENT_COLORS } from '../../utils/constants';
 import { resolvePublicAssetUrl } from '../../utils/githubHosting';
 import { deepCloneDefaultSettings, sanitizeWallpaperUrl } from '../../utils/settingsStorage';
 import { playSound } from '../../utils/soundEffects';
-import { renderAppIcon, Win11SettingsCategoryIcon } from '../Win11Icons';
+import { renderAppIcon, Win11SettingsCategoryIcon, Win11BatteryIcon } from '../Win11Icons';
+import { useDeviceBattery } from '../../utils/useDeviceBattery';
+import { formatBatteryShortStatus } from '../../utils/deviceBattery';
 import { SmoothFluentSlider } from '../SmoothFluentSlider';
 import { useWindowChrome } from '../WindowFrame';
 import {
@@ -89,6 +91,7 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({
   initialSection,
 }) => {
   const windowChrome = useWindowChrome();
+  const battery = useDeviceBattery();
   const [activeSection, setActiveSection] = useState<SettingsSection>(initialSection || 'home');
   const [sectionHistory, setSectionHistory] = useState<SettingsSection[]>([]);
   const [sidebarQuery, setSidebarQuery] = useState<string>('');
@@ -366,7 +369,7 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({
               >
                 {isActive && (
                   <span
-                    style={{ backgroundColor: 'var(--win-accent)' }}
+                    style={{ backgroundColor: 'var(--win-accent-adaptive)' }}
                     className="absolute left-0 top-1/2 -translate-y-1/2 w-[3px] h-4 rounded-full"
                   />
                 )}
@@ -410,7 +413,7 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({
                         navigateSection('system');
                         setEditingPcName(true);
                       }}
-                      className="text-[11px] text-[var(--win-accent)] hover:underline cursor-pointer"
+                      className="text-[11px] text-[var(--win-accent-adaptive)] hover:underline cursor-pointer"
                     >
                       Rename
                     </button>
@@ -1213,17 +1216,18 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({
                       aria-checked={item.checked}
                       aria-label={item.label}
                       onClick={() => onUpdateSettings({ [item.key]: !item.checked })}
-                      style={item.checked ? { backgroundColor: 'var(--win-accent)', borderColor: 'var(--win-accent)' } : undefined}
+                      style={item.checked ? { backgroundColor: 'var(--win-accent-adaptive)', borderColor: 'var(--win-accent-adaptive)' } : undefined}
                       className={`group relative w-10 h-5 rounded-full border transition-colors duration-150 flex items-center px-[3px] cursor-pointer ${
                         item.checked
-                          ? 'hover:brightness-110 active:brightness-90'
-                          : 'bg-transparent border-[#5f5f5f]/70 dark:border-white/45 hover:bg-black/[0.04] dark:hover:bg-white/[0.06]'
+                          ? 'hover:brightness-108 active:brightness-92'
+                          : 'bg-transparent border-[#5f5f5f]/70 dark:border-white/50 hover:bg-black/[0.04] dark:hover:bg-white/[0.06]'
                       }`}
                     >
                       <span
+                        style={item.checked ? { backgroundColor: 'var(--win-accent-fg)' } : undefined}
                         className={`w-3 h-3 rounded-full transition-all duration-150 ${
                           item.checked
-                            ? 'translate-x-5 bg-white scale-105'
+                            ? 'translate-x-5 group-hover:scale-110'
                             : 'translate-x-0 bg-[#5f5f5f] dark:bg-white/80 group-hover:scale-110'
                         }`}
                       />
@@ -1301,17 +1305,18 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({
                         aria-checked={Boolean(settings.nightLight)}
                         aria-label="Night light"
                         onClick={() => onUpdateSettings({ nightLight: !settings.nightLight })}
-                        style={settings.nightLight ? { backgroundColor: 'var(--win-accent)', borderColor: 'var(--win-accent)' } : undefined}
+                        style={settings.nightLight ? { backgroundColor: 'var(--win-accent-adaptive)', borderColor: 'var(--win-accent-adaptive)' } : undefined}
                         className={`group relative w-10 h-5 rounded-full border transition-colors duration-150 flex items-center px-[3px] cursor-pointer ${
                           settings.nightLight
-                            ? 'hover:brightness-110 active:brightness-90'
-                            : 'bg-transparent border-[#5f5f5f]/70 dark:border-white/45 hover:bg-black/[0.04] dark:hover:bg-white/[0.06]'
+                            ? 'hover:brightness-108 active:brightness-92'
+                            : 'bg-transparent border-[#5f5f5f]/70 dark:border-white/50 hover:bg-black/[0.04] dark:hover:bg-white/[0.06]'
                         }`}
                       >
                         <span
+                          style={settings.nightLight ? { backgroundColor: 'var(--win-accent-fg)' } : undefined}
                           className={`w-3 h-3 rounded-full transition-all duration-150 ${
                             settings.nightLight
-                              ? 'translate-x-5 bg-white scale-105'
+                              ? 'translate-x-5 group-hover:scale-110'
                               : 'translate-x-0 bg-[#5f5f5f] dark:bg-white/80 group-hover:scale-110'
                           }`}
                         />
@@ -1370,17 +1375,18 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({
                         buildPerformancePresetPatch(settings.fpsBoost ? 'balanced' : 'ultra')
                       )
                     }
-                    style={settings.fpsBoost ? { backgroundColor: 'var(--win-accent)', borderColor: 'var(--win-accent)' } : undefined}
+                    style={settings.fpsBoost ? { backgroundColor: 'var(--win-accent-adaptive)', borderColor: 'var(--win-accent-adaptive)' } : undefined}
                     className={`group relative w-10 h-5 rounded-full border transition-colors duration-150 flex items-center px-[3px] cursor-pointer ${
                       settings.fpsBoost
-                        ? 'hover:brightness-110 active:brightness-90'
-                        : 'bg-transparent border-[#5f5f5f]/70 dark:border-white/45 hover:bg-black/[0.04] dark:hover:bg-white/[0.06]'
+                        ? 'hover:brightness-108 active:brightness-92'
+                        : 'bg-transparent border-[#5f5f5f]/70 dark:border-white/50 hover:bg-black/[0.04] dark:hover:bg-white/[0.06]'
                     }`}
                   >
                     <span
+                      style={settings.fpsBoost ? { backgroundColor: 'var(--win-accent-fg)' } : undefined}
                       className={`w-3 h-3 rounded-full transition-all duration-150 ${
                         settings.fpsBoost
-                          ? 'translate-x-5 bg-white scale-105'
+                          ? 'translate-x-5 group-hover:scale-110'
                           : 'translate-x-0 bg-[#5f5f5f] dark:bg-white/80 group-hover:scale-110'
                       }`}
                     />
@@ -1431,17 +1437,18 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({
                       aria-checked={Boolean(settings.soundsEnabled)}
                       aria-label="System chimes"
                       onClick={() => onUpdateSettings({ soundsEnabled: !settings.soundsEnabled })}
-                      style={settings.soundsEnabled ? { backgroundColor: 'var(--win-accent)', borderColor: 'var(--win-accent)' } : undefined}
+                      style={settings.soundsEnabled ? { backgroundColor: 'var(--win-accent-adaptive)', borderColor: 'var(--win-accent-adaptive)' } : undefined}
                       className={`group relative w-10 h-5 rounded-full border transition-colors duration-150 flex items-center px-[3px] cursor-pointer ${
                         settings.soundsEnabled
-                          ? 'hover:brightness-110 active:brightness-90'
-                          : 'bg-transparent border-[#5f5f5f]/70 dark:border-white/45 hover:bg-black/[0.04] dark:hover:bg-white/[0.06]'
+                          ? 'hover:brightness-108 active:brightness-92'
+                          : 'bg-transparent border-[#5f5f5f]/70 dark:border-white/50 hover:bg-black/[0.04] dark:hover:bg-white/[0.06]'
                       }`}
                     >
                       <span
+                        style={settings.soundsEnabled ? { backgroundColor: 'var(--win-accent-fg)' } : undefined}
                         className={`w-3 h-3 rounded-full transition-all duration-150 ${
                           settings.soundsEnabled
-                            ? 'translate-x-5 bg-white scale-105'
+                            ? 'translate-x-5 group-hover:scale-110'
                             : 'translate-x-0 bg-[#5f5f5f] dark:bg-white/80 group-hover:scale-110'
                         }`}
                       />
@@ -1471,8 +1478,49 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({
             <div className={`p-4 rounded-[6px] border flex flex-col gap-2 ${cardBg}`}>
               <div className="flex items-center gap-2 mb-1">
                 <BatteryCharging size={17} className="text-emerald-500" />
-                <h3 className="font-semibold text-sm">Notifications &amp; Power</h3>
+                <h3 className="font-semibold text-sm">
+                  {battery.hasBattery ? 'Notifications, Power & Battery' : 'Notifications & Power'}
+                </h3>
               </div>
+
+              {battery.hasBattery && battery.levelPercent !== null && (
+                <div
+                  data-testid="settings-battery-status"
+                  className="flex items-center justify-between gap-4 py-2.5 border-b border-black/[0.06] dark:border-white/[0.08]"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <Win11BatteryIcon
+                      size={20}
+                      level={battery.levelPercent}
+                      charging={battery.charging}
+                      className="text-neutral-800 dark:text-neutral-100"
+                    />
+                    <div className="min-w-0">
+                      <div className="font-semibold text-xs tabular-nums">
+                        {battery.levelPercent}%{' '}
+                        <span className="font-normal text-neutral-500 dark:text-neutral-400">
+                          · {formatBatteryShortStatus(battery)}
+                        </span>
+                      </div>
+                      <div className="mt-1 w-40 h-1.5 rounded-full bg-black/[0.08] dark:bg-white/[0.10] overflow-hidden">
+                        <div
+                          className="h-full rounded-full transition-all duration-300"
+                          style={{
+                            width: `${battery.levelPercent}%`,
+                            backgroundColor:
+                              !battery.charging && battery.levelPercent <= 20
+                                ? '#C42B1C'
+                                : 'var(--win-accent-adaptive)',
+                          }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                  <span className="text-[11px] text-neutral-500 dark:text-neutral-400 shrink-0">
+                    {battery.charging ? 'Plugged in' : 'Battery'}
+                  </span>
+                </div>
+              )}
 
               <Win11ToggleRow
                 label="Do not disturb"
@@ -1893,19 +1941,20 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({
                             }
                             style={
                               checked
-                                ? { backgroundColor: 'var(--win-accent)', borderColor: 'var(--win-accent)' }
+                                ? { backgroundColor: 'var(--win-accent-adaptive)', borderColor: 'var(--win-accent-adaptive)' }
                                 : undefined
                             }
                             className={`group relative w-10 h-5 rounded-full border transition-colors duration-150 flex items-center px-[3px] cursor-pointer ${
                               checked
-                                ? 'hover:brightness-110 active:brightness-90'
-                                : 'bg-transparent border-[#5f5f5f]/70 dark:border-white/45 hover:bg-black/[0.04] dark:hover:bg-white/[0.06]'
+                                ? 'hover:brightness-108 active:brightness-92'
+                                : 'bg-transparent border-[#5f5f5f]/70 dark:border-white/50 hover:bg-black/[0.04] dark:hover:bg-white/[0.06]'
                             }`}
                           >
                             <span
+                              style={checked ? { backgroundColor: 'var(--win-accent-fg)' } : undefined}
                               className={`w-3 h-3 rounded-full transition-all duration-150 ${
                                 checked
-                                  ? 'translate-x-5 bg-white scale-105'
+                                  ? 'translate-x-5 group-hover:scale-110'
                                   : 'translate-x-0 bg-[#5f5f5f] dark:bg-white/80 group-hover:scale-110'
                               }`}
                             />

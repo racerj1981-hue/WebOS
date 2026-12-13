@@ -63,6 +63,8 @@ import {
   TaskbarProgressPayload,
   resolveTaskbarProgressVisual,
 } from '../utils/win11AppDownloads';
+import { useDeviceBattery } from '../utils/useDeviceBattery';
+import { formatBatteryStatusTooltip } from '../utils/deviceBattery';
 import {
   resolveStartButtonInteraction,
   computeWinXAnchorLeft,
@@ -248,6 +250,8 @@ export const Taskbar: React.FC<TaskbarProps> = ({
   const [taskbarProgressMap, setTaskbarProgressMap] = useState<
     Record<string, TaskbarProgressPayload>
   >({});
+  const battery = useDeviceBattery();
+  const batteryTooltip = formatBatteryStatusTooltip(battery);
 
   useEffect(() => {
     const syncWeatherUnit = () => setWeatherUnit(loadWeatherUnit());
@@ -1847,8 +1851,14 @@ export const Taskbar: React.FC<TaskbarProps> = ({
                 : settings.wifiEnabled === false
                 ? 'Wi-Fi: Disconnected'
                 : 'Wi-Fi: Connected'
-            }\nSpeakers: ${Math.round(settings.volume)}% (Scroll to adjust)\nBattery: 96% remaining`}
-            aria-label="Quick Settings (Wi-Fi, Volume, Battery)"
+            }\nSpeakers: ${Math.round(settings.volume)}% (Scroll to adjust)${
+              batteryTooltip ? `\n${batteryTooltip}` : ''
+            }`}
+            aria-label={
+              battery.hasBattery && battery.levelPercent !== null
+                ? `Quick Settings (Wi-Fi, Volume, Battery ${battery.levelPercent}%)`
+                : 'Quick Settings (Wi-Fi, Volume)'
+            }
           >
             <Win11WifiIcon
               size={16}
@@ -1856,7 +1866,21 @@ export const Taskbar: React.FC<TaskbarProps> = ({
               airplaneMode={Boolean(settings.airplaneMode)}
             />
             <Win11SpeakerIcon size={16} volume={settings.volume} />
-            <Win11BatteryIcon size={17} level={96} />
+            {battery.hasBattery && battery.levelPercent !== null && (
+              <span
+                data-testid="tray-battery-indicator"
+                className="flex items-center gap-1"
+              >
+                <Win11BatteryIcon
+                  size={17}
+                  level={battery.levelPercent}
+                  charging={battery.charging}
+                />
+                <span className="text-[11px] leading-none font-medium tabular-nums">
+                  {battery.levelPercent}%
+                </span>
+              </span>
+            )}
           </button>
 
           {/* Date, Time & Conditional Windows 11 Notification Indicator */}

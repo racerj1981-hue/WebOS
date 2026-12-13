@@ -78,19 +78,20 @@ export const Win11ToggleRow: React.FC<Win11ToggleProps> = ({
         onClick={() => onChange(!checked)}
         style={
           checked
-            ? { backgroundColor: 'var(--win-accent)', borderColor: 'var(--win-accent)' }
+            ? { backgroundColor: 'var(--win-accent-adaptive)', borderColor: 'var(--win-accent-adaptive)' }
             : undefined
         }
         className={`group relative w-10 h-5 rounded-full border transition-colors duration-150 flex items-center px-[3px] cursor-pointer ${
           checked
-            ? 'hover:brightness-110 active:brightness-90'
-            : 'bg-transparent border-[#5f5f5f]/70 dark:border-white/45 hover:bg-black/[0.04] dark:hover:bg-white/[0.06]'
+            ? 'hover:brightness-108 active:brightness-92'
+            : 'bg-transparent border-[#5f5f5f]/70 dark:border-white/50 hover:bg-black/[0.04] dark:hover:bg-white/[0.06]'
         }`}
       >
         <span
+          style={checked ? { backgroundColor: 'var(--win-accent-fg)' } : undefined}
           className={`w-3 h-3 rounded-full transition-all duration-150 ${
             checked
-              ? 'translate-x-5 bg-white scale-105'
+              ? 'translate-x-5 group-hover:scale-110'
               : 'translate-x-0 bg-[#5f5f5f] dark:bg-white/80 group-hover:scale-110'
           }`}
         />

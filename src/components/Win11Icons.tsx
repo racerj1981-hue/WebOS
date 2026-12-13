@@ -1139,8 +1139,9 @@ export const Win11BatteryIcon: React.FC<IconProps & { level?: number; charging?:
   level = 96,
   charging = false,
 }) => {
-  const clamped = Math.max(5, Math.min(100, Math.round(level)));
-  const fillWidth = Number(((clamped / 100) * 7.8).toFixed(2));
+  const clamped = Math.max(0, Math.min(100, Math.round(level)));
+  const fillWidth = clamped <= 0 ? 0 : Number(Math.max(0.9, (clamped / 100) * 7.8).toFixed(2));
+  const isLow = !charging && clamped <= 20;
   return (
     <svg
       width={size}
@@ -1148,19 +1149,30 @@ export const Win11BatteryIcon: React.FC<IconProps & { level?: number; charging?:
       viewBox="0 0 16 16"
       fill="none"
       data-win11-icon="battery"
+      data-battery-level={clamped}
+      data-battery-charging={charging ? 'true' : 'false'}
       className={`select-none shrink-0 ${className}`}
       aria-hidden="true"
     >
       {/* Authentic Windows 11 Segoe Fluent horizontal battery glyph with clean inner margin */}
       <rect x="1.25" y="4.35" width="11.5" height="7.3" rx="1.65" stroke="currentColor" strokeWidth="1.05" />
-      <rect x="3.1" y="6.15" width={fillWidth} height="3.7" rx="0.6" fill="currentColor" />
+      {fillWidth > 0 && (
+        <rect
+          x="3.1"
+          y="6.15"
+          width={fillWidth}
+          height="3.7"
+          rx="0.6"
+          fill={isLow ? '#C42B1C' : 'currentColor'}
+        />
+      )}
       <path d="M14.2 6.75V9.25" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" />
       {charging && (
         <path
-          d="M7.7 4.4L5.5 8.1H7.3L6.6 11.6L9.1 7.6H7.2L7.7 4.4Z"
+          d="M7.9 2.9L5.1 8.1H7.2L6.3 13.1L9.6 7.5H7.45L7.9 2.9Z"
           fill="#ffffff"
           stroke="currentColor"
-          strokeWidth="0.4"
+          strokeWidth="0.7"
           strokeLinejoin="round"
         />
       )}
@@ -1287,52 +1299,19 @@ export const WikipediaIcon: React.FC<IconProps> = ({ className = '', size = 32 }
   </svg>
 );
 
-export const PhotosIcon: React.FC<IconProps> = ({ className = '', size = 32 }) => {
-  const uid = React.useId().replace(/[^a-zA-Z0-9_-]/g, '');
-  return (
-    <svg width={size} height={size} viewBox="0 0 48 48" fill="none" className={`select-none ${className}`} aria-hidden="true">
-      <defs>
-        <linearGradient id={`ph-sky-${uid}`} x1="5" y1="7" x2="43" y2="39" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#7CE3FF" />
-          <stop offset="48%" stopColor="#26A9F5" />
-          <stop offset="100%" stopColor="#0067C0" />
-        </linearGradient>
-        <radialGradient id={`ph-sun-${uid}`} cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(33.2 16) scale(6.4)">
-          <stop offset="0%" stopColor="#FFF7B2" />
-          <stop offset="55%" stopColor="#FDE047" />
-          <stop offset="100%" stopColor="#F59E0B" />
-        </radialGradient>
-        <linearGradient id={`ph-m1-${uid}`} x1="8" y1="20" x2="32" y2="42" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#1E5AE0" />
-          <stop offset="60%" stopColor="#123A9C" />
-          <stop offset="100%" stopColor="#0A2363" />
-        </linearGradient>
-        <linearGradient id={`ph-m2-${uid}`} x1="22" y1="25" x2="42" y2="42" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#5CEEFF" />
-          <stop offset="55%" stopColor="#0EA5E9" />
-          <stop offset="100%" stopColor="#0369A1" />
-        </linearGradient>
-        <clipPath id={`ph-clip-${uid}`}>
-          <rect x="5" y="7" width="38" height="34" rx="6.5" />
-        </clipPath>
-      </defs>
-      {/* Subtle Fluent contact shadow */}
-      <rect x="5" y="8.5" width="38" height="33.5" rx="6.5" fill="#002D5C" fillOpacity="0.2" />
-      <g clipPath={`url(#ph-clip-${uid})`}>
-        <rect x="5" y="7" width="38" height="34" rx="6.5" fill={`url(#ph-sky-${uid})`} />
-        {/* Warm atmospheric sun halo + disc */}
-        <circle cx="33.5" cy="16.5" r="7.5" fill="#FEF08A" fillOpacity="0.22" />
-        <circle cx="33.5" cy="16.5" r="4.4" fill={`url(#ph-sun-${uid})`} />
-        {/* Layered Fluent glass mountain silhouettes */}
-        <path d="M5 34L17.2 21.4C18.5 20.1 20.6 20.1 21.9 21.4L35.5 35V41H5V34Z" fill={`url(#ph-m1-${uid})`} />
-        <path d="M20.5 35.2L30.4 25.3C31.6 24.1 33.6 24.1 34.8 25.3L43 33.6V41H20.5V35.2Z" fill={`url(#ph-m2-${uid})`} />
-        {/* Top glass specular highlight */}
-        <path d="M5 7H43V13.5C33 11 17 11 5 14.5V7Z" fill="#FFFFFF" fillOpacity="0.14" />
-      </g>
-      <rect x="5.5" y="7.5" width="37" height="33" rx="6" stroke="#FFFFFF" strokeOpacity="0.44" strokeWidth="1" />
-    </svg>
-  );
-};
+export const PhotosIcon: React.FC<IconProps> = ({ className = '', size = 32 }) => (
+  <img
+    src={resolvePublicAssetUrl('/assets/aistudio/1f33baff-2dd7-4ae2-8968-679d62cd49b2_removalai_preview_2998a1db.png')}
+    alt="Photos"
+    width={size}
+    height={size}
+    className={`object-contain select-none drop-shadow-xs ${className}`}
+    style={{ width: `${size}px`, height: `${size}px` }}
+    loading="eager"
+    decoding="sync"
+    draggable={false}
+  />
+);
 
 export const ClockIcon: React.FC<IconProps> = ({ className = '', size = 32 }) => (
   <img

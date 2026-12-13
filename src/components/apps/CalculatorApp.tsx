@@ -312,14 +312,14 @@ export const CalculatorApp: React.FC<{ isDark?: boolean }> = ({ isDark = false }
   // Authentic Windows 11 24H2 Calculator Mica & WinUI 3 tile styles
   const themeBg = isDark ? 'bg-transparent text-neutral-100' : 'bg-transparent text-neutral-900';
   const btnNumBg = isDark
-    ? 'win11-calc-key win11-reveal bg-[#3b3b3b] hover:bg-[#323232] active:bg-[#2c2c2c] border border-white/[0.06] border-t-white/[0.11] text-white'
-    : 'win11-calc-key win11-reveal bg-[#ffffff] hover:bg-[#fcfcfc] active:bg-[#f5f5f5] border border-black/[0.07] border-b-black/[0.15] text-neutral-900';
+    ? 'win11-calc-key win11-reveal bg-white/[0.085] hover:bg-white/[0.06] active:bg-white/[0.04] border border-white/[0.06] border-t-white/[0.11] text-white shadow-[0_1px_1px_rgba(0,0,0,0.16)]'
+    : 'win11-calc-key win11-reveal bg-white/92 hover:bg-white/75 active:bg-white/55 border border-black/[0.065] border-b-black/[0.14] text-neutral-900 shadow-[0_1px_1px_rgba(0,0,0,0.03)]';
   const btnOpBg = isDark
-    ? 'win11-calc-key win11-reveal bg-[#323232] hover:bg-[#3b3b3b] active:bg-[#2c2c2c] border border-white/[0.05] border-t-white/[0.09] text-neutral-100'
-    : 'win11-calc-key win11-reveal bg-[#f9f9f9] hover:bg-[#f1f1f1] active:bg-[#eaeaea] border border-black/[0.07] border-b-black/[0.13] text-neutral-900';
+    ? 'win11-calc-key win11-reveal bg-white/[0.048] hover:bg-white/[0.08] active:bg-white/[0.035] border border-white/[0.05] border-t-white/[0.09] text-neutral-100 shadow-[0_1px_1px_rgba(0,0,0,0.12)]'
+    : 'win11-calc-key win11-reveal bg-white/58 hover:bg-white/80 active:bg-white/45 border border-black/[0.06] border-b-black/[0.12] text-neutral-900 shadow-[0_1px_1px_rgba(0,0,0,0.025)]';
   const btnEqualsClass = isDark
-    ? 'win11-calc-key bg-[#60cdff] hover:bg-[#56bce9] active:bg-[#4caad4] text-[#111111] border border-white/[0.18]'
-    : 'win11-calc-key text-white hover:brightness-108 active:brightness-95 border border-black/[0.12]';
+    ? 'win11-calc-key bg-[#60cdff] hover:bg-[#56bce9] active:bg-[#4caad4] text-[#111111] border border-white/[0.18] shadow-[0_1px_2px_rgba(0,0,0,0.2)]'
+    : 'win11-calc-key text-white hover:brightness-108 active:brightness-95 border border-black/[0.12] shadow-[0_1px_2px_rgba(0,0,0,0.08)]';
 
   const progBases = formatProgrammerBases(Math.trunc(safeDisplayNumber()));
   const isConverter = mode === 'length' || mode === 'temperature' || mode === 'data';

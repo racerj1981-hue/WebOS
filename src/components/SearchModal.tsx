@@ -13,7 +13,6 @@ import {
   ChevronRight,
   FolderOpen,
   X,
-  Sparkles,
   ExternalLink,
   Sliders,
   Play,
@@ -247,7 +246,7 @@ export const SearchModal: React.FC<SearchModalProps> = ({
       >
         {/* Top Windows 11 Search Box & Underline Filter Tabs */}
         <div className="px-6 pt-5 pb-0 border-b border-black/[0.06] dark:border-white/[0.08]">
-          <div className="relative flex items-center bg-white dark:bg-[#1c1c1c] rounded-full border border-[#d6d6d6] border-b-[#bdbdbd] dark:border-[#3c3c3c] px-4 h-[36px] win11-start-search">
+          <div className="group relative flex items-center bg-white/94 dark:bg-[#1e2025]/92 rounded-full border border-black/[0.085] border-b-black/[0.20] dark:border-white/[0.09] dark:border-b-white/[0.20] shadow-[0_1px_2px_rgba(0,0,0,0.04),inset_0_1px_0_rgba(255,255,255,0.85)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] px-4 h-[36px] win11-start-search">
             <Search size={15} strokeWidth={1.9} className="-scale-x-100 mr-2.5 shrink-0" style={{ color: isDark ? '#60CDFF' : 'var(--win-accent)' }} />
             <input
               type="text"
@@ -562,7 +561,7 @@ export const SearchModal: React.FC<SearchModalProps> = ({
                   <span className="text-[10px] opacity-55">Today</span>
                 </div>
 
-                {/* Featured Windows 11 Search Highlight Hero Card */}
+                {/* Authentic Windows 11 24H2 Search Highlight Hero Card */}
                 <button
                   type="button"
                   onMouseMove={handleFluentRevealMove}
@@ -572,20 +571,23 @@ export const SearchModal: React.FC<SearchModalProps> = ({
                   }}
                   className={`group rounded-[8px] border overflow-hidden text-left win11-card-hover win11-reveal cursor-pointer ${cardSurface}`}
                 >
-                  <div className="h-28 relative p-3.5 flex flex-col justify-between bg-gradient-to-br from-[#0078D4] via-[#005FB8] to-[#1a3b70] text-white">
-                    <div className="flex items-center justify-between">
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[4px] bg-[#0a4b8a] border border-white/20 text-[10px] font-medium">
-                        <Sparkles size={11} />
-                        Featured
+                  <div className="h-28 relative p-4 flex flex-col justify-between bg-gradient-to-br from-[#0078D4] via-[#005FB8] to-[#0f3466] text-white overflow-hidden">
+                    <div
+                      className="pointer-events-none absolute -right-8 -top-10 w-36 h-36 rounded-full bg-white/[0.10] blur-xl"
+                      aria-hidden="true"
+                    />
+                    <div className="relative flex items-center justify-between">
+                      <span className="text-[10.5px] font-medium text-white/80 tracking-[0.01em]">
+                        Search highlight
                       </span>
                       <ExternalLink size={13} className="opacity-70 group-hover:opacity-100 transition-opacity" />
                     </div>
-                    <div>
-                      <div className="text-sm font-semibold leading-snug">
+                    <div className="relative">
+                      <div className="text-[14px] font-semibold leading-snug">
                         Explore the Web with Google Chrome
                       </div>
-                      <div className="text-[11px] text-white/85">
-                        Open fast articles, tools & web apps in Chrome
+                      <div className="text-[11px] text-white/80 mt-0.5">
+                        Open fast articles, tools &amp; web apps in Chrome
                       </div>
                     </div>
                   </div>
@@ -606,10 +608,10 @@ export const SearchModal: React.FC<SearchModalProps> = ({
                           onLaunchApp('browser', { url: chip.url });
                           onClose();
                         }}
-                        className={`px-2.5 py-1.5 rounded-[6px] border text-[11px] flex items-center gap-1.5 win11-card-hover win11-reveal cursor-pointer ${
+                        className={`px-2.5 py-1.5 rounded-[5px] border text-[11px] flex items-center gap-1.5 win11-card-hover win11-reveal cursor-pointer ${
                           isDark
-                            ? 'border-[#3d3d3d] border-t-[#484848] bg-[#2d2d2d]'
-                            : 'border-[#dcdcdc] border-b-[#c8c8c8] bg-white'
+                            ? 'border-white/[0.08] border-t-white/[0.12] bg-white/[0.06]'
+                            : 'border-black/[0.075] border-b-black/[0.13] bg-white/80 shadow-[0_1px_2px_rgba(0,0,0,0.03)]'
                         }`}
                       >
                         <Search size={11} className="opacity-65" />
@@ -636,8 +638,8 @@ export const SearchModal: React.FC<SearchModalProps> = ({
                         }}
                         className={`group p-2.5 rounded-[6px] border flex items-center gap-2.5 text-left win11-card-hover win11-reveal cursor-pointer ${
                           isDark
-                            ? 'border-[#3d3d3d] border-t-[#484848] bg-[#2d2d2d]'
-                            : 'border-[#dcdcdc] border-b-[#c8c8c8] bg-white'
+                            ? 'border-white/[0.08] border-t-white/[0.12] bg-white/[0.06]'
+                            : 'border-black/[0.075] border-b-black/[0.13] bg-white/80 shadow-[0_1px_2px_rgba(0,0,0,0.03)]'
                         }`}
                       >
                         <span className="transition-transform duration-150 ease-out group-hover:scale-[1.06] shrink-0">

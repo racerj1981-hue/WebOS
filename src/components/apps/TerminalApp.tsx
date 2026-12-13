@@ -404,15 +404,16 @@ export const TerminalApp: React.FC<TerminalAppProps> = ({
       style={{ backgroundColor: bgHex, color: fgHex, fontSize: `${fontSize}px` }}
       onClick={handleConsoleClick}
     >
-      {/* Authentic Windows 11 Terminal Integrated Mica Tab Strip */}
+      {/* Authentic Windows 11 Terminal Integrated Mica Tab Strip with Seamless Curved Active Tabs */}
       <div
         data-testid="terminal-tab-strip"
         onPointerDown={startWindowDrag}
         onDoubleClick={toggleMaximize}
         onClick={(e) => e.stopPropagation()}
-        className="flex items-end bg-[#202020] pl-2.5 pr-[144px] pt-1.5 gap-1 border-b border-black/40 select-none h-[38px] shrink-0 relative z-20"
+        className="flex items-end bg-[#1e1f22]/92 backdrop-blur-xl pl-2 pr-[144px] pt-1.5 gap-1 select-none h-[38px] shrink-0 relative z-20"
       >
-        <div className="flex items-end gap-1 overflow-x-auto no-scrollbar max-w-[calc(100%-64px)]">
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-px bg-white/[0.06]" />
+        <div className="flex items-end gap-1 px-2 overflow-x-auto no-scrollbar max-w-[calc(100%-64px)]">
           {tabs.map((tab) => {
             const isCurrent = tab.id === activeTab.id;
             const tabColor = parseCmdColorAttr(tab.colorAttr);
@@ -433,20 +434,42 @@ export const TerminalApp: React.FC<TerminalAppProps> = ({
                   setTimeout(() => inputRef.current?.focus(), 0);
                 }}
                 style={isCurrent ? { backgroundColor: tabBg } : undefined}
-                className={`group flex items-center gap-2 pl-3 pr-1.5 h-[30px] min-w-[148px] max-w-[215px] rounded-t-[7px] text-xs font-sans transition-colors duration-75 cursor-pointer shrink-0 ${
+                className={`group relative flex items-center gap-2 pl-3 pr-1.5 h-[31px] min-w-[148px] max-w-[215px] rounded-t-[8px] text-xs font-sans transition-colors duration-75 cursor-pointer shrink-0 ${
                   isCurrent
                     ? tabIsLight
-                      ? 'text-neutral-900 font-medium shadow-[inset_0_1px_0_rgba(0,0,0,0.08)]'
-                      : 'text-white font-medium shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]'
-                    : 'text-neutral-300/80 hover:bg-white/[0.07] hover:text-white'
+                      ? 'text-neutral-900 font-medium z-10 shadow-[inset_0_1px_0_rgba(0,0,0,0.08)]'
+                      : 'text-white font-medium z-10 shadow-[inset_0_1px_0_rgba(255,255,255,0.09)]'
+                    : 'text-neutral-300/80 hover:bg-white/[0.07] hover:text-white mb-1 h-[27px] rounded-[6px]'
                 }`}
               >
+                {isCurrent && tabBg && (
+                  <>
+                    <svg
+                      width="7"
+                      height="7"
+                      viewBox="0 0 7 7"
+                      className="pointer-events-none absolute -left-[7px] bottom-0"
+                      aria-hidden="true"
+                    >
+                      <path d="M7 0V7H0C3.87 7 7 3.87 7 0Z" fill={tabBg} />
+                    </svg>
+                    <svg
+                      width="7"
+                      height="7"
+                      viewBox="0 0 7 7"
+                      className="pointer-events-none absolute -right-[7px] bottom-0"
+                      aria-hidden="true"
+                    >
+                      <path d="M0 0V7H7C3.13 7 0 3.87 0 0Z" fill={tabBg} />
+                    </svg>
+                  </>
+                )}
                 {tab.shell === 'powershell' ? (
-                  <span className="inline-flex items-center justify-center w-4 h-3.5 rounded-[2px] bg-[#1D73C4] text-[9px] font-bold text-white font-mono shrink-0">
+                  <span className="inline-flex items-center justify-center w-4 h-3.5 rounded-[2.5px] bg-[#1D73C4] text-[9px] font-bold text-white font-mono shrink-0">
                     PS
                   </span>
                 ) : (
-                  <span className="inline-flex items-center justify-center w-4 h-3.5 rounded-[2px] bg-[#111111] border border-white/25 text-[9px] font-bold text-neutral-100 font-mono shrink-0">
+                  <span className="inline-flex items-center justify-center w-4 h-3.5 rounded-[2.5px] bg-[#111111] border border-white/25 text-[9px] font-bold text-neutral-100 font-mono shrink-0">
                     &gt;_
                   </span>
                 )}

@@ -54,6 +54,8 @@ import {
   FluentSettingsGearGlyph,
 } from './Win11Icons';
 import { handleFluentRevealMove } from '../utils/fluentHover';
+import { useDeviceBattery } from '../utils/useDeviceBattery';
+import { formatBatteryStatusTooltip } from '../utils/deviceBattery';
 
 interface WifiNetwork {
   id: string;
@@ -243,6 +245,8 @@ export const QuickSettings: React.FC<QuickSettingsProps> = ({
   const wifiScanTimerRef = useRef<number | null>(null);
 
   const liveCaptions = liveCaptionsEnabled ?? localLiveCaptions;
+  const battery = useDeviceBattery();
+  const batteryTooltip = formatBatteryStatusTooltip(battery);
   const toggleLiveCaptions = () => {
     if (onToggleLiveCaptions) onToggleLiveCaptions();
     else setLocalLiveCaptions((v) => !v);
@@ -797,21 +801,30 @@ export const QuickSettings: React.FC<QuickSettingsProps> = ({
             </div>
           </div>
 
-          {/* 3. Authentic Windows 11 Footer Bar (Battery % on left, Edit & Settings on right) */}
+          {/* 3. Authentic Windows 11 Footer Bar (Live Battery % on laptops/portable devices, omitted on Desktop PCs) */}
           <div className="h-[48px] px-4 win11-flyout-footer border-t border-black/[0.065] dark:border-white/[0.07] flex items-center justify-between">
-            <button
-              type="button"
-              onMouseMove={handleFluentRevealMove}
-              onClick={() => {
-                onOpenSettings();
-                onClose();
-              }}
-              className="flex items-center gap-2 px-2 h-8 rounded-[4px] win11-tile-hover win11-reveal text-[12px] text-neutral-800 dark:text-neutral-200 cursor-default"
-              title="Battery status: 96% remaining"
-            >
-              <Win11BatteryIcon size={16} level={96} />
-              <span className="tabular-nums">96%</span>
-            </button>
+            {battery.hasBattery && battery.levelPercent !== null ? (
+              <button
+                type="button"
+                data-testid="qs-battery-indicator"
+                onMouseMove={handleFluentRevealMove}
+                onClick={() => {
+                  onOpenSettings();
+                  onClose();
+                }}
+                className="flex items-center gap-2 px-2 h-8 rounded-[4px] win11-tile-hover win11-reveal text-[12px] text-neutral-800 dark:text-neutral-200 cursor-default"
+                title={batteryTooltip ?? `Battery status: ${battery.levelPercent}%`}
+              >
+                <Win11BatteryIcon
+                  size={16}
+                  level={battery.levelPercent}
+                  charging={battery.charging}
+                />
+                <span className="tabular-nums font-medium">{battery.levelPercent}%</span>
+              </button>
+            ) : (
+              <div aria-hidden="true" />
+            )}
             <div className="flex items-center gap-1">
               {onOpenGameBar && (
                 <button

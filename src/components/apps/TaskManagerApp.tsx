@@ -232,10 +232,10 @@ export const TaskManagerApp: React.FC<TaskManagerAppProps> = ({
     return 'bg-[#fff5d6]/75 text-neutral-800';
   };
 
-  const shellBg = isDark ? 'bg-[#202020] text-neutral-100' : 'bg-[#f3f3f3] text-neutral-900';
+  const shellBg = isDark ? 'bg-transparent text-neutral-100' : 'bg-transparent text-neutral-900';
   const canvasBg = isDark
-    ? 'bg-[#272727] border-white/[0.06]'
-    : 'bg-white/95 border-black/[0.06]';
+    ? 'bg-[#25262a]/94 border-white/[0.07]'
+    : 'bg-white/95 border-black/[0.065]';
   const rowHover = isDark ? 'hover:bg-white/[0.04]' : 'hover:bg-black/[0.03]';
 
   const perfResources = [
@@ -378,7 +378,7 @@ export const TaskManagerApp: React.FC<TaskManagerAppProps> = ({
             onChange={(e) => setSearchFilter(e.target.value)}
             placeholder="Type a name, publisher, or PID to search"
             aria-label="Filter processes"
-            className="w-full h-[30px] pl-8 pr-3 rounded-[5px] bg-white/90 dark:bg-[#2b2b2b] border border-black/[0.08] border-b-black/[0.22] dark:border-white/[0.08] dark:border-b-white/[0.25] text-[12px] outline-none win11-input-focus placeholder:text-neutral-500 dark:placeholder:text-neutral-400"
+            className="w-full h-[30px] pl-8 pr-3 rounded-[5px] bg-white/88 dark:bg-white/[0.065] border border-black/[0.08] border-b-black/[0.20] dark:border-white/[0.08] dark:border-b-white/[0.22] text-[12px] outline-none win11-input-focus placeholder:text-neutral-500 dark:placeholder:text-neutral-400 shadow-[0_1px_2px_rgba(0,0,0,0.03)]"
           />
         </div>
 
@@ -417,7 +417,7 @@ export const TaskManagerApp: React.FC<TaskManagerAppProps> = ({
                 >
                   {isTabActive && (
                     <span
-                      style={{ backgroundColor: 'var(--win-accent)' }}
+                      style={{ backgroundColor: 'var(--win-accent-adaptive)' }}
                       className="absolute left-0 top-1/2 -translate-y-1/2 w-[3px] h-4 rounded-full"
                     />
                   )}

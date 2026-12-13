@@ -394,13 +394,13 @@ export const StoreApp: React.FC<StoreAppProps> = ({
     return base.filter(matchesSearch);
   }, [storeApps, activeTab, libraryFilter, effectiveInstalled, normalizedQuery]);
 
-  const shellBg = isDark ? 'bg-[#202020] text-neutral-100' : 'bg-[#f3f3f3] text-neutral-900';
+  const shellBg = isDark ? 'bg-transparent text-neutral-100' : 'bg-transparent text-neutral-900';
   const canvasBg = isDark
-    ? 'bg-[#242424] border-[#323232]'
-    : 'bg-[#fafafa] border-[#e5e5e5]';
+    ? 'bg-[#242529]/95 border-white/[0.07]'
+    : 'bg-[#fafbfd]/95 border-black/[0.065]';
   const cardBg = isDark
-    ? 'bg-[#2d2d2d] border-[#3b3b3b]'
-    : 'bg-white border-[#e5e5e5] shadow-[0_1px_2px_rgba(0,0,0,0.03)]';
+    ? 'bg-[#2d2e33] border-white/[0.075]'
+    : 'bg-white border-black/[0.065] shadow-[0_1px_2px_rgba(0,0,0,0.03)]';
 
   const topNavItems: {
     id: StoreTab;
@@ -473,7 +473,7 @@ export const StoreApp: React.FC<StoreAppProps> = ({
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search apps, games, movies, and more"
             aria-label="Search Microsoft Store"
-            className="w-full h-[32px] pl-3.5 pr-9 rounded-[6px] bg-white dark:bg-[#2b2b2b] border border-[#dcdcdc] border-b-[#9c9c9c] dark:border-[#3f3f3f] dark:border-b-[#6e6e6e] text-[12px] outline-none win11-input-focus placeholder:text-neutral-500 dark:placeholder:text-neutral-400"
+            className="w-full h-[32px] pl-3.5 pr-9 rounded-[5px] bg-white/90 dark:bg-white/[0.065] border border-black/[0.08] border-b-black/[0.20] dark:border-white/[0.08] dark:border-b-white/[0.22] text-[12px] outline-none win11-input-focus placeholder:text-neutral-500 dark:placeholder:text-neutral-400 shadow-[0_1px_2px_rgba(0,0,0,0.03)]"
           />
           <Search
             size={14}
@@ -511,13 +511,13 @@ export const StoreApp: React.FC<StoreAppProps> = ({
                   onClick={() => setActiveTab(item.id)}
                   className={`win11-nav-item win11-reveal relative w-[58px] h-[54px] rounded-[6px] flex flex-col items-center justify-center gap-1 cursor-pointer ${
                     isActive
-                      ? 'bg-white dark:bg-[#2f2f2f] text-neutral-900 dark:text-white shadow-[0_1px_2px_rgba(0,0,0,0.06)] font-medium border border-[#e3e3e3] dark:border-[#3e3e3e]'
+                      ? 'bg-white/88 dark:bg-white/[0.085] text-neutral-900 dark:text-white shadow-[0_1px_2px_rgba(0,0,0,0.05)] font-medium border border-black/[0.06] dark:border-white/[0.08]'
                       : 'text-neutral-600 dark:text-neutral-400'
                   }`}
                 >
                   {isActive && (
                     <span
-                      style={{ backgroundColor: 'var(--win-accent)' }}
+                      style={{ backgroundColor: 'var(--win-accent-adaptive)' }}
                       className="absolute left-0 top-1/2 -translate-y-1/2 w-[3px] h-5 rounded-full"
                     />
                   )}
