@@ -31,6 +31,7 @@ export const WikipediaViewer: React.FC<WikipediaViewerProps> = ({
   const [searchTopic, setSearchTopic] = useState<string>('');
 
   useEffect(() => {
+    let cancelled = false;
     // Extract topic name from url e.g. https://en.wikipedia.org/wiki/Minecraft or title query
     let topic = 'Wikipedia';
     if (url.includes('/wiki/')) {
@@ -40,54 +41,79 @@ export const WikipediaViewer: React.FC<WikipediaViewerProps> = ({
       topic = decodeURIComponent(url.split('query=')[1]);
     }
     setTitle(topic);
-    fetchArticle(topic);
+    fetchArticle(topic, () => !cancelled);
+    return () => {
+      cancelled = true;
+    };
   }, [url]);
 
-  const fetchArticle = async (topicName: string) => {
+  const fetchJsonWithTimeout = async (resource: string, timeoutMs = 5000): Promise<any | null> => {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const res = await fetch(resource, { signal: controller.signal });
+      if (!res.ok) return null;
+      return await res.json();
+    } catch {
+      return null;
+    } finally {
+      window.clearTimeout(timer);
+    }
+  };
+
+  const fetchArticle = async (topicName: string, isActive: () => boolean = () => true) => {
     setIsLoading(true);
+    setSummary(null);
+    setSections([]);
+    setArticleHtml('');
     try {
       const slug = encodeURIComponent(topicName.replace(/ /g, '_'));
       const staticMode = isStaticHostingWithoutBackend();
+      const directSummaryUrl = `https://en.wikipedia.org/api/rest_v1/page/summary/${slug}`;
+      const directParseUrl = `https://en.wikipedia.org/w/api.php?action=parse&page=${slug}&prop=sections|text&format=json&origin=*`;
       const summaryPrimary = staticMode
-        ? `https://en.wikipedia.org/api/rest_v1/page/summary/${slug}`
-        : resolveBackendUrl(encodeStealthProxyUrl(`https://en.wikipedia.org/api/rest_v1/page/summary/${slug}`));
+        ? directSummaryUrl
+        : resolveBackendUrl(encodeStealthProxyUrl(directSummaryUrl));
       const parsePrimary = staticMode
-        ? `https://en.wikipedia.org/w/api.php?action=parse&page=${slug}&prop=sections|text&format=json&origin=*`
-        : resolveBackendUrl(encodeStealthProxyUrl(`https://en.wikipedia.org/w/api.php?action=parse&page=${slug}&prop=sections|text&format=json&origin=*`));
+        ? directParseUrl
+        : resolveBackendUrl(encodeStealthProxyUrl(directParseUrl));
 
-      // 1. Fetch REST summary (proxy when available, direct CORS on GitHub Pages)
-      let sumRes = await fetch(summaryPrimary);
-      if (!sumRes.ok && !staticMode) {
-        sumRes = await fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${slug}`);
+      // 1. Fetch REST summary (try proxy when enabled, always fall back cleanly to direct CORS Wikipedia API)
+      let sumData = await fetchJsonWithTimeout(summaryPrimary, 5000);
+      if (!sumData && !staticMode) {
+        sumData = await fetchJsonWithTimeout(directSummaryUrl, 5000);
       }
-      if (sumRes.ok) {
-        const sumData = await sumRes.json();
+      if (!isActive()) return;
+      if (sumData?.title || sumData?.extract) {
         setSummary(sumData);
       }
 
-      // 2. Fetch sections & text preview (proxy when available, direct CORS on GitHub Pages)
-      let parseRes = await fetch(parsePrimary);
-      if (!parseRes.ok && !staticMode) {
-        parseRes = await fetch(
-          `https://en.wikipedia.org/w/api.php?action=parse&page=${slug}&prop=sections|text&format=json&origin=*`
-        );
+      // 2. Fetch sections & text preview (try proxy when enabled, always fall back cleanly to direct CORS Wikipedia API)
+      let parseData = await fetchJsonWithTimeout(parsePrimary, 5000);
+      if (!parseData?.parse && !staticMode) {
+        parseData = await fetchJsonWithTimeout(directParseUrl, 5000);
       }
-      if (parseRes.ok) {
-        const parseData = await parseRes.json();
-        if (parseData?.parse) {
-          setSections(parseData.parse.sections || []);
-          const raw = parseData.parse.text['*'] || '';
-          setArticleHtml(sanitizeWikipediaHtml(raw));
-        }
+      if (!isActive()) return;
+      if (parseData?.parse) {
+        setSections(parseData.parse.sections || []);
+        const raw = parseData.parse.text?.['*'] || '';
+        setArticleHtml(sanitizeWikipediaHtml(raw));
+      } else if (!sumData?.extract) {
+        setSummary({
+          title: topicName,
+          extract: `${topicName} could not be fetched on this network right now. Try opening the full Wikipedia page in a new tab or retrying once connected.`,
+        });
       }
     } catch {
-      // Offline fallback
+      if (!isActive()) return;
       setSummary({
         title: topicName,
-        extract: `${topicName} is documented across global encyclopedic archives with detailed historical context, timeline events, and reference material.`,
+        extract: `${topicName} could not be fetched on this network right now. Try opening the full Wikipedia page in a new tab or retrying once connected.`,
       });
     } finally {
-      setIsLoading(false);
+      if (isActive()) {
+        setIsLoading(false);
+      }
     }
   };
 

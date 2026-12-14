@@ -373,6 +373,27 @@ export function shouldAutoReloadOnBackendWake(input: AutoReloadWakeInput): boole
   return input.hasProxyError || !input.bridgeReadyReceived;
 }
 
+export interface ProxyHandshakeFallbackInput {
+  staticNoBackend: boolean;
+  isProxyFrame: boolean;
+  iframeLoaded: boolean;
+  bridgeReadyReceived: boolean;
+  backendConnState: BackendConnectionState;
+}
+
+/**
+ * Returns true when a proxied iframe finished firing `onLoad` (which Chromium fires
+ * even for network error pages or administrator/school block interstitials) without
+ * ever completing the trusted page-ready handshake.
+ */
+export function shouldTriggerProxyHandshakeFallback(
+  input: ProxyHandshakeFallbackInput
+): boolean {
+  if (input.staticNoBackend || !input.isProxyFrame) return false;
+  if (!input.iframeLoaded || input.bridgeReadyReceived) return false;
+  return true;
+}
+
 let warmupTriggeredForBase = '';
 let keepAliveIntervalId: number | null = null;
 const RENDER_KEEP_ALIVE_INTERVAL_MS = 9 * 60 * 1000;
@@ -657,6 +678,7 @@ export type StaticSiteAppMode =
   | 'hackernews-app'
   | 'wikipedia-app'
   | 'search-home'
+  | 'search-results'
   | 'games-hub'
   | null;
 
@@ -754,7 +776,10 @@ export function resolveStaticSiteAppMode(rawUrl: string): StaticSiteAppMode {
     const host = parsed.hostname.toLowerCase();
     if (host === 'news.ycombinator.com') return 'hackernews-app';
     if (host === 'wikipedia.org' || host.endsWith('.wikipedia.org')) return 'wikipedia-app';
-    if (SERVERLESS_SEARCH_ENGINE_HOSTS.has(host)) return 'search-home';
+    if (SERVERLESS_SEARCH_ENGINE_HOSTS.has(host)) {
+      const q = (parsed.searchParams.get('q') || parsed.searchParams.get('p') || '').trim();
+      return q ? 'search-results' : 'search-home';
+    }
     if (
       SERVERLESS_GAME_PORTAL_HOSTS.some(
         (root) => host === root || host.endsWith(`.${root}`)

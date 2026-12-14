@@ -980,14 +980,29 @@ export const GoogleSearchResults: React.FC<GoogleSearchResultsProps> = ({
     let liveResults: WebResult[] = [];
 
     const staticMode = isStaticHostingWithoutBackend();
+    const fetchJsonWithTimeout = async (url: string, timeoutMs = 4500): Promise<any | null> => {
+      const controller = new AbortController();
+      const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        const r = await fetch(url, { signal: controller.signal });
+        if (!r.ok) return null;
+        const ct = (r.headers.get('content-type') || '').toLowerCase();
+        if (ct && !ct.includes('json')) return null;
+        return await r.json();
+      } catch {
+        return null;
+      } finally {
+        window.clearTimeout(timer);
+      }
+    };
+
     const fetchDirectWikiSearch = async () => {
       try {
         const offset = Math.max(0, (pageNum - 1) * 10);
-        const r = await fetch(
-          `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(searchTerm)}&srlimit=10&sroffset=${offset}&format=json&origin=*`
+        const data = await fetchJsonWithTimeout(
+          `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(searchTerm)}&srlimit=10&sroffset=${offset}&format=json&origin=*`,
+          4500
         );
-        if (!r.ok) return { results: [] };
-        const data = await r.json();
         const items = Array.isArray(data?.query?.search) ? data.query.search : [];
         return {
           results: items.map((it: any) => {
@@ -1015,9 +1030,10 @@ export const GoogleSearchResults: React.FC<GoogleSearchResultsProps> = ({
     const fetchDirectWikiSummary = async (q: string) => {
       try {
         const slug = encodeURIComponent(q.replace(/ /g, '_'));
-        const r = await fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${slug}`);
-        if (!r.ok) return null;
-        const d = await r.json();
+        const d = await fetchJsonWithTimeout(
+          `https://en.wikipedia.org/api/rest_v1/page/summary/${slug}`,
+          4500
+        );
         return d?.title && d?.extract ? d : null;
       } catch {
         return null;
@@ -1036,21 +1052,19 @@ export const GoogleSearchResults: React.FC<GoogleSearchResultsProps> = ({
 
       const [wikiRes, hnRes, ghRes] = await Promise.allSettled([
         fetchDirectWikiSearch(),
-        fetch(
+        fetchJsonWithTimeout(
           `https://hn.algolia.com/api/v1/search?query=${encodeURIComponent(
             searchTerm
-          )}&tags=story&hitsPerPage=8&page=${Math.max(0, pageNum - 1)}`
-        )
-          .then((r) => (r.ok ? r.json() : null))
-          .catch(() => null),
+          )}&tags=story&hitsPerPage=8&page=${Math.max(0, pageNum - 1)}`,
+          4500
+        ),
         pageNum === 1
-          ? fetch(
+          ? fetchJsonWithTimeout(
               `https://api.github.com/search/repositories?q=${encodeURIComponent(
                 searchTerm
-              )}&per_page=4`
+              )}&per_page=4`,
+              4500
             )
-              .then((r) => (r.ok ? r.json() : null))
-              .catch(() => null)
           : Promise.resolve(null),
       ]);
 
@@ -1098,33 +1112,25 @@ export const GoogleSearchResults: React.FC<GoogleSearchResultsProps> = ({
 
     const searchPromise = staticMode
       ? fetchDirectMultiEngineSearch()
-      : fetch(
+      : fetchJsonWithTimeout(
           resolveStealthBackendUrl(
             `/api/search?q=${encodeURIComponent(searchTerm)}&page=${encodeURIComponent(String(pageNum))}`
-          )
-        )
-          .then(async (r) => {
-            if (!r.ok) return fetchDirectMultiEngineSearch();
-            const ct = (r.headers.get('content-type') || '').toLowerCase();
-            if (!ct.includes('application/json')) return fetchDirectMultiEngineSearch();
-            return r.json();
-          })
-          .catch(() => fetchDirectMultiEngineSearch());
+          ),
+          5500
+        ).then((data) => (data && Array.isArray(data.results) ? data : fetchDirectMultiEngineSearch()));
 
     const cleanWikiQuery = searchTerm.trim();
     const wikiPromise =
       pageNum === 1 && cleanWikiQuery && !/[<>"]/g.test(cleanWikiQuery)
         ? staticMode
           ? fetchDirectWikiSummary(cleanWikiQuery)
-          : fetch(resolveStealthBackendUrl(`/api/wiki-summary?q=${encodeURIComponent(cleanWikiQuery)}`))
-              .then(async (r) => {
-                if (!r.ok) return fetchDirectWikiSummary(cleanWikiQuery);
-                const ct = (r.headers.get('content-type') || '').toLowerCase();
-                if (!ct.includes('application/json')) return fetchDirectWikiSummary(cleanWikiQuery);
-                const data = await r.json();
-                return data?.found && data?.summary ? data.summary : null;
-              })
-              .catch(() => fetchDirectWikiSummary(cleanWikiQuery))
+          : fetchJsonWithTimeout(
+              resolveStealthBackendUrl(`/api/wiki-summary?q=${encodeURIComponent(cleanWikiQuery)}`),
+              5500
+            ).then((data) => {
+              if (!data) return fetchDirectWikiSummary(cleanWikiQuery);
+              return data?.found && data?.summary ? data.summary : null;
+            })
         : Promise.resolve(null);
 
     const [liveResp, wikiResp] = await Promise.allSettled([searchPromise, wikiPromise]);

@@ -114,6 +114,7 @@ import {
   resolveBrowserDestination,
   pushTabNavigation,
   upgradeFallbackTabsForLiveProxy,
+  downgradeWebTabsForClientFallback,
   stepTabHistory,
   buildDownloadFilename,
   buildYouTubeSearchUrl,
@@ -823,6 +824,12 @@ export const BrowserApp: React.FC<{
           const upgraded = upgradeFallbackTabsForLiveProxy(prev);
           return upgraded.changed ? upgraded.tabs : prev;
         });
+      } else if (nextState === 'unavailable' && prevState !== 'unavailable') {
+        // When the proxy server becomes unavailable (e.g. restricted school network), switch open search/wiki web tabs to built-in client views
+        setTabs((prev) => {
+          const downgraded = downgradeWebTabsForClientFallback(prev);
+          return downgraded.changed ? downgraded.tabs : prev;
+        });
       }
     });
   }, []);
@@ -931,14 +938,9 @@ export const BrowserApp: React.FC<{
         return;
       }
 
-      // On remote companion backends (e.g. GitHub Pages -> Render), a sleeping server can return
-      // a fast 502/CORS rejection before spinning up; treat early failures as cold-start waking.
-      const normalizedFirst = remoteBackend
-        ? { ...first, blockedOrOffline: false, coldStartLikely: true }
-        : first;
       const firstDecision = decideBackendProbeTransition({
         hasRemoteBackend: Boolean(remoteBackend),
-        probe: normalizedFirst,
+        probe: first,
         attemptIndex: 0,
         maxWakeAttempts: wakeScheduleMs.length,
         consecutiveBlockedCount: 0,
@@ -950,12 +952,14 @@ export const BrowserApp: React.FC<{
       }
 
       // Keep Chrome in REAL proxied browser mode ('waking' keeps isStaticHostingWithoutBackend() === false)
-      // while the Render companion backend finishes its cold start (~20-55s).
+      // while the companion backend finishes its cold start, or fail over rapidly if blocked twice in a row.
       setBackendConnectionState('waking');
 
       let consecutiveBlocked = firstDecision.nextConsecutiveBlockedCount;
+      let lastBlockedOrOffline = first.blockedOrOffline;
       for (let idx = 1; idx < wakeScheduleMs.length; idx += 1) {
-        await new Promise((r) => window.setTimeout(r, 2500));
+        const retryDelayMs = lastBlockedOrOffline ? 1200 : 2500;
+        await new Promise((r) => window.setTimeout(r, retryDelayMs));
         // Stop early if another probe or live iframe bridge already proved the server ready,
         // or if the user manually switched to Direct/Offline mode while waiting.
         if (getBackendConnectionState() !== 'waking') return;
@@ -964,13 +968,10 @@ export const BrowserApp: React.FC<{
           applyEngineConfig(attempt.data);
           return;
         }
-        const normalizedAttempt =
-          remoteBackend && idx < 3
-            ? { ...attempt, blockedOrOffline: false, coldStartLikely: true }
-            : attempt;
+        lastBlockedOrOffline = attempt.blockedOrOffline;
         const decision = decideBackendProbeTransition({
           hasRemoteBackend: Boolean(remoteBackend),
-          probe: normalizedAttempt,
+          probe: attempt,
           attemptIndex: idx,
           maxWakeAttempts: wakeScheduleMs.length,
           consecutiveBlockedCount: consecutiveBlocked,

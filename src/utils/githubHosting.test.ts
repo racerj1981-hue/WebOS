@@ -29,12 +29,14 @@ import {
   getProxyFrameTargetOrigin,
   setBackendConnectionState,
   shouldAutoReloadOnBackendWake,
+  shouldTriggerProxyHandshakeFallback,
   subscribeBackendAvailability,
 } from './githubHosting';
 import {
   resolveBrowserDestination,
   sanitizeWikipediaHtml,
   upgradeFallbackTabsForLiveProxy,
+  downgradeWebTabsForClientFallback,
   type BrowserTabState,
 } from './browserNavigation';
 import { isDirectFrameBlockedHost } from './siteCompatibility';
@@ -539,6 +541,131 @@ test('shouldAutoReloadOnBackendWake reloads proxied tabs that loaded a cold-star
     false
   );
 });
+
+test('resolveStaticSiteAppMode routes search query URLs to search-results instead of wiping to search-home', () => {
+  assert.equal(resolveStaticSiteAppMode('https://www.google.com/'), 'search-home');
+  assert.equal(resolveStaticSiteAppMode('https://duckduckgo.com/'), 'search-home');
+  assert.equal(resolveStaticSiteAppMode('https://www.google.com/search?q=solar+system'), 'search-results');
+  assert.equal(resolveStaticSiteAppMode('https://duckduckgo.com/?q=mitosis+diagram'), 'search-results');
+  assert.equal(resolveStaticSiteAppMode('https://www.bing.com/search?q=world+history'), 'search-results');
+  assert.equal(resolveStaticSiteAppMode('https://search.yahoo.com/search?p=periodic+table'), 'search-results');
+});
+
+test('downgradeWebTabsForClientFallback converts open search and Wikipedia web tabs into client views on backend loss', () => {
+  const openTabs: BrowserTabState[] = [
+    {
+      id: 't1',
+      title: 'New Tab',
+      url: 'chrome://newtab',
+      type: 'home',
+      historyStack: ['chrome://newtab'],
+      historyIndex: 0,
+      navVersion: 0,
+    },
+    {
+      id: 't2',
+      title: 'solar system - Google Search',
+      url: 'https://www.google.com/search?q=solar+system',
+      type: 'web',
+      historyStack: ['https://www.google.com/search?q=solar+system'],
+      historyIndex: 0,
+      navVersion: 1,
+    },
+    {
+      id: 't3',
+      title: 'Solar System - Wikipedia',
+      url: 'https://en.wikipedia.org/wiki/Solar_System',
+      type: 'web',
+      historyStack: ['https://en.wikipedia.org/wiki/Solar_System'],
+      historyIndex: 0,
+      navVersion: 2,
+    },
+    {
+      id: 't4',
+      title: 'Example',
+      url: 'https://example.com/',
+      type: 'web',
+      historyStack: ['https://example.com/'],
+      historyIndex: 0,
+      navVersion: 1,
+    },
+  ];
+
+  const downgraded = downgradeWebTabsForClientFallback(openTabs);
+  assert.equal(downgraded.changed, true);
+  assert.equal(downgraded.tabs[0].type, 'home');
+  assert.equal(downgraded.tabs[1].type, 'search');
+  assert.equal(downgraded.tabs[1].searchQuery, 'solar system');
+  assert.equal(downgraded.tabs[1].navVersion, 2);
+  assert.equal(downgraded.tabs[2].type, 'wiki');
+  assert.equal(downgraded.tabs[2].navVersion, 3);
+  assert.equal(downgraded.tabs[3].type, 'web');
+  assert.equal(downgraded.tabs[3].navVersion, 1);
+
+  const idempotent = downgradeWebTabsForClientFallback(downgraded.tabs);
+  assert.equal(idempotent.changed, false);
+});
+
+test('shouldTriggerProxyHandshakeFallback flags proxied iframes that fired onLoad without LINWIZE_PROXY_READY', () => {
+  // Proxied iframe loaded (e.g. school block page or network error page) with no bridge handshake -> true
+  assert.equal(
+    shouldTriggerProxyHandshakeFallback({
+      staticNoBackend: false,
+      isProxyFrame: true,
+      iframeLoaded: true,
+      bridgeReadyReceived: false,
+      backendConnState: 'ready',
+    }),
+    true
+  );
+
+  // Handshake succeeded -> false
+  assert.equal(
+    shouldTriggerProxyHandshakeFallback({
+      staticNoBackend: false,
+      isProxyFrame: true,
+      iframeLoaded: true,
+      bridgeReadyReceived: true,
+      backendConnState: 'ready',
+    }),
+    false
+  );
+
+  // Still loading -> false
+  assert.equal(
+    shouldTriggerProxyHandshakeFallback({
+      staticNoBackend: false,
+      isProxyFrame: true,
+      iframeLoaded: false,
+      bridgeReadyReceived: false,
+      backendConnState: 'ready',
+    }),
+    false
+  );
+
+  // Already in static/direct mode or direct iframe -> false
+  assert.equal(
+    shouldTriggerProxyHandshakeFallback({
+      staticNoBackend: true,
+      isProxyFrame: true,
+      iframeLoaded: true,
+      bridgeReadyReceived: false,
+      backendConnState: 'unavailable',
+    }),
+    false
+  );
+  assert.equal(
+    shouldTriggerProxyHandshakeFallback({
+      staticNoBackend: false,
+      isProxyFrame: false,
+      iframeLoaded: true,
+      bridgeReadyReceived: false,
+      backendConnState: 'ready',
+    }),
+    false
+  );
+});
+
 
 
 

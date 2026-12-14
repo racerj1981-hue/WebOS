@@ -804,6 +804,44 @@ export function upgradeFallbackTabsForLiveProxy(tabs: BrowserTabState[]): {
   return { tabs: changed ? nextTabs : tabs, changed };
 }
 
+/**
+ * Converts open `'web'` search-engine query tabs and Wikipedia article tabs into their
+ * built-in client-side `'search'` and `'wiki'` views whenever the proxy backend becomes
+ * unavailable (e.g. on restricted school networks or static hosts without a reachable server).
+ */
+export function downgradeWebTabsForClientFallback(tabs: BrowserTabState[]): {
+  tabs: BrowserTabState[];
+  changed: boolean;
+} {
+  let changed = false;
+  const nextTabs = tabs.map((tab) => {
+    if (tab.type !== 'web' || !/^https?:\/\//i.test(tab.url)) return tab;
+
+    const searchInfo = detectSearchEngineQuery(tab.url);
+    if (searchInfo?.query) {
+      changed = true;
+      return {
+        ...tab,
+        type: 'search' as BrowserTabType,
+        searchQuery: searchInfo.query,
+        navVersion: (tab.navVersion ?? 0) + 1,
+      };
+    }
+
+    if (/wikipedia\.org\/wiki\//i.test(tab.url)) {
+      changed = true;
+      return {
+        ...tab,
+        type: 'wiki' as BrowserTabType,
+        navVersion: (tab.navVersion ?? 0) + 1,
+      };
+    }
+
+    return tab;
+  });
+  return { tabs: changed ? nextTabs : tabs, changed };
+}
+
 export function pushTabNavigation(
   tab: BrowserTabState,
   resolved: ResolvedDestination,

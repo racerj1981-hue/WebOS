@@ -38,6 +38,7 @@ import {
   isStaticHostingWithoutBackend,
   isTrustedProxyMessageOrigin,
   isYouTubeHost,
+  markRuntimeBackendUnavailable,
   resetRuntimeBackendUnavailable,
   resolveBackendUrl,
   resolveFaviconUrl,
@@ -46,8 +47,10 @@ import {
   resolveStaticHostFrameStrategy,
   resolveStaticSiteAppMode,
   shouldAutoReloadOnBackendWake,
+  shouldTriggerProxyHandshakeFallback,
   subscribeBackendAvailability,
 } from '../../../utils/githubHosting';
+import { detectSearchEngineQuery } from '../../../utils/browserNavigation';
 import { encodeStealthProxyUrl } from '../../../utils/stealthTransport';
 import { StaticGitHubView } from './StaticGitHubView';
 import { StaticYouTubeView } from './StaticYouTubeView';
@@ -56,6 +59,7 @@ import { ServerlessWebView } from './ServerlessWebView';
 import { WikipediaViewer } from './WikipediaViewer';
 import { UnblockedGames } from './UnblockedGames';
 import { GoogleHome } from './GoogleHome';
+import { GoogleSearchResults } from './GoogleSearchResults';
 import { fetchServerlessWebPage } from '../../../utils/serverlessWeb';
 
 interface ReaderBlock {
@@ -331,12 +335,44 @@ export const UnblockedWebReader: React.FC<UnblockedWebReaderProps> = ({
   }, [proxyLoading, isIframeViewMode, showStaticBlockedCard, staticSiteAppMode, onLoadingChange]);
 
   const [bridgeReadyReceived, setBridgeReadyReceived] = useState(false);
+  const [iframeLoaded, setIframeLoaded] = useState(false);
   const bridgeReadyReceivedRef = useRef(false);
 
   useEffect(() => {
     bridgeReadyReceivedRef.current = false;
     setBridgeReadyReceived(false);
+    setIframeLoaded(false);
   }, [navSyncKey, resolvedEngine, staticNoBackend, activeBackendBase]);
+
+  // If a proxied iframe finishes loading (Chromium fires onLoad even for network errors or
+  // school filter block pages) without ever completing the page-ready handshake, surface recovery controls.
+  useEffect(() => {
+    if (
+      !shouldTriggerProxyHandshakeFallback({
+        staticNoBackend,
+        isProxyFrame: isIframeViewMode && resolvedEngine !== 'direct',
+        iframeLoaded,
+        bridgeReadyReceived,
+        backendConnState,
+      })
+    ) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      if (!bridgeReadyReceivedRef.current) {
+        setProxyError('This site could not load through the proxy on this network.');
+      }
+    }, 2200);
+    return () => window.clearTimeout(timer);
+  }, [
+    staticNoBackend,
+    isIframeViewMode,
+    resolvedEngine,
+    iframeLoaded,
+    bridgeReadyReceived,
+    backendConnState,
+    navSyncKey,
+  ]);
 
   useEffect(() => {
     if (!isIframeViewMode) return;
@@ -767,6 +803,18 @@ export const UnblockedWebReader: React.FC<UnblockedWebReaderProps> = ({
           isDark={isDark}
         />
       )}
+      {isIframeViewMode && staticSiteAppMode === 'search-results' && (() => {
+        const detected = detectSearchEngineQuery(cleanUrl);
+        return (
+          <GoogleSearchResults
+            query={detected?.query || ''}
+            searchEngineName={detected?.engine || 'Google'}
+            onSearch={(q) => onNavigate(q)}
+            onNavigate={onNavigate}
+            isDark={isDark}
+          />
+        );
+      })()}
       {isIframeViewMode && staticSiteAppMode === 'games-hub' && (
         <div
           data-testid="serverless-games-hub"
@@ -855,6 +903,14 @@ export const UnblockedWebReader: React.FC<UnblockedWebReaderProps> = ({
                 </span>
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => markRuntimeBackendUnavailable()}
+                  data-testid="switch-direct-mode-btn"
+                  className="px-2.5 py-0.5 rounded-full bg-black/[0.06] dark:bg-white/[0.1] hover:bg-black/[0.12] dark:hover:bg-white/[0.16] font-medium text-[11px] cursor-pointer transition"
+                >
+                  Use Direct Mode
+                </button>
                 <button
                   type="button"
                   onClick={() => {
@@ -960,6 +1016,14 @@ export const UnblockedWebReader: React.FC<UnblockedWebReaderProps> = ({
                   <>
                     <button
                       type="button"
+                      onClick={() => markRuntimeBackendUnavailable()}
+                      data-testid="proxy-error-direct-mode-btn"
+                      className="px-2.5 py-1 rounded-full bg-emerald-600 text-white font-semibold hover:bg-emerald-700 cursor-pointer"
+                    >
+                      Use Direct Mode
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => setViewMode('mobile')}
                       className="px-2.5 py-1 rounded-full bg-black/5 dark:bg-white/10 hover:bg-black/10 font-medium cursor-pointer"
                     >
@@ -1030,6 +1094,7 @@ export const UnblockedWebReader: React.FC<UnblockedWebReaderProps> = ({
                   setProxyLoading(false);
                   setSlowRemoteLoad(false);
                   setProxyError(null);
+                  setIframeLoaded(true);
                   if (resolvedEngine !== 'direct') {
                     postAudioStateToIframe();
                   }
