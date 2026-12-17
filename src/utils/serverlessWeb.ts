@@ -659,9 +659,212 @@ export async function fetchServerlessHNComments(storyId: string): Promise<Server
     }));
 }
 
+const GENERIC_PATH_SEGMENTS = new Set([
+  'index',
+  'index.html',
+  'index.htm',
+  'home',
+  'main',
+  'en',
+  'us',
+  'en-us',
+  'www',
+  'app',
+  'page',
+  'pages',
+  'article',
+  'articles',
+  'wiki',
+  'watch',
+]);
+
+/**
+ * Extracts a clean human-readable topic query from a public URL's domain and path
+ * so Direct Mode can fetch a Wikipedia overview when direct page extraction is blocked.
+ */
+export function extractTopicFromUrl(rawUrl: string): string {
+  try {
+    const parsed = new URL(rawUrl.trim());
+    const hostParts = parsed.hostname
+      .toLowerCase()
+      .replace(/^www\.|^m\.|^mobile\./, '')
+      .split('.')
+      .filter(Boolean);
+    const domainCore =
+      hostParts.length >= 2 ? hostParts[hostParts.length - 2] : hostParts[0] || '';
+
+    const pathSegments = parsed.pathname
+      .split('/')
+      .map((s) => {
+        try {
+          return decodeURIComponent(s);
+        } catch {
+          return s;
+        }
+      })
+      .map((s) => s.replace(/\.[a-z0-9]{2,5}$/i, '').replace(/[-_+]+/g, ' ').trim())
+      .filter(
+        (s) =>
+          s.length >= 2 &&
+          !/^\d+$/.test(s) &&
+          !GENERIC_PATH_SEGMENTS.has(s.toLowerCase())
+      )
+      .slice(0, 2);
+
+    const combined = [domainCore.replace(/[-_]+/g, ' '), ...pathSegments]
+      .filter(Boolean)
+      .join(' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+    return combined.slice(0, 80);
+  } catch {
+    return '';
+  }
+}
+
+async function fetchWikipediaFallbackForUrl(
+  safeUrl: string,
+  waybackUrl?: string
+): Promise<ServerlessWebPage | null> {
+  const topic = extractTopicFromUrl(safeUrl);
+  if (!topic) return null;
+
+  let host = safeUrl;
+  try {
+    host = new URL(safeUrl).hostname.replace(/^www\./, '');
+  } catch {}
+
+  try {
+    const searchRes = await fetchWithTimeout(
+      `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(
+        topic
+      )}&srlimit=5&utf8=1&format=json&origin=*`,
+      4500
+    );
+    if (!searchRes.ok) return null;
+    const searchData = await searchRes.json();
+    const hits = Array.isArray(searchData?.query?.search) ? searchData.query.search : [];
+    if (hits.length === 0) return null;
+
+    const topTitle = String(hits[0]?.title || '').trim();
+    if (!topTitle) return null;
+
+    let extract = '';
+    let description = '';
+    let articleUrl = `https://en.wikipedia.org/wiki/${encodeURIComponent(topTitle.replace(/ /g, '_'))}`;
+    let thumbnailSrc: string | null = null;
+
+    try {
+      const summaryRes = await fetchWithTimeout(
+        `https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(
+          topTitle.replace(/ /g, '_')
+        )}`,
+        4500
+      );
+      if (summaryRes.ok) {
+        const summary = await summaryRes.json();
+        if (typeof summary?.extract === 'string') extract = summary.extract.trim();
+        if (typeof summary?.description === 'string') description = summary.description.trim();
+        if (typeof summary?.content_urls?.desktop?.page === 'string') {
+          const validArticleUrl = sanitizePublicWebUrl(summary.content_urls.desktop.page);
+          if (validArticleUrl) articleUrl = validArticleUrl;
+        }
+        if (typeof summary?.thumbnail?.source === 'string') {
+          thumbnailSrc = sanitizePublicWebUrl(summary.thumbnail.source);
+        }
+      }
+    } catch {
+      // fall back to search snippet below
+    }
+
+    const blocks: ServerlessPageBlock[] = [];
+    blocks.push({
+      type: 'p',
+      tokens: [
+        {
+          type: 'text',
+          text: `${host} restricted direct web extraction on this network. Showing a live overview from Wikipedia for `,
+        },
+        { type: 'strong', text: topTitle },
+        { type: 'text', text: description ? ` (${description}).` : '.' },
+      ],
+      plainText: `${host} restricted direct web extraction. Showing a live overview from Wikipedia for ${topTitle}.`,
+    });
+
+    if (thumbnailSrc) {
+      blocks.push({
+        type: 'image',
+        src: thumbnailSrc,
+        alt: topTitle,
+        href: articleUrl,
+      });
+    }
+
+    if (extract) {
+      blocks.push({ type: 'h2', text: `About ${topTitle}` });
+      for (const para of extract.split(/\n+/).filter((p) => p.trim())) {
+        blocks.push({
+          type: 'p',
+          tokens: [{ type: 'text', text: para.trim() }],
+          plainText: para.trim(),
+        });
+      }
+    } else if (hits[0]?.snippet) {
+      const cleanSnippet = String(hits[0].snippet).replace(/<[^>]+>/g, '').trim();
+      if (cleanSnippet) {
+        blocks.push({
+          type: 'p',
+          tokens: [{ type: 'text', text: `${cleanSnippet}…` }],
+          plainText: `${cleanSnippet}…`,
+        });
+      }
+    }
+
+    const links: ServerlessPageLink[] = [
+      { label: `Open ${host} directly`, url: safeUrl },
+      { label: `Read "${topTitle}" on Wikipedia`, url: articleUrl },
+    ];
+
+    if (hits.length > 1) {
+      blocks.push({ type: 'h3', text: 'Related Articles' });
+      for (const hit of hits.slice(1, 5)) {
+        const hitTitle = String(hit?.title || '').trim();
+        if (!hitTitle) continue;
+        const hitUrl = `https://en.wikipedia.org/wiki/${encodeURIComponent(
+          hitTitle.replace(/ /g, '_')
+        )}`;
+        const snippet = String(hit?.snippet || '').replace(/<[^>]+>/g, '').trim();
+        links.push({ label: hitTitle, url: hitUrl });
+        blocks.push({
+          type: 'li',
+          tokens: [
+            { type: 'link', label: hitTitle, url: hitUrl },
+            ...(snippet ? [{ type: 'text' as const, text: ` — ${snippet}…` }] : []),
+          ],
+          plainText: snippet ? `${hitTitle} — ${snippet}…` : hitTitle,
+        });
+      }
+    }
+
+    return {
+      title: `${topTitle} — ${host}`,
+      url: safeUrl,
+      publishedTime: 'Wikipedia Live Overview (Direct Mode)',
+      provider: 'wikipedia',
+      blocks,
+      links,
+      waybackUrl,
+    };
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Fetches any public webpage directly in the browser without a proxy server using
- * Jina Reader (CORS-enabled Markdown extraction) + optional Wayback Machine availability check.
+ * Jina Reader (CORS-enabled Markdown extraction), falling back to a live Wikipedia
+ * CORS overview + Wayback Machine availability check so Direct Mode never renders blank.
  */
 export async function fetchServerlessWebPage(rawUrl: string): Promise<ServerlessWebPage> {
   const safeUrl = sanitizePublicWebUrl(rawUrl);
@@ -673,8 +876,8 @@ export async function fetchServerlessWebPage(rawUrl: string): Promise<Serverless
       blocks: [
         {
           type: 'p',
-          tokens: [{ type: 'text', text: 'Only public http:// and https:// URLs can be loaded in Serverless Mode.' }],
-          plainText: 'Only public http:// and https:// URLs can be loaded in Serverless Mode.',
+          tokens: [{ type: 'text', text: 'Only public http:// and https:// URLs can be loaded in Direct Mode.' }],
+          plainText: 'Only public http:// and https:// URLs can be loaded in Direct Mode.',
         },
       ],
       links: [],
@@ -684,7 +887,7 @@ export async function fetchServerlessWebPage(rawUrl: string): Promise<Serverless
   let waybackUrl: string | undefined;
   const waybackPromise = fetchWithTimeout(
     `https://archive.org/wayback/available?url=${encodeURIComponent(safeUrl)}`,
-    4500
+    4000
   )
     .then((r) => (r.ok ? r.json() : null))
     .then((d) => {
@@ -694,7 +897,7 @@ export async function fetchServerlessWebPage(rawUrl: string): Promise<Serverless
     .catch(() => undefined);
 
   try {
-    const jinaRes = await fetchWithTimeout(`https://r.jina.ai/${safeUrl}`, 11000);
+    const jinaRes = await fetchWithTimeout(`https://r.jina.ai/${safeUrl}`, 6500);
     if (jinaRes.ok) {
       const mdText = await jinaRes.text();
       if (mdText && mdText.trim().length > 40) {
@@ -706,10 +909,16 @@ export async function fetchServerlessWebPage(rawUrl: string): Promise<Serverless
       }
     }
   } catch {
-    // fall through to Wayback / fallback
+    // fall through to Wikipedia / Wayback fallback
   }
 
   waybackUrl = await waybackPromise;
+
+  const wikiFallback = await fetchWikipediaFallbackForUrl(safeUrl, waybackUrl);
+  if (wikiFallback) {
+    return wikiFallback;
+  }
+
   let host = safeUrl;
   try {
     host = new URL(safeUrl).hostname.replace(/^www\./, '');
@@ -727,11 +936,11 @@ export async function fetchServerlessWebPage(rawUrl: string): Promise<Serverless
           {
             type: 'text',
             text: waybackUrl
-              ? `${host} could not be extracted directly in Serverless Mode, but a live Wayback Machine snapshot is available below.`
-              : `${host} blocked direct serverless extraction while the proxy server is offline. You can open it directly in a new tab, view a Web Archive snapshot, or retry once the proxy server is online.`,
+              ? `${host} could not be extracted directly on this network, but a live Wayback Machine snapshot is available below.`
+              : `${host} could not be loaded inside this embedded frame on this network. You can open it in a new browser tab, search about ${host} using the built-in search, or try the Wayback Machine snapshot.`,
           },
         ],
-        plainText: `${host} could not be extracted directly in Serverless Mode.`,
+        plainText: `${host} could not be loaded directly in Direct Mode.`,
       },
     ],
     links: [{ label: `Open ${host} directly`, url: safeUrl }],

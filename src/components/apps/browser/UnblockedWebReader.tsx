@@ -32,13 +32,16 @@ import {
   PLAYABLE_IFRAME_ALLOW_POLICY,
 } from '../../../utils/siteCompatibility';
 import {
+  canUseProxyBackend,
+  clearManualDirectMode,
   extractYouTubeVideoId,
   getBackendConnectionState,
   getConfiguredBackendBaseUrl,
+  isManualDirectMode,
   isStaticHostingWithoutBackend,
   isTrustedProxyMessageOrigin,
   isYouTubeHost,
-  markRuntimeBackendUnavailable,
+  markManualDirectMode,
   resetRuntimeBackendUnavailable,
   resolveBackendUrl,
   resolveFaviconUrl,
@@ -47,6 +50,7 @@ import {
   resolveStaticHostFrameStrategy,
   resolveStaticSiteAppMode,
   shouldAutoReloadOnBackendWake,
+  shouldShowProxyRecoveryOverlay,
   shouldTriggerProxyHandshakeFallback,
   subscribeBackendAvailability,
 } from '../../../utils/githubHosting';
@@ -193,6 +197,7 @@ export const UnblockedWebReader: React.FC<UnblockedWebReaderProps> = ({
     resolveSafeRenderEngine(cleanUrl, viewMode);
 
   const activeBackendBase = getConfiguredBackendBaseUrl();
+  const proxyBackendAvailable = canUseProxyBackend();
   const backendConnState = getBackendConnectionState();
   const staticNoBackend = isStaticHostingWithoutBackend();
   const staticTarget = staticNoBackend ? resolveStaticBrowserTarget(cleanUrl) : null;
@@ -318,17 +323,21 @@ export const UnblockedWebReader: React.FC<UnblockedWebReaderProps> = ({
     activeBackendBase,
   ]);
 
-  // If loading through a remote companion server (GitHub Pages -> Render) takes >2.5s, show waking banner
+  // True only when rendering through our own proxy engine (never raw Direct or external Web Archive)
+  const isProxiedEngine = resolvedEngine === 'proxy' || resolvedEngine === 'mobile';
+
+  // If loading through the proxy takes >2s, show a non-blocking progress banner so the user
+  // sees the proxy is actively loading instead of staring at a blank white box.
   useEffect(() => {
-    if (!proxyLoading || staticNoBackend || !activeBackendBase) {
+    if (!proxyLoading || staticNoBackend || !isProxiedEngine) {
       setSlowRemoteLoad(false);
       return;
     }
     const timer = window.setTimeout(() => {
       setSlowRemoteLoad(true);
-    }, 2500);
+    }, 2000);
     return () => window.clearTimeout(timer);
-  }, [proxyLoading, staticNoBackend, activeBackendBase, navSyncKey]);
+  }, [proxyLoading, staticNoBackend, isProxiedEngine, navSyncKey]);
 
   useEffect(() => {
     onLoadingChange?.(isIframeViewMode && !showStaticBlockedCard && !staticSiteAppMode && proxyLoading);
@@ -344,13 +353,30 @@ export const UnblockedWebReader: React.FC<UnblockedWebReaderProps> = ({
     setIframeLoaded(false);
   }, [navSyncKey, resolvedEngine, staticNoBackend, activeBackendBase]);
 
+  // Helper: detect if a same-origin proxied iframe actually rendered real visible content
+  // (for example, a PDF, image, plain text, JSON, or a page whose bridge script ran slowly).
+  const hasVisibleSameOriginFrameContent = (): boolean => {
+    try {
+      const doc = iframeRef.current?.contentDocument;
+      if (!doc || !doc.body) return false;
+      if (doc.body.innerText && doc.body.innerText.trim().length > 20) return true;
+      if (doc.images && doc.images.length > 0) return true;
+      if (doc.querySelector('video, canvas, svg, embed, object, iframe, pre, img')) return true;
+      return false;
+    } catch {
+      // Cross-origin frame (remote companion server or browser error page) cannot be inspected
+      return false;
+    }
+  };
+
   // If a proxied iframe finishes loading (Chromium fires onLoad even for network errors or
-  // school filter block pages) without ever completing the page-ready handshake, surface recovery controls.
+  // school filter block pages) without ever completing the page-ready handshake, wait a
+  // generous 5s grace period and verify it isn't showing real content before surfacing recovery.
   useEffect(() => {
     if (
       !shouldTriggerProxyHandshakeFallback({
         staticNoBackend,
-        isProxyFrame: isIframeViewMode && resolvedEngine !== 'direct',
+        isProxyFrame: isIframeViewMode && isProxiedEngine,
         iframeLoaded,
         bridgeReadyReceived,
         backendConnState,
@@ -359,17 +385,52 @@ export const UnblockedWebReader: React.FC<UnblockedWebReaderProps> = ({
       return;
     }
     const timer = window.setTimeout(() => {
-      if (!bridgeReadyReceivedRef.current) {
-        setProxyError('This site could not load through the proxy on this network.');
+      if (bridgeReadyReceivedRef.current) return;
+      if (hasVisibleSameOriginFrameContent()) {
+        bridgeReadyReceivedRef.current = true;
+        setBridgeReadyReceived(true);
+        setProxyLoading(false);
+        return;
       }
-    }, 2200);
+      setProxyLoading(false);
+      setProxyError('This site did not finish loading through the proxy on this network.');
+    }, 5000);
     return () => window.clearTimeout(timer);
   }, [
     staticNoBackend,
     isIframeViewMode,
-    resolvedEngine,
+    isProxiedEngine,
     iframeLoaded,
     bridgeReadyReceived,
+    backendConnState,
+    navSyncKey,
+  ]);
+
+  // Generous hang timeout for proxied iframes that never fire onLoad at all (gives slow sites
+  // 25s and cold-starting remote servers 55s to load before showing the recovery panel).
+  useEffect(() => {
+    const isProxyFrame = !staticNoBackend && isIframeViewMode && isProxiedEngine;
+    if (!isProxyFrame || bridgeReadyReceived || proxyError || iframeLoaded) return;
+    const timeoutMs = backendConnState === 'waking' ? 55000 : 25000;
+    const timer = window.setTimeout(() => {
+      if (bridgeReadyReceivedRef.current) return;
+      if (hasVisibleSameOriginFrameContent()) {
+        bridgeReadyReceivedRef.current = true;
+        setBridgeReadyReceived(true);
+        setProxyLoading(false);
+        return;
+      }
+      setProxyLoading(false);
+      setProxyError('The proxy connection timed out on this network.');
+    }, timeoutMs);
+    return () => window.clearTimeout(timer);
+  }, [
+    staticNoBackend,
+    isIframeViewMode,
+    isProxiedEngine,
+    iframeLoaded,
+    bridgeReadyReceived,
+    proxyError,
     backendConnState,
     navSyncKey,
   ]);
@@ -389,7 +450,9 @@ export const UnblockedWebReader: React.FC<UnblockedWebReaderProps> = ({
       ) {
         bridgeReadyReceivedRef.current = true;
         setBridgeReadyReceived(true);
-        resetRuntimeBackendUnavailable();
+        if (!isManualDirectMode()) {
+          resetRuntimeBackendUnavailable();
+        }
         setProxyLoading(false);
         setSlowRemoteLoad(false);
         setProxyError(null);
@@ -408,9 +471,9 @@ export const UnblockedWebReader: React.FC<UnblockedWebReaderProps> = ({
     const safetyTimeoutMs =
       !staticNoBackend && activeBackendBase
         ? backendConnState === 'waking'
-          ? 50000
-          : 20000
-        : 7000;
+          ? 55000
+          : 25000
+        : 22000;
     const safetyTimer = proxyLoading
       ? window.setTimeout(() => {
           setProxyLoading(false);
@@ -431,7 +494,7 @@ export const UnblockedWebReader: React.FC<UnblockedWebReaderProps> = ({
         prevState: prev,
         nextState: backendConnState,
         staticNoBackend,
-        isProxyFrame: isIframeViewMode && resolvedEngine !== 'direct',
+        isProxyFrame: isIframeViewMode && isProxiedEngine,
         bridgeReadyReceived: bridgeReadyReceivedRef.current,
         hasProxyError: Boolean(proxyError),
       })
@@ -439,7 +502,7 @@ export const UnblockedWebReader: React.FC<UnblockedWebReaderProps> = ({
       setProxyError(null);
       setLocalReloadCounter((c) => c + 1);
     }
-  }, [backendConnState, proxyError, staticNoBackend, isIframeViewMode, resolvedEngine]);
+  }, [backendConnState, proxyError, staticNoBackend, isIframeViewMode, isProxiedEngine]);
 
   useEffect(() => {
     setSourceCode('');
@@ -708,7 +771,9 @@ export const UnblockedWebReader: React.FC<UnblockedWebReaderProps> = ({
       }`}
     >
       {/* Compact bar shown when using Direct / Mobile / Archive / Reader / Source mode */}
-      {(!hideToolbar || viewMode !== 'proxy') && (
+      {(!hideToolbar ||
+        (viewMode !== 'proxy' &&
+          !(isIframeViewMode && staticNoBackend && (staticSiteAppMode || showStaticBlockedCard)))) && (
         <div
           data-testid="web-engine-banner"
           className={`px-3 py-1.5 border-b flex flex-wrap items-center justify-between gap-2 text-xs shrink-0 select-none ${
@@ -752,7 +817,17 @@ export const UnblockedWebReader: React.FC<UnblockedWebReaderProps> = ({
                 <button
                   key={eng.id}
                   type="button"
-                  onClick={() => setViewMode(eng.id)}
+                  onClick={() => {
+                    if (eng.id === 'direct') {
+                      markManualDirectMode();
+                      setViewMode('direct');
+                    } else if (eng.id === 'proxy') {
+                      clearManualDirectMode();
+                      setViewMode('proxy');
+                    } else {
+                      setViewMode(eng.id);
+                    }
+                  }}
                   className={`px-2 py-0.5 rounded-full text-[11px] font-medium transition cursor-pointer ${
                     viewMode === eng.id
                       ? 'bg-[#1a73e8] text-white'
@@ -834,11 +909,12 @@ export const UnblockedWebReader: React.FC<UnblockedWebReaderProps> = ({
               </span>
             </div>
             <div className="flex items-center gap-1.5 shrink-0">
-              {activeBackendBase && (
+              {proxyBackendAvailable && (
                 <button
                   type="button"
                   onClick={() => {
-                    resetRuntimeBackendUnavailable();
+                    clearManualDirectMode();
+                    if (viewMode === 'direct') setViewMode('proxy');
                     handleReload();
                   }}
                   className="px-2.5 py-0.5 rounded-full bg-[#1a73e8] hover:bg-[#1765cc] text-white font-medium text-[11px] cursor-pointer transition"
@@ -876,18 +952,27 @@ export const UnblockedWebReader: React.FC<UnblockedWebReaderProps> = ({
         />
       )}
 
-      {isIframeViewMode && !staticSiteAppMode && !showStaticBlockedCard && (
+      {isIframeViewMode && !staticSiteAppMode && !showStaticBlockedCard && (() => {
+        const showProxyRecoveryOverlay = shouldShowProxyRecoveryOverlay({
+          staticNoBackend,
+          isProxyFrame: isProxiedEngine,
+          proxyError: Boolean(proxyError),
+          bridgeReadyReceived,
+        });
+        const showProxyLoadingStrip =
+          !staticNoBackend &&
+          isProxiedEngine &&
+          !showProxyRecoveryOverlay &&
+          ((backendConnState === 'waking' && !bridgeReadyReceived) || (slowRemoteLoad && proxyLoading));
+        return (
         <div className="flex-1 w-full flex flex-col relative overflow-hidden bg-white dark:bg-neutral-900">
-          {!hideToolbar && proxyLoading && (
-            <div className="absolute top-0 left-0 right-0 h-[2px] bg-blue-500/20 overflow-hidden z-20">
+          {proxyLoading && !showProxyRecoveryOverlay && (
+            <div className="absolute top-0 left-0 right-0 h-[2.5px] bg-blue-500/20 overflow-hidden z-20 pointer-events-none">
               <div className="h-full bg-[#1a73e8] animate-pulse w-full" />
             </div>
           )}
 
-          {!staticNoBackend &&
-            resolvedEngine !== 'direct' &&
-            Boolean(activeBackendBase) &&
-            ((backendConnState === 'waking' && !bridgeReadyReceived) || (slowRemoteLoad && proxyLoading)) && (
+          {showProxyLoadingStrip && (
             <div
               data-testid="remote-backend-waking-banner"
               className={`px-3 py-1.5 border-b text-[11.5px] flex flex-wrap items-center justify-between gap-2 shrink-0 z-20 ${
@@ -899,13 +984,15 @@ export const UnblockedWebReader: React.FC<UnblockedWebReaderProps> = ({
               <div className="flex items-center gap-2 min-w-0">
                 <Loader2 size={13} className="animate-spin text-[#1a73e8] dark:text-[#8ab4f8] shrink-0" />
                 <span className="truncate">
-                  Waking browser proxy server for <strong>{domain}</strong> (first load takes ~20–30s)…
+                  {backendConnState === 'waking' && activeBackendBase
+                    ? <>Waking browser proxy server for <strong>{domain}</strong> (first load takes ~20–35s)…</>
+                    : <>Loading <strong>{domain}</strong> through Proxy…</>}
                 </span>
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
                 <button
                   type="button"
-                  onClick={() => markRuntimeBackendUnavailable()}
+                  onClick={() => markManualDirectMode()}
                   data-testid="switch-direct-mode-btn"
                   className="px-2.5 py-0.5 rounded-full bg-black/[0.06] dark:bg-white/[0.1] hover:bg-black/[0.12] dark:hover:bg-white/[0.16] font-medium text-[11px] cursor-pointer transition"
                 >
@@ -914,7 +1001,8 @@ export const UnblockedWebReader: React.FC<UnblockedWebReaderProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    resetRuntimeBackendUnavailable();
+                    clearManualDirectMode();
+                    if (viewMode === 'direct') setViewMode('proxy');
                     handleReload();
                   }}
                   className="px-2.5 py-0.5 rounded-full bg-[#1a73e8] hover:bg-[#1765cc] text-white font-medium text-[11px] cursor-pointer transition"
@@ -946,18 +1034,27 @@ export const UnblockedWebReader: React.FC<UnblockedWebReaderProps> = ({
               <div className="flex items-center gap-2 min-w-0">
                 <Globe size={13} className="text-[#1a73e8] dark:text-[#8ab4f8] shrink-0" />
                 <span className="truncate">
-                  Static hosting mode — if <strong>{domain}</strong> refuses to connect inside this
-                  frame, open it directly:
+                  Direct Mode — if <strong>{domain}</strong> appears blank inside this frame, switch to Built-in Reader or open it in a new tab:
                 </span>
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
+                {forceStaticDirectFrame && (
+                  <button
+                    type="button"
+                    onClick={() => setForceStaticDirectFrame(false)}
+                    className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white font-medium text-[11px] cursor-pointer"
+                  >
+                    <Zap size={11} />
+                    <span>Back to Built-in View</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setViewMode('reader')}
                   className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-black/[0.06] dark:bg-white/[0.1] hover:bg-black/[0.1] dark:hover:bg-white/[0.16] font-medium text-[11px] cursor-pointer"
                 >
                   <BookOpen size={11} />
-                  <span>Serverless Reader</span>
+                  <span>Built-in Reader</span>
                 </button>
                 <a
                   href={cleanUrl}
@@ -976,10 +1073,24 @@ export const UnblockedWebReader: React.FC<UnblockedWebReaderProps> = ({
                   <Search size={11} />
                   <span>Search</span>
                 </button>
+                {proxyBackendAvailable && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      clearManualDirectMode();
+                      if (viewMode === 'direct') setViewMode('proxy');
+                      handleReload();
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-black/[0.06] dark:bg-white/[0.1] hover:bg-black/[0.1] dark:hover:bg-white/[0.16] font-medium text-[11px] cursor-pointer"
+                  >
+                    <RotateCw size={11} />
+                    <span>Try Proxy</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setDismissStaticBanner(true)}
-                  aria-label="Dismiss static hosting notice"
+                  aria-label="Dismiss direct mode notice"
                   className="p-0.5 rounded-full hover:bg-black/[0.08] dark:hover:bg-white/[0.12] cursor-pointer"
                 >
                   <X size={12} />
@@ -988,11 +1099,11 @@ export const UnblockedWebReader: React.FC<UnblockedWebReaderProps> = ({
             </div>
           )}
 
-          {proxyError && (
+          {proxyError && !showProxyRecoveryOverlay && (
             <div className="p-3 bg-amber-500/10 border-b border-amber-500/20 text-xs text-amber-800 dark:text-amber-200 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <AlertCircle size={14} className="shrink-0" />
-                <span>Could not load {domain} normally. Try another engine:</span>
+                <span>Could not load {domain} normally. Try another option:</span>
               </div>
               <div className="flex items-center gap-1.5 flex-wrap">
                 <a
@@ -1012,39 +1123,13 @@ export const UnblockedWebReader: React.FC<UnblockedWebReaderProps> = ({
                   <RotateCw size={11} />
                   <span>Retry</span>
                 </button>
-                {!staticNoBackend && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => markRuntimeBackendUnavailable()}
-                      data-testid="proxy-error-direct-mode-btn"
-                      className="px-2.5 py-1 rounded-full bg-emerald-600 text-white font-semibold hover:bg-emerald-700 cursor-pointer"
-                    >
-                      Use Direct Mode
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setViewMode('mobile')}
-                      className="px-2.5 py-1 rounded-full bg-black/5 dark:bg-white/10 hover:bg-black/10 font-medium cursor-pointer"
-                    >
-                      Mobile Engine
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setViewMode('archive')}
-                      className="px-2.5 py-1 rounded-full bg-black/5 dark:bg-white/10 hover:bg-black/10 font-medium cursor-pointer"
-                    >
-                      Web Archive
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setViewMode('reader')}
-                      className="px-2.5 py-1 rounded-full bg-[#1a73e8] text-white font-semibold hover:bg-[#1557b0] cursor-pointer"
-                    >
-                      Reader Mode
-                    </button>
-                  </>
-                )}
+                <button
+                  type="button"
+                  onClick={() => setViewMode('reader')}
+                  className="px-2.5 py-1 rounded-full bg-[#1a73e8] text-white font-semibold hover:bg-[#1557b0] cursor-pointer"
+                >
+                  Built-in Reader
+                </button>
               </div>
             </div>
           )}
@@ -1079,42 +1164,175 @@ export const UnblockedWebReader: React.FC<UnblockedWebReaderProps> = ({
                 <span>Checking Direct Frame compatibility for {domain}...</span>
               </div>
             ) : (
-              <iframe
-                key={`${tabId}-${navVersion}-${effectiveReload}-${resolvedEngine}-${staticNoBackend ? 'static' : activeBackendBase || 'local'}-${forceStaticDirectFrame ? 'forced' : 'auto'}`}
-                ref={(el) => {
-                  iframeRef.current = el;
-                  iframeRefCallback?.(el);
-                }}
-                data-linwize-frame="true"
-                data-render-engine={resolvedEngine}
-                data-tab-id={tabId}
-                src={iframeSrc}
-                title={title || domain}
-                onLoad={() => {
-                  setProxyLoading(false);
-                  setSlowRemoteLoad(false);
-                  setProxyError(null);
-                  setIframeLoaded(true);
-                  if (resolvedEngine !== 'direct') {
-                    postAudioStateToIframe();
-                  }
-                  try {
-                    iframeRef.current?.focus();
-                  } catch {}
-                }}
-                onError={() => {
-                  setProxyLoading(false);
-                  setProxyError('Failed to load website');
-                }}
-                className="w-full h-full border-none bg-white"
-                sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads allow-pointer-lock allow-presentation"
-                allow={PLAYABLE_IFRAME_ALLOW_POLICY}
-                referrerPolicy="strict-origin-when-cross-origin"
-              />
+              <>
+                <iframe
+                  key={`${tabId}-${navVersion}-${effectiveReload}-${resolvedEngine}-${staticNoBackend ? 'static' : activeBackendBase || 'local'}-${forceStaticDirectFrame ? 'forced' : 'auto'}`}
+                  ref={(el) => {
+                    iframeRef.current = el;
+                    iframeRefCallback?.(el);
+                  }}
+                  data-linwize-frame="true"
+                  data-render-engine={resolvedEngine}
+                  data-tab-id={tabId}
+                  src={iframeSrc}
+                  title={title || domain}
+                  onLoad={() => {
+                    setProxyLoading(false);
+                    setSlowRemoteLoad(false);
+                    setProxyError(null);
+                    setIframeLoaded(true);
+                    if (resolvedEngine !== 'direct') {
+                      postAudioStateToIframe();
+                    }
+                    try {
+                      iframeRef.current?.focus();
+                    } catch {}
+                  }}
+                  onError={() => {
+                    setProxyLoading(false);
+                    setProxyError('Failed to load website');
+                  }}
+                  className="w-full h-full border-none bg-white"
+                  sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads allow-pointer-lock allow-presentation"
+                  allow={PLAYABLE_IFRAME_ALLOW_POLICY}
+                  referrerPolicy="strict-origin-when-cross-origin"
+                />
+
+                {staticNoBackend && proxyLoading && staticStrategy !== 'youtube-embed' && (
+                  <div
+                    data-testid="direct-frame-loading-overlay"
+                    className={`absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 p-6 text-center ${
+                      isDark ? 'bg-[#18191a] text-[#e8eaed]' : 'bg-[#f8f9fa] text-[#202124]'
+                    }`}
+                  >
+                    <Loader2 size={24} className="animate-spin text-[#1a73e8]" />
+                    <div className="text-[14px] font-semibold">Loading {domain} in Direct Mode…</div>
+                    <p className="text-[12px] opacity-70 max-w-md">
+                      If your network blocks embedded frames for {domain}, open the Built-in Reader or launch it in a new browser tab.
+                    </p>
+                    <div className="flex flex-wrap items-center justify-center gap-2 mt-1">
+                      <button
+                        type="button"
+                        onClick={() => setViewMode('reader')}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#1a73e8] hover:bg-[#1765cc] text-white text-xs font-medium cursor-pointer transition"
+                      >
+                        <BookOpen size={13} />
+                        <span>Open Built-in Reader</span>
+                      </button>
+                      <a
+                        href={cleanUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border border-black/15 dark:border-white/15 text-xs font-medium hover:bg-black/5 dark:hover:bg-white/10 transition"
+                      >
+                        <ExternalLink size={13} />
+                        <span>Open in New Tab</span>
+                      </a>
+                    </div>
+                  </div>
+                )}
+
+                {showProxyRecoveryOverlay && (
+                  <div
+                    data-testid="proxy-recovery-overlay"
+                    className={`absolute inset-0 z-20 flex flex-col items-center justify-center p-6 overflow-y-auto ${
+                      isDark ? 'bg-[#18191a] text-[#e8eaed]' : 'bg-[#f8f9fa] text-[#202124]'
+                    }`}
+                  >
+                    <div
+                      className={`w-full max-w-lg rounded-2xl border p-6 sm:p-7 shadow-sm flex flex-col gap-4 ${
+                        isDark
+                          ? 'bg-[#202124] border-white/[0.1]'
+                          : 'bg-white border-black/[0.08]'
+                      }`}
+                    >
+                      <div className="flex items-start gap-3">
+                        <div className="w-10 h-10 rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-300 flex items-center justify-center shrink-0">
+                          <AlertCircle size={20} />
+                        </div>
+                        <div className="min-w-0">
+                          <h2 className="text-[16px] font-semibold leading-snug">
+                            Could not load {domain} through Proxy Mode
+                          </h2>
+                          <p className="text-[12.5px] opacity-75 mt-1 leading-relaxed">
+                            {proxyError} Switch to Direct Mode to view pages using built-in client readers without a proxy server.
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => markManualDirectMode()}
+                          data-testid="proxy-error-direct-mode-btn"
+                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer transition"
+                        >
+                          <Zap size={13} />
+                          <span>Switch to Direct Mode</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            markManualDirectMode();
+                            setViewMode('reader');
+                          }}
+                          data-testid="proxy-recovery-reader-btn"
+                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#1a73e8] hover:bg-[#1765cc] text-white text-xs font-semibold cursor-pointer transition"
+                        >
+                          <BookOpen size={13} />
+                          <span>Built-in Reader</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onNavigate(`google://search?q=${encodeURIComponent(domain)}`)}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full border border-black/15 dark:border-white/15 hover:bg-black/5 dark:hover:bg-white/10 text-xs font-medium cursor-pointer transition"
+                        >
+                          <Search size={13} />
+                          <span>Search {domain}</span>
+                        </button>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-black/[0.08] dark:border-white/[0.08] text-xs">
+                        <a
+                          href={cleanUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-black/[0.05] dark:bg-white/[0.08] hover:bg-black/[0.1] font-medium transition"
+                        >
+                          <ExternalLink size={12} />
+                          <span>Open in New Tab</span>
+                        </a>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            clearManualDirectMode();
+                            if (viewMode === 'direct') setViewMode('proxy');
+                            setProxyError(null);
+                            handleReload();
+                          }}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-black/[0.05] dark:bg-white/[0.08] hover:bg-black/[0.1] font-medium cursor-pointer transition"
+                        >
+                          <RotateCw size={12} />
+                          <span>Retry Proxy</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onNavigate('chrome://settings/proxy', 'Proxy Settings')}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-black/[0.05] dark:bg-white/[0.08] hover:bg-black/[0.1] font-medium cursor-pointer transition"
+                        >
+                          <Settings size={12} />
+                          <span>Browser Settings</span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </>
             )}
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* VIEW MODE 2: SOURCE CODE VIEWER */}
       {viewMode === 'source' && (

@@ -6,10 +6,49 @@
 import { buildStealthApiUrl, mapApiPathToStealthPath } from './stealthTransport';
 
 const BACKEND_STORAGE_KEY = 'win11_backend_url_v1';
+const DIRECT_MODE_STORAGE_KEY = 'win11_browser_direct_mode_v1';
 export type BackendConnectionState = 'ready' | 'waking' | 'unavailable';
 
-let runtimeBackendUnavailable = false;
-let backendConnectionState: BackendConnectionState = 'ready';
+function readDirectModePreference(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    if (window.localStorage?.getItem(DIRECT_MODE_STORAGE_KEY) === '1') return true;
+  } catch {
+    // ignore restricted storage
+  }
+  try {
+    if (window.sessionStorage?.getItem(DIRECT_MODE_STORAGE_KEY) === '1') return true;
+  } catch {
+    // ignore restricted storage
+  }
+  return false;
+}
+
+function writeDirectModePreference(enabled: boolean): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (enabled) {
+      window.localStorage?.setItem(DIRECT_MODE_STORAGE_KEY, '1');
+    } else {
+      window.localStorage?.removeItem(DIRECT_MODE_STORAGE_KEY);
+    }
+  } catch {
+    // ignore restricted storage
+  }
+  try {
+    if (enabled) {
+      window.sessionStorage?.setItem(DIRECT_MODE_STORAGE_KEY, '1');
+    } else {
+      window.sessionStorage?.removeItem(DIRECT_MODE_STORAGE_KEY);
+    }
+  } catch {
+    // ignore restricted storage
+  }
+}
+
+let manualDirectMode = readDirectModePreference();
+let runtimeBackendUnavailable = manualDirectMode;
+let backendConnectionState: BackendConnectionState = manualDirectMode ? 'unavailable' : 'ready';
 const backendAvailabilityListeners = new Set<() => void>();
 
 function notifyBackendAvailabilityChange(): void {
@@ -29,11 +68,40 @@ export function subscribeBackendAvailability(listener: () => void): () => void {
   };
 }
 
+export function isManualDirectMode(): boolean {
+  return manualDirectMode;
+}
+
+export function markManualDirectMode(): void {
+  const alreadyActive =
+    manualDirectMode && runtimeBackendUnavailable && backendConnectionState === 'unavailable';
+  manualDirectMode = true;
+  writeDirectModePreference(true);
+  runtimeBackendUnavailable = true;
+  backendConnectionState = 'unavailable';
+  if (!alreadyActive) {
+    notifyBackendAvailabilityChange();
+  }
+}
+
+export function clearManualDirectMode(): void {
+  const alreadyClear =
+    !manualDirectMode && !runtimeBackendUnavailable && backendConnectionState === 'ready';
+  manualDirectMode = false;
+  writeDirectModePreference(false);
+  runtimeBackendUnavailable = false;
+  backendConnectionState = 'ready';
+  if (!alreadyClear) {
+    notifyBackendAvailabilityChange();
+  }
+}
+
 export function getBackendConnectionState(): BackendConnectionState {
   return backendConnectionState;
 }
 
 export function setBackendConnectionState(next: BackendConnectionState): void {
+  if (manualDirectMode && next !== 'unavailable') return;
   const nextUnavailable = next === 'unavailable';
   if (backendConnectionState === next && runtimeBackendUnavailable === nextUnavailable) return;
   backendConnectionState = next;
@@ -49,6 +117,7 @@ export function markRuntimeBackendUnavailable(): void {
 }
 
 export function resetRuntimeBackendUnavailable(): void {
+  if (manualDirectMode) return;
   if (!runtimeBackendUnavailable && backendConnectionState === 'ready') return;
   runtimeBackendUnavailable = false;
   backendConnectionState = 'ready';
@@ -259,6 +328,17 @@ export function getProxyFrameTargetOrigin(hostname?: string): string {
 }
 
 /**
+ * Returns true if the current deployment has a proxy backend available to connect to
+ * (either a same-origin Node server like Cloud Run/Render/localhost or a configured
+ * companion backend on static hosting), unless `?staticMode=1` explicitly disabled it.
+ */
+export function canUseProxyBackend(hostname?: string): boolean {
+  if (isExplicitStaticModeQuery()) return false;
+  if (!isStaticHostingHostname(hostname)) return true;
+  return Boolean(getConfiguredBackendBaseUrl(hostname));
+}
+
+/**
  * Returns true if the page was explicitly launched with `?staticMode=1`.
  */
 export function isExplicitStaticModeQuery(): boolean {
@@ -311,15 +391,24 @@ export function decideBackendProbeTransition(
     };
   }
 
+  const hasMoreAttempts = attemptIndex + 1 < Math.max(1, maxWakeAttempts);
+
   if (!hasRemoteBackend) {
+    const nextBlocked = probe.blockedOrOffline ? consecutiveBlockedCount + 1 : consecutiveBlockedCount;
+    if (hasMoreAttempts && nextBlocked < 2) {
+      return {
+        nextState: 'waking',
+        shouldContinueWaking: true,
+        nextConsecutiveBlockedCount: nextBlocked,
+      };
+    }
     return {
       nextState: 'unavailable',
       shouldContinueWaking: false,
-      nextConsecutiveBlockedCount: consecutiveBlockedCount + 1,
+      nextConsecutiveBlockedCount: nextBlocked || consecutiveBlockedCount + 1,
     };
   }
 
-  const hasMoreAttempts = attemptIndex + 1 < Math.max(1, maxWakeAttempts);
   if (probe.blockedOrOffline) {
     const nextBlocked = consecutiveBlockedCount + 1;
     // Require 2 consecutive fast hard blocks (or wake exhaustion) before dropping real proxy mode
@@ -384,13 +473,32 @@ export interface ProxyHandshakeFallbackInput {
 /**
  * Returns true when a proxied iframe finished firing `onLoad` (which Chromium fires
  * even for network error pages or administrator/school block interstitials) without
- * ever completing the trusted page-ready handshake.
+ * ever completing the trusted page-ready handshake — while NOT interfering while the
+ * proxy backend is still waking up from a cold start.
  */
 export function shouldTriggerProxyHandshakeFallback(
   input: ProxyHandshakeFallbackInput
 ): boolean {
   if (input.staticNoBackend || !input.isProxyFrame) return false;
+  if (input.backendConnState === 'waking') return false;
   if (!input.iframeLoaded || input.bridgeReadyReceived) return false;
+  return true;
+}
+
+export interface ProxyRecoveryOverlayInput {
+  staticNoBackend: boolean;
+  isProxyFrame: boolean;
+  proxyError: boolean;
+  bridgeReadyReceived: boolean;
+}
+
+/**
+ * Returns true when a proxied iframe hit an error or failed the page-ready handshake,
+ * so the browser renders a full-height Recovery Panel instead of a blank white iframe.
+ */
+export function shouldShowProxyRecoveryOverlay(input: ProxyRecoveryOverlayInput): boolean {
+  if (input.staticNoBackend || !input.isProxyFrame) return false;
+  if (!input.proxyError || input.bridgeReadyReceived) return false;
   return true;
 }
 
@@ -399,6 +507,7 @@ let keepAliveIntervalId: number | null = null;
 const RENDER_KEEP_ALIVE_INTERVAL_MS = 9 * 60 * 1000;
 
 function pingCompanionBackendOnce(backend: string, timeoutMs: number): Promise<boolean> {
+  if (isManualDirectMode()) return Promise.resolve(false);
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), timeoutMs);
   return fetch(`${backend}/s/cfg`, {
@@ -408,7 +517,9 @@ function pingCompanionBackendOnce(backend: string, timeoutMs: number): Promise<b
   })
     .then((res) => {
       if (res.ok && (res.headers.get('content-type') || '').includes('application/json')) {
-        resetRuntimeBackendUnavailable();
+        if (!isManualDirectMode()) {
+          resetRuntimeBackendUnavailable();
+        }
         return true;
       }
       return false;
@@ -425,15 +536,24 @@ function pingCompanionBackendOnce(backend: string, timeoutMs: number): Promise<b
  * waking up before the user even opens Chrome, and keeps it warm while the tab stays visible.
  */
 export function warmupCompanionBackend(): void {
-  if (typeof window === 'undefined' || isExplicitStaticModeQuery()) return;
+  if (typeof window === 'undefined' || isExplicitStaticModeQuery() || isManualDirectMode()) return;
   const backend = getConfiguredBackendBaseUrl();
   if (!backend || warmupTriggeredForBase === backend) return;
   warmupTriggeredForBase = backend;
   try {
     void pingCompanionBackendOnce(backend, 45000).then((ok) => {
-      if (!ok && getConfiguredBackendBaseUrl() === backend && getBackendConnectionState() !== 'ready') {
+      if (
+        !ok &&
+        !isManualDirectMode() &&
+        getConfiguredBackendBaseUrl() === backend &&
+        getBackendConnectionState() !== 'ready'
+      ) {
         window.setTimeout(() => {
-          if (getConfiguredBackendBaseUrl() === backend && getBackendConnectionState() !== 'ready') {
+          if (
+            !isManualDirectMode() &&
+            getConfiguredBackendBaseUrl() === backend &&
+            getBackendConnectionState() !== 'ready'
+          ) {
             void pingCompanionBackendOnce(backend, 30000);
           }
         }, 3000);
@@ -443,7 +563,7 @@ export function warmupCompanionBackend(): void {
       window.clearInterval(keepAliveIntervalId);
     }
     keepAliveIntervalId = window.setInterval(() => {
-      if (isExplicitStaticModeQuery()) return;
+      if (isExplicitStaticModeQuery() || isManualDirectMode()) return;
       if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
       const activeBackend = getConfiguredBackendBaseUrl();
       if (!activeBackend) return;
@@ -475,6 +595,8 @@ export function isTrustedProxyMessageOrigin(origin: string, hostname?: string): 
 export function saveConfiguredBackendBaseUrl(raw: string): string {
   const normalized = normalizeBackendBaseUrl(raw);
   if (normalized) {
+    manualDirectMode = false;
+    writeDirectModePreference(false);
     runtimeBackendUnavailable = false;
     backendConnectionState = 'ready';
     warmupTriggeredForBase = '';
@@ -518,7 +640,7 @@ export function isStaticHostingWithoutBackend(
   backendOverride?: string
 ): boolean {
   if (hostname === undefined && backendOverride === undefined) {
-    if (runtimeBackendUnavailable) return true;
+    if (manualDirectMode || runtimeBackendUnavailable) return true;
     try {
       if (
         typeof window !== 'undefined' &&

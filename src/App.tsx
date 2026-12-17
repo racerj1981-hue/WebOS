@@ -99,7 +99,10 @@ import { isImageFileName, resolveRunCommand } from './utils/win11AppsLogic';
 import { detectActiveMediaSession, stepMagnifierZoom } from './utils/win11PowerFeatures';
 import { warmupCompanionBackend } from './utils/githubHosting';
 import {
+  SETTINGS_STORAGE_KEY,
+  hasSynchronouslySavedSettings,
   loadSavedSystemSettings,
+  loadSavedSystemSettingsFromIndexedDb,
   resetSystemSettingsToDefault,
   sanitizeWallpaperUrl,
   saveSystemSettings,
@@ -112,7 +115,9 @@ export default function App() {
     warmupCompanionBackend();
   }, []);
 
-  // System Settings with immediate LocalStorage persistence
+  // System Settings with resilient LocalStorage + IndexedDB + session fallback persistence
+  const hadSyncSavedSettingsRef = useRef<boolean>(hasSynchronouslySavedSettings());
+  const userModifiedSettingsRef = useRef<boolean>(false);
   const [settings, setSettings] = useState<SystemSettings>(() => loadSavedSystemSettings());
   const latestSettingsRef = useRef<SystemSettings>(settings);
   latestSettingsRef.current = settings;
@@ -129,19 +134,59 @@ export default function App() {
   const closingTimersRef = useRef<Map<string, number>>(new Map());
   const windowSeqRef = useRef<number>(0);
 
+  // Hydrate settings from IndexedDB backup when localStorage was empty, cleared, or quota-stripped
   useEffect(() => {
-    saveSystemSettings(settings);
+    let cancelled = false;
+    void loadSavedSystemSettingsFromIndexedDb().then((idbSettings) => {
+      if (cancelled || !idbSettings || userModifiedSettingsRef.current) return;
+      if (!hadSyncSavedSettingsRef.current) {
+        latestSettingsRef.current = idbSettings;
+        setSettings(idbSettings);
+        saveSystemSettings(idbSettings);
+      } else if (
+        idbSettings.wallpaper.startsWith('data:') &&
+        !latestSettingsRef.current.wallpaper.startsWith('data:')
+      ) {
+        // Restore high-res custom wallpaper stored in IndexedDB when localStorage kept compact copy
+        setSettings((prev) => {
+          if (userModifiedSettingsRef.current) return prev;
+          const next = { ...prev, wallpaper: idbSettings.wallpaper };
+          latestSettingsRef.current = next;
+          return next;
+        });
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (userModifiedSettingsRef.current || hadSyncSavedSettingsRef.current) {
+      saveSystemSettings(settings);
+    }
   }, [settings]);
 
   useEffect(() => {
     const flushSettings = () => {
-      saveSystemSettings(latestSettingsRef.current);
+      if (userModifiedSettingsRef.current || hadSyncSavedSettingsRef.current) {
+        saveSystemSettings(latestSettingsRef.current);
+      }
+    };
+    const onStorageSync = (ev: StorageEvent) => {
+      if (ev.key === SETTINGS_STORAGE_KEY && ev.newValue) {
+        const synced = loadSavedSystemSettings();
+        latestSettingsRef.current = synced;
+        setSettings(synced);
+      }
     };
     window.addEventListener('beforeunload', flushSettings);
     window.addEventListener('pagehide', flushSettings);
+    window.addEventListener('storage', onStorageSync);
     return () => {
       window.removeEventListener('beforeunload', flushSettings);
       window.removeEventListener('pagehide', flushSettings);
+      window.removeEventListener('storage', onStorageSync);
       if (osdTimerRef.current) window.clearTimeout(osdTimerRef.current);
       closingTimersRef.current.forEach((timerId) => window.clearTimeout(timerId));
       closingTimersRef.current.clear();
@@ -234,6 +279,7 @@ export default function App() {
           ? { ...(prev.bluetoothDevices || {}), ...normalizedNewSettings.bluetoothDevices }
           : prev.bluetoothDevices,
       };
+      userModifiedSettingsRef.current = true;
       latestSettingsRef.current = updated;
       saveSystemSettings(updated);
       return updated;
@@ -241,6 +287,7 @@ export default function App() {
   }, [showOsd]);
 
   const resetAllSettings = useCallback(() => {
+    userModifiedSettingsRef.current = true;
     const defaults = resetSystemSettingsToDefault();
     latestSettingsRef.current = defaults;
     setSettings(defaults);

@@ -14,9 +14,9 @@ import {
   RotateCw,
 } from 'lucide-react';
 import {
+  canUseProxyBackend,
+  clearManualDirectMode,
   extractYouTubeVideoId,
-  getConfiguredBackendBaseUrl,
-  resetRuntimeBackendUnavailable,
 } from '../../../utils/githubHosting';
 import {
   fetchServerlessYouTubeVideos,
@@ -70,7 +70,7 @@ export const StaticYouTubeView: React.FC<StaticYouTubeViewProps> = ({
   const [reloadTick, setReloadTick] = useState<number>(0);
   const [useNoCookie, setUseNoCookie] = useState<boolean>(false);
 
-  const hasConfiguredBackend = Boolean(getConfiguredBackendBaseUrl());
+  const hasConfiguredBackend = canUseProxyBackend();
 
   useEffect(() => {
     setActiveVideoId(initialVideoId);
@@ -226,7 +226,7 @@ export const StaticYouTubeView: React.FC<StaticYouTubeViewProps> = ({
           {hasConfiguredBackend && (
             <button
               type="button"
-              onClick={() => resetRuntimeBackendUnavailable()}
+              onClick={() => clearManualDirectMode()}
               className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border cursor-pointer transition ${
                 isDark
                   ? 'border-white/[0.14] hover:bg-white/[0.08] text-[#aaa]'

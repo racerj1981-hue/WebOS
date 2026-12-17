@@ -133,13 +133,16 @@ import {
   type DeviceEmulationId,
 } from '../../utils/linwizeFeatures';
 import {
+  clearManualDirectMode,
   decideBackendProbeTransition,
   getBackendConnectionState,
   getConfiguredBackendBaseUrl,
   getProxyFrameTargetOrigin,
   isExplicitStaticModeQuery,
+  isManualDirectMode,
   isStaticHostingWithoutBackend,
   isTrustedProxyMessageOrigin,
+  markManualDirectMode,
   markRuntimeBackendUnavailable,
   resetRuntimeBackendUnavailable,
   resolveBackendUrl,
@@ -818,8 +821,19 @@ export const BrowserApp: React.FC<{
       const prevState = prevBackendConnStateRef.current;
       prevBackendConnStateRef.current = nextState;
       setBackendStatusTick((t) => t + 1);
-      // When the live proxy server comes back online, upgrade any fallback search/wiki tabs to real web tabs
+      // When the live proxy server comes back online, restore Direct-mode tabs to Proxy and upgrade fallback search/wiki tabs
       if (nextState === 'ready' && prevState !== 'ready' && !isStaticHostingWithoutBackend()) {
+        setViewModes((prev) => {
+          let changed = false;
+          const next: Record<string, WebReaderViewMode> = { ...prev };
+          for (const [tabId, mode] of Object.entries(prev)) {
+            if (mode === 'direct') {
+              next[tabId] = 'proxy';
+              changed = true;
+            }
+          }
+          return changed ? next : prev;
+        });
         setTabs((prev) => {
           const upgraded = upgradeFallbackTabsForLiveProxy(prev);
           return upgraded.changed ? upgraded.tabs : prev;
@@ -837,11 +851,16 @@ export const BrowserApp: React.FC<{
   // Sync Linwize Proxy Engine v5 runtime config & patiently wake Render on GitHub Pages without dropping real Chrome mode
   const fetchLinwizeEngineConfig = async (options?: { forceProbe?: boolean; silent?: boolean }) => {
     const remoteBackend = getConfiguredBackendBaseUrl();
+    if (!options?.forceProbe && isManualDirectMode()) return;
     if (!options?.forceProbe && !remoteBackend && isStaticHostingWithoutBackend()) return;
     if (!options?.silent && !options?.forceProbe && wakeProbeInFlightRef.current) return;
 
     const applyEngineConfig = (data: any) => {
-      resetRuntimeBackendUnavailable();
+      if (options?.forceProbe && !options?.silent) {
+        clearManualDirectMode();
+      } else if (!isManualDirectMode()) {
+        resetRuntimeBackendUnavailable();
+      }
       if (typeof data.adBlockerEnabled === 'boolean') setAdBlockerEnabled(data.adBlockerEnabled);
       if (typeof data.blockedCount === 'number') setBlockedAdsCount(data.blockedCount);
       if (Array.isArray(data.recentBlockedDomains)) setRecentBlockedDomains(data.recentBlockedDomains);
@@ -917,7 +936,7 @@ export const BrowserApp: React.FC<{
       }, 2000);
     }
 
-    const wakeScheduleMs = remoteBackend ? [12000, 16000, 20000, 22000, 24000] : [3500];
+    const wakeScheduleMs = remoteBackend ? [12000, 16000, 20000, 22000, 24000] : [9000, 14000];
     if (!options?.silent) {
       wakeProbeInFlightRef.current = true;
     }
@@ -1025,11 +1044,11 @@ export const BrowserApp: React.FC<{
   }, []);
 
   // Automatic gentle background recovery: whenever the local or remote proxy server comes back online,
-  // automatically restore full proxy mode without interrupting browsing.
+  // automatically restore full proxy mode unless the user explicitly enabled Direct Mode.
   useEffect(() => {
     if (isExplicitStaticModeQuery()) return;
     const timer = window.setInterval(() => {
-      if (getBackendConnectionState() === 'unavailable') {
+      if (!isManualDirectMode() && getBackendConnectionState() === 'unavailable') {
         void fetchLinwizeEngineConfig({ forceProbe: true, silent: true });
       }
     }, 10000);
@@ -1592,7 +1611,8 @@ export const BrowserApp: React.FC<{
     }
 
     setViewModes((prev) => {
-      if (!prev[destTabId] || prev[destTabId] === 'proxy') return prev;
+      const current = prev[destTabId];
+      if (current !== 'reader' && current !== 'source') return prev;
       return { ...prev, [destTabId]: 'proxy' };
     });
 
@@ -1619,8 +1639,14 @@ export const BrowserApp: React.FC<{
   const handleBack = () => {
     if (!activeTab || activeTab.historyIndex <= 0) return;
     const stepped = stepTabHistory(activeTab, -1);
+    setViewModes((prev) => {
+      const current = prev[activeTabId];
+      if (current !== 'reader' && current !== 'source') return prev;
+      return { ...prev, [activeTabId]: 'proxy' };
+    });
+    setLoadingTabIds((prev) => (prev[activeTabId] ? { ...prev, [activeTabId]: false } : prev));
     setTabs((prev) =>
-      prev.map((t) => (t.id === activeTabId ? stepTabHistory(t, -1) : t))
+      prev.map((t) => (t.id === activeTabId ? { ...stepTabHistory(t, -1), isAudible: false } : t))
     );
     setInputUrl(stepped.type === 'home' ? '' : stepped.url);
     setHoverLinkUrl('');
@@ -1629,8 +1655,14 @@ export const BrowserApp: React.FC<{
   const handleForward = () => {
     if (!activeTab || activeTab.historyIndex >= activeTab.historyStack.length - 1) return;
     const stepped = stepTabHistory(activeTab, 1);
+    setViewModes((prev) => {
+      const current = prev[activeTabId];
+      if (current !== 'reader' && current !== 'source') return prev;
+      return { ...prev, [activeTabId]: 'proxy' };
+    });
+    setLoadingTabIds((prev) => (prev[activeTabId] ? { ...prev, [activeTabId]: false } : prev));
     setTabs((prev) =>
-      prev.map((t) => (t.id === activeTabId ? stepTabHistory(t, 1) : t))
+      prev.map((t) => (t.id === activeTabId ? { ...stepTabHistory(t, 1), isAudible: false } : t))
     );
     setInputUrl(stepped.type === 'home' ? '' : stepped.url);
     setHoverLinkUrl('');
@@ -1641,6 +1673,12 @@ export const BrowserApp: React.FC<{
     const targetUrl = activeTab.historyStack[targetIdx];
     const resolved = resolveBrowserDestination(targetUrl, undefined, searchEngine);
     if (!resolved) return;
+    setViewModes((prev) => {
+      const current = prev[activeTabId];
+      if (current !== 'reader' && current !== 'source') return prev;
+      return { ...prev, [activeTabId]: 'proxy' };
+    });
+    setLoadingTabIds((prev) => (prev[activeTabId] ? { ...prev, [activeTabId]: false } : prev));
     setTabs((prev) =>
       prev.map((t) =>
         t.id === activeTabId
@@ -1652,6 +1690,7 @@ export const BrowserApp: React.FC<{
               searchQuery: resolved.searchQuery,
               historyIndex: targetIdx,
               navVersion: (t.navVersion ?? 0) + 1,
+              isAudible: false,
             }
           : t
       )
@@ -1715,7 +1754,12 @@ export const BrowserApp: React.FC<{
         data.type === 'LINWIZE_PROXY_TITLE' ||
         data.type === 'LINWIZE_PROXY_URL_CHANGE'
       ) {
-        resetRuntimeBackendUnavailable();
+        if (!isManualDirectMode()) {
+          resetRuntimeBackendUnavailable();
+        }
+        if (data.type === 'LINWIZE_PROXY_READY' || data.type === 'LINWIZE_PROXY_TITLE') {
+          setLoadingTabIds((prev) => (prev[sourceTabId] ? { ...prev, [sourceTabId]: false } : prev));
+        }
       }
 
       if (data.type === 'LINWIZE_PROXY_NAVIGATE' && typeof data.url === 'string') {
@@ -3763,8 +3807,23 @@ export const BrowserApp: React.FC<{
                     />
                   </div>
 
-                  {/* Universal Site Render Engine Switcher (shown when non-default engine or menu open) */}
-                  {isProxiedSite && (activeViewMode !== 'proxy' || showEngineMenu) && (
+                  {/* Universal Site Render Engine Switcher (always accessible on web tabs and Direct Mode fallback tabs) */}
+                  {(isProxiedSite ||
+                    (isStaticHostingWithoutBackend() &&
+                      (activeTab.type === 'search' || activeTab.type === 'wiki'))) && (() => {
+                    const effectiveDirectBadge =
+                      isManualDirectMode() ||
+                      activeViewMode === 'direct' ||
+                      (isStaticHostingWithoutBackend() && activeViewMode === 'proxy');
+                    const badgeLabel = effectiveDirectBadge
+                      ? 'Direct'
+                      : activeViewMode !== 'proxy'
+                      ? BROWSER_RENDER_ENGINES.find((e) => e.id === activeViewMode)?.shortLabel
+                      : '';
+                    const availableEngines = isProxiedSite
+                      ? BROWSER_RENDER_ENGINES
+                      : BROWSER_RENDER_ENGINES.filter((e) => e.id === 'proxy' || e.id === 'direct');
+                    return (
                     <div className="relative shrink-0">
                       <button
                         type="button"
@@ -3776,18 +3835,16 @@ export const BrowserApp: React.FC<{
                           setShowEngineMenu(next);
                         }}
                         className={`rounded-full text-[11px] font-medium flex items-center gap-1 transition cursor-pointer ${
-                          activeViewMode !== 'proxy'
+                          badgeLabel
                             ? 'px-2 py-0.5 bg-[#1a73e8]/15 text-[#1a73e8] dark:text-[#8ab4f8]'
                             : 'p-1 hover:bg-black/5 dark:hover:bg-white/10 text-neutral-500 dark:text-neutral-400'
                         }`}
-                        title="Switch website compatibility engine (Proxy, Direct Frame, Mobile, Web Archive, Reader)"
+                        title="Switch website compatibility engine (Proxy, Direct Mode, Mobile, Web Archive, Reader)"
                         aria-label="Switch site render engine"
                       >
                         <Layers size={12.5} />
-                        {activeViewMode !== 'proxy' && (
-                          <span className="hidden sm:inline">
-                            {BROWSER_RENDER_ENGINES.find((e) => e.id === activeViewMode)?.shortLabel}
-                          </span>
+                        {badgeLabel && (
+                          <span className="hidden sm:inline">{badgeLabel}</span>
                         )}
                       </button>
 
@@ -3804,43 +3861,51 @@ export const BrowserApp: React.FC<{
                           <div className="px-2.5 py-1.5 flex items-center justify-between border-b border-black/[0.06] dark:border-white/[0.08] mb-0.5">
                             <span className="text-[11.5px] font-semibold">Universal Site Engine</span>
                             <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-medium">
-                              Auto-Heal Active
+                              {effectiveDirectBadge ? 'Direct Mode' : 'Proxy Ready'}
                             </span>
                           </div>
-                          {BROWSER_RENDER_ENGINES.map((eng) => {
-                            const selected = activeViewMode === eng.id;
-                            const directBlocked =
-                              eng.id === 'direct' && isDirectFrameBlockedHost(activeTab.url);
+                          {availableEngines.map((eng) => {
+                            const manualDirect = isManualDirectMode() || isStaticHostingWithoutBackend();
+                            const selected =
+                              eng.id === 'direct'
+                                ? manualDirect || activeViewMode === 'direct'
+                                : eng.id === 'proxy'
+                                ? !manualDirect && activeViewMode === 'proxy'
+                                : activeViewMode === eng.id;
                             return (
                               <button
                                 key={eng.id}
                                 type="button"
                                 data-testid={`chrome-engine-option-${eng.id}`}
                                 onClick={() => {
-                                  const safe = resolveSafeRenderEngine(activeTab.url, eng.id);
-                                  setActiveViewMode(safe.effectiveEngine);
+                                  if (eng.id === 'direct') {
+                                    markManualDirectMode();
+                                    setActiveViewMode('direct');
+                                  } else if (eng.id === 'proxy') {
+                                    clearManualDirectMode();
+                                    setActiveViewMode('proxy');
+                                    void fetchLinwizeEngineConfig({ forceProbe: true });
+                                  } else {
+                                    const safe = resolveSafeRenderEngine(activeTab.url, eng.id);
+                                    setActiveViewMode(safe.effectiveEngine);
+                                  }
                                   setShowEngineMenu(false);
                                 }}
                                 className={`w-full px-2.5 py-2 rounded-xl text-left flex items-start justify-between gap-2 transition cursor-pointer ${
                                   selected
                                     ? 'bg-[#1a73e8]/12 text-[#1a73e8] dark:text-[#8ab4f8]'
-                                    : directBlocked
-                                    ? 'opacity-70 hover:bg-black/[0.04] dark:hover:bg-white/[0.06]'
                                     : 'hover:bg-black/[0.05] dark:hover:bg-white/[0.08]'
                                 }`}
                               >
                                 <div className="min-w-0">
                                   <div className="text-xs font-semibold leading-tight flex items-center gap-1.5">
-                                    <span>{eng.label}</span>
-                                    {directBlocked && (
-                                      <span className="text-[9.5px] font-medium text-amber-600 dark:text-amber-400">
-                                        Auto-Proxy
-                                      </span>
-                                    )}
+                                    <span>
+                                      {eng.id === 'direct' ? 'Direct Mode (No Proxy)' : eng.label}
+                                    </span>
                                   </div>
                                   <div className="text-[10.5px] opacity-70 leading-snug mt-0.5">
-                                    {directBlocked
-                                      ? 'Site blocks direct framing — stays on Linwize Proxy automatically'
+                                    {eng.id === 'direct'
+                                      ? 'Client-side direct & reader view (recommended on restricted school networks)'
                                       : eng.description}
                                   </div>
                                 </div>
@@ -3873,7 +3938,8 @@ export const BrowserApp: React.FC<{
                         </div>
                       )}
                     </div>
-                  )}
+                    );
+                  })()}
 
                   {/* Chrome Live Google Translate Button + Popover (shown when active/open) */}
                   {isProxiedSite && activeViewMode === 'proxy' && (() => {
@@ -5827,6 +5893,7 @@ export const BrowserApp: React.FC<{
             if (tab.type === 'search') {
               return (
                 <GoogleSearchResults
+                  key={`${tab.id}-${reloadKeyByTab[tab.id] || 0}`}
                   query={tab.searchQuery || tab.title.replace(/\s*-\s*(Google Search|Bing|DuckDuckGo|Brave Search)$/i, '')}
                   searchEngineName={searchEngine}
                   onSearch={(q) => onNavForTab(q)}
@@ -5838,6 +5905,7 @@ export const BrowserApp: React.FC<{
             if (tab.type === 'wiki') {
               return (
                 <WikipediaViewer
+                  key={`${tab.id}-${reloadKeyByTab[tab.id] || 0}`}
                   url={tab.url}
                   onNavigate={onNavForTab}
                   isDark={isDarkTheme}

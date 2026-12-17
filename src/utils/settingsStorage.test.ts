@@ -187,3 +187,75 @@ test('resetSystemSettingsToDefault restores factory defaults and persists them a
   assert.equal(reloadedAfterReset.doNotDisturb, false);
   assert.deepEqual(reloadedAfterReset.bluetoothDevices, DEFAULT_BLUETOOTH_DEVICES);
 });
+
+test('mergeSavedSettings preserves 90% accessibility textSizeScale without clamping up to 100', () => {
+  const merged = mergeSavedSettings({ textSizeScale: 90 });
+  assert.equal(merged.textSizeScale, 90);
+  const clampedLow = mergeSavedSettings({ textSizeScale: 50 });
+  assert.equal(clampedLow.textSizeScale, 90);
+  const clampedHigh = mergeSavedSettings({ textSizeScale: 200 });
+  assert.equal(clampedHigh.textSizeScale, 150);
+});
+
+test('saveSystemSettings recovers from QuotaExceededError when an oversized inline data wallpaper exceeds localStorage quota', () => {
+  const data: Record<string, string> = {};
+  let writeAttempts = 0;
+  const quotaLimitedStorage: StorageLike = {
+    getItem(key: string) {
+      return Object.prototype.hasOwnProperty.call(data, key) ? data[key] : null;
+    },
+    setItem(key: string, value: string) {
+      writeAttempts += 1;
+      if (value.length > 50_000) {
+        const err = new Error('QuotaExceededError');
+        err.name = 'QuotaExceededError';
+        throw err;
+      }
+      data[key] = value;
+    },
+    removeItem(key: string) {
+      delete data[key];
+    },
+  };
+
+  const hugeDataWallpaper = `data:image/png;base64,${'A'.repeat(260_000)}`;
+  const ok = saveSystemSettings(
+    {
+      ...deepCloneDefaultSettings(),
+      theme: 'dark',
+      accentColor: '#D13438',
+      deviceName: 'SCHOOL-CHROMEBOOK',
+      textSizeScale: 90,
+      wallpaper: hugeDataWallpaper,
+    },
+    quotaLimitedStorage
+  );
+
+  assert.equal(ok, true);
+  assert.ok(writeAttempts >= 2, 'must retry with compact payload after QuotaExceededError');
+  const reloaded = loadSavedSystemSettings(quotaLimitedStorage);
+  assert.equal(reloaded.theme, 'dark');
+  assert.equal(reloaded.accentColor, '#D13438');
+  assert.equal(reloaded.deviceName, 'SCHOOL-CHROMEBOOK');
+  assert.equal(reloaded.textSizeScale, 90);
+  assert.equal(reloaded.wallpaper, '/assets/bloom_dark.jpg');
+});
+
+test('loadSavedSystemSettings and saveSystemSettings handle throwing SecurityError storage safely', () => {
+  const blockedStorage: StorageLike = {
+    getItem() {
+      throw new Error('SecurityError: storage denied');
+    },
+    setItem() {
+      throw new Error('SecurityError: storage denied');
+    },
+    removeItem() {
+      throw new Error('SecurityError: storage denied');
+    },
+  };
+
+  const loaded = loadSavedSystemSettings(blockedStorage);
+  assert.equal(loaded.theme, DEFAULT_SETTINGS.theme);
+  assert.equal(saveSystemSettings(loaded, blockedStorage), false);
+});
+

@@ -9,6 +9,7 @@ import {
   resolvePublicAssetUrl,
   normalizeBackendBaseUrl,
   DEFAULT_STATIC_HOST_BACKEND_URL,
+  canUseProxyBackend,
   getConfiguredBackendBaseUrl,
   isStaticHostingHostname,
   isStaticHostingWithoutBackend,
@@ -19,6 +20,10 @@ import {
   resolveFaviconUrl,
   markRuntimeBackendUnavailable,
   resetRuntimeBackendUnavailable,
+  isManualDirectMode,
+  markManualDirectMode,
+  clearManualDirectMode,
+  shouldShowProxyRecoveryOverlay,
   resolveStaticHostFrameStrategy,
   isYouTubeHost,
   isGitHubHost,
@@ -32,6 +37,7 @@ import {
   shouldTriggerProxyHandshakeFallback,
   subscribeBackendAvailability,
 } from './githubHosting';
+import { extractTopicFromUrl } from './serverlessWeb';
 import {
   resolveBrowserDestination,
   sanitizeWikipediaHtml,
@@ -385,12 +391,26 @@ test('decideBackendProbeTransition keeps GitHub Pages Chrome in real waking mode
     nextConsecutiveBlockedCount: 0,
   });
 
-  // Without a remote companion backend, a failed probe switches directly to unavailable
-  const localFail = decideBackendProbeTransition({
+  // Same-origin backend with multiple attempts gets a retry before dropping Proxy Mode
+  const localRetry = decideBackendProbeTransition({
     hasRemoteBackend: false,
     probe: { ok: false, blockedOrOffline: false, coldStartLikely: true },
     attemptIndex: 0,
-    maxWakeAttempts: 1,
+    maxWakeAttempts: 2,
+    consecutiveBlockedCount: 0,
+  });
+  assert.deepEqual(localRetry, {
+    nextState: 'waking',
+    shouldContinueWaking: true,
+    nextConsecutiveBlockedCount: 0,
+  });
+
+  // Same-origin backend falls back cleanly once all attempts are exhausted
+  const localFail = decideBackendProbeTransition({
+    hasRemoteBackend: false,
+    probe: { ok: false, blockedOrOffline: false, coldStartLikely: true },
+    attemptIndex: 1,
+    maxWakeAttempts: 2,
     consecutiveBlockedCount: 0,
   });
   assert.equal(localFail.nextState, 'unavailable');
@@ -664,7 +684,111 @@ test('shouldTriggerProxyHandshakeFallback flags proxied iframes that fired onLoa
     }),
     false
   );
+
+  // While backend is waking up, never falsely hijack the iframe with a timeout error
+  assert.equal(
+    shouldTriggerProxyHandshakeFallback({
+      staticNoBackend: false,
+      isProxyFrame: true,
+      iframeLoaded: true,
+      bridgeReadyReceived: false,
+      backendConnState: 'waking',
+    }),
+    false
+  );
 });
+
+test('markManualDirectMode locks Direct Mode against background resets until clearManualDirectMode is called', () => {
+  try {
+    clearManualDirectMode();
+    assert.equal(isManualDirectMode(), false);
+    assert.equal(getBackendConnectionState(), 'ready');
+
+    markManualDirectMode();
+    assert.equal(isManualDirectMode(), true);
+    assert.equal(isStaticHostingWithoutBackend(), true);
+    assert.equal(getBackendConnectionState(), 'unavailable');
+
+    // Background health pings must NOT kick the user back out of manual Direct Mode
+    resetRuntimeBackendUnavailable();
+    setBackendConnectionState('ready');
+    assert.equal(isManualDirectMode(), true);
+    assert.equal(isStaticHostingWithoutBackend(), true);
+    assert.equal(getBackendConnectionState(), 'unavailable');
+
+    // Explicit clear restores proxy mode cleanly
+    clearManualDirectMode();
+    assert.equal(isManualDirectMode(), false);
+    assert.equal(getBackendConnectionState(), 'ready');
+  } finally {
+    clearManualDirectMode();
+  }
+});
+
+test('shouldShowProxyRecoveryOverlay replaces blank proxied iframes only when proxyError occurred without handshake', () => {
+  assert.equal(
+    shouldShowProxyRecoveryOverlay({
+      staticNoBackend: false,
+      isProxyFrame: true,
+      proxyError: true,
+      bridgeReadyReceived: false,
+    }),
+    true
+  );
+  assert.equal(
+    shouldShowProxyRecoveryOverlay({
+      staticNoBackend: false,
+      isProxyFrame: true,
+      proxyError: false,
+      bridgeReadyReceived: false,
+    }),
+    false
+  );
+  assert.equal(
+    shouldShowProxyRecoveryOverlay({
+      staticNoBackend: false,
+      isProxyFrame: true,
+      proxyError: true,
+      bridgeReadyReceived: true,
+    }),
+    false
+  );
+  assert.equal(
+    shouldShowProxyRecoveryOverlay({
+      staticNoBackend: true,
+      isProxyFrame: true,
+      proxyError: true,
+      bridgeReadyReceived: false,
+    }),
+    false
+  );
+  assert.equal(
+    shouldShowProxyRecoveryOverlay({
+      staticNoBackend: false,
+      isProxyFrame: false,
+      proxyError: true,
+      bridgeReadyReceived: false,
+    }),
+    false
+  );
+});
+
+test('extractTopicFromUrl builds clean Wikipedia fallback search topics from domain and path', () => {
+  assert.equal(extractTopicFromUrl('https://www.nasa.gov/missions/artemis'), 'nasa missions artemis');
+  assert.equal(extractTopicFromUrl('https://www.khanacademy.org/'), 'khanacademy');
+  assert.equal(extractTopicFromUrl('https://m.bbc.com/news/world-12345'), 'bbc news world 12345');
+  assert.equal(extractTopicFromUrl('https://example.org/index.html'), 'example');
+  assert.equal(extractTopicFromUrl('not-a-valid-url'), '');
+});
+
+test('canUseProxyBackend returns true on localhost, Cloud Run, Render, and GitHub Pages with companion backend', () => {
+  assert.equal(canUseProxyBackend('localhost'), true);
+  assert.equal(canUseProxyBackend('ais-dev-xyz.run.app'), true);
+  assert.equal(canUseProxyBackend('webos-v4ud.onrender.com'), true);
+  assert.equal(canUseProxyBackend('racerj.github.io'), true);
+});
+
+
 
 
 

@@ -53,14 +53,14 @@ import {
 } from '../../../utils/chromeUpgrades';
 import { ZeroBackendAppsHub, ChromeLivePlayground } from './ZeroBackendStudio';
 import {
+  clearManualDirectMode,
   DEFAULT_STATIC_HOST_BACKEND_URL,
   getBackendConnectionState,
   getConfiguredBackendBaseUrl,
   isStaticHostingHostname,
   isStaticHostingWithoutBackend,
-  markRuntimeBackendUnavailable,
+  markManualDirectMode,
   normalizeBackendBaseUrl,
-  resetRuntimeBackendUnavailable,
   saveConfiguredBackendBaseUrl,
   subscribeBackendAvailability,
 } from '../../../utils/githubHosting';
@@ -285,7 +285,7 @@ export const ChromeInternalPages: React.FC<ChromeInternalPagesProps> = ({
       }
       if (connected) {
         saveConfiguredBackendBaseUrl(normalized);
-        resetRuntimeBackendUnavailable();
+        clearManualDirectMode();
         setBackendUrlInput(targetBase);
         setBackendTestStatus({
           kind: 'ok',
@@ -1564,7 +1564,7 @@ export const ChromeInternalPages: React.FC<ChromeInternalPagesProps> = ({
                     <button
                       type="button"
                       onClick={() => {
-                        resetRuntimeBackendUnavailable();
+                        clearManualDirectMode();
                         void testProxyBackendUrl(backendUrlInput || DEFAULT_STATIC_HOST_BACKEND_URL);
                       }}
                       className="px-3 py-1.5 rounded-[6px] border border-[#1a73e8]/35 bg-[#1a73e8]/10 text-[#1a73e8] dark:text-[#8ab4f8] font-medium cursor-pointer transition"
@@ -1575,7 +1575,7 @@ export const ChromeInternalPages: React.FC<ChromeInternalPagesProps> = ({
                     <button
                       type="button"
                       onClick={() => {
-                        markRuntimeBackendUnavailable();
+                        markManualDirectMode();
                         setBackendTestStatus({
                           kind: 'idle',
                           message: 'Switched to Chromebook Direct Mode (no proxy server required).',

@@ -16,8 +16,8 @@ import {
   ArrowUpRight,
 } from 'lucide-react';
 import {
-  getConfiguredBackendBaseUrl,
-  resetRuntimeBackendUnavailable,
+  canUseProxyBackend,
+  clearManualDirectMode,
   resolveFaviconUrl,
   toStealthFaviconUrl,
 } from '../../../utils/githubHosting';
@@ -57,7 +57,7 @@ export const ServerlessWebView: React.FC<ServerlessWebViewProps> = ({
     domain = url;
   }
 
-  const hasConfiguredBackend = Boolean(getConfiguredBackendBaseUrl());
+  const hasConfiguredBackend = canUseProxyBackend();
 
   useEffect(() => {
     let cancelled = false;
@@ -177,7 +177,7 @@ export const ServerlessWebView: React.FC<ServerlessWebViewProps> = ({
           {hasConfiguredBackend && (
             <button
               type="button"
-              onClick={() => resetRuntimeBackendUnavailable()}
+              onClick={() => clearManualDirectMode()}
               className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#1a73e8]/12 text-[#1a73e8] dark:text-[#8ab4f8] hover:bg-[#1a73e8]/20 font-medium cursor-pointer transition"
             >
               <Zap size={11} />
