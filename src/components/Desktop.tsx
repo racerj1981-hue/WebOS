@@ -1440,9 +1440,9 @@ export const Desktop: React.FC<DesktopProps> = ({
                 {showShortcutArrow && (
                   <span
                     data-shortcut-arrow="true"
-                    className="absolute bottom-0 left-0 pointer-events-none drop-shadow-[0_1px_1.5px_rgba(0,0,0,0.34)]"
+                    className="absolute bottom-[1px] left-[1px] pointer-events-none drop-shadow-[0_1px_2px_rgba(0,0,0,0.38)]"
                   >
-                    <WindowsShortcutArrowBadge size={Math.max(9, shortcutArrowSize - 2)} />
+                    <WindowsShortcutArrowBadge size={Math.max(10, shortcutArrowSize - 2)} />
                   </span>
                 )}
               </div>
@@ -1829,7 +1829,7 @@ export const Desktop: React.FC<DesktopProps> = ({
           data-desktop-context-menu="true"
           onClick={(e) => e.stopPropagation()}
           onMouseLeave={() => setActiveDesktopSubmenu(null)}
-          className="fixed w-[236px] p-1 rounded-[8px] border border-black/[0.085] dark:border-white/[0.10] win11-acrylic shadow-[0_18px_42px_rgba(0,0,0,0.20),0_2px_8px_rgba(0,0,0,0.08)] dark:shadow-[0_22px_50px_rgba(0,0,0,0.62)] z-50 text-[12.5px] flex flex-col gap-0.5 win11-menu-pop text-neutral-900 dark:text-neutral-100"
+          className="fixed w-[238px] p-1 rounded-[8px] border border-black/[0.10] dark:border-white/[0.11] win11-context-surface shadow-[0_18px_42px_rgba(0,0,0,0.20),0_2px_8px_rgba(0,0,0,0.09)] dark:shadow-[0_22px_50px_rgba(0,0,0,0.64)] z-50 text-[12.5px] flex flex-col gap-0.5 win11-menu-pop text-neutral-900 dark:text-neutral-100"
           style={{
             top: Math.min(contextMenu.y, window.innerHeight - 280),
             left: Math.min(contextMenu.x, window.innerWidth - 252),
@@ -1858,7 +1858,7 @@ export const Desktop: React.FC<DesktopProps> = ({
               <div
                 className={`absolute top-0 ${
                   contextMenu.x > window.innerWidth - 440 ? 'right-full mr-1' : 'left-full ml-1'
-                } w-52 p-1 rounded-[8px] border border-black/[0.085] dark:border-white/[0.10] win11-acrylic shadow-[0_16px_38px_rgba(0,0,0,0.20)] dark:shadow-[0_18px_42px_rgba(0,0,0,0.60)] flex flex-col gap-0.5 z-50 win11-menu-pop`}
+                } w-52 p-1 rounded-[8px] border border-black/[0.10] dark:border-white/[0.11] win11-context-surface shadow-[0_16px_38px_rgba(0,0,0,0.20)] dark:shadow-[0_18px_42px_rgba(0,0,0,0.62)] flex flex-col gap-0.5 z-50 win11-menu-pop`}
               >
                 {(['large', 'medium', 'small'] as const).map((sz) => (
                   <button
@@ -1957,7 +1957,7 @@ export const Desktop: React.FC<DesktopProps> = ({
               <div
                 className={`absolute top-0 ${
                   contextMenu.x > window.innerWidth - 440 ? 'right-full mr-1' : 'left-full ml-1'
-                } w-44 p-1 rounded-[8px] border border-black/[0.085] dark:border-white/[0.10] win11-acrylic shadow-[0_16px_38px_rgba(0,0,0,0.20)] dark:shadow-[0_18px_42px_rgba(0,0,0,0.60)] flex flex-col gap-0.5 z-50 win11-menu-pop`}
+                } w-44 p-1 rounded-[8px] border border-black/[0.10] dark:border-white/[0.11] win11-context-surface shadow-[0_16px_38px_rgba(0,0,0,0.20)] dark:shadow-[0_18px_42px_rgba(0,0,0,0.62)] flex flex-col gap-0.5 z-50 win11-menu-pop`}
               >
                 <button
                   type="button"
@@ -2026,7 +2026,7 @@ export const Desktop: React.FC<DesktopProps> = ({
               <div
                 className={`absolute top-0 ${
                   contextMenu.x > window.innerWidth - 440 ? 'right-full mr-1' : 'left-full ml-1'
-                } w-48 p-1 rounded-[8px] border border-black/[0.085] dark:border-white/[0.10] win11-acrylic shadow-[0_16px_38px_rgba(0,0,0,0.20)] dark:shadow-[0_18px_42px_rgba(0,0,0,0.60)] flex flex-col gap-0.5 z-50 win11-menu-pop`}
+                } w-48 p-1 rounded-[8px] border border-black/[0.10] dark:border-white/[0.11] win11-context-surface shadow-[0_16px_38px_rgba(0,0,0,0.20)] dark:shadow-[0_18px_42px_rgba(0,0,0,0.62)] flex flex-col gap-0.5 z-50 win11-menu-pop`}
               >
                 <button
                   type="button"
@@ -2144,7 +2144,7 @@ export const Desktop: React.FC<DesktopProps> = ({
               <div
                 className={`absolute bottom-0 ${
                   contextMenu.x > window.innerWidth - 440 ? 'right-full mr-1' : 'left-full ml-1'
-                } w-52 p-1 rounded-[8px] border border-black/[0.085] dark:border-white/[0.10] win11-acrylic shadow-[0_16px_38px_rgba(0,0,0,0.20)] dark:shadow-[0_18px_42px_rgba(0,0,0,0.60)] flex flex-col gap-0.5 z-50 win11-menu-pop`}
+                } w-52 p-1 rounded-[8px] border border-black/[0.10] dark:border-white/[0.11] win11-context-surface shadow-[0_16px_38px_rgba(0,0,0,0.20)] dark:shadow-[0_18px_42px_rgba(0,0,0,0.62)] flex flex-col gap-0.5 z-50 win11-menu-pop`}
               >
                 <button
                   type="button"
@@ -2207,7 +2207,7 @@ export const Desktop: React.FC<DesktopProps> = ({
           data-shortcut-context-menu="true"
           onClick={(e) => e.stopPropagation()}
           onPointerDown={(e) => e.stopPropagation()}
-          className="fixed w-56 p-1 rounded-[8px] border border-black/[0.085] dark:border-white/[0.10] win11-acrylic shadow-[0_16px_38px_rgba(0,0,0,0.20)] dark:shadow-[0_18px_44px_rgba(0,0,0,0.62)] z-50 text-xs flex flex-col gap-0.5 win11-menu-pop text-neutral-900 dark:text-neutral-100"
+          className="fixed w-56 p-1 rounded-[8px] border border-black/[0.10] dark:border-white/[0.11] win11-context-surface shadow-[0_16px_38px_rgba(0,0,0,0.20)] dark:shadow-[0_18px_44px_rgba(0,0,0,0.64)] z-50 text-xs flex flex-col gap-0.5 win11-menu-pop text-neutral-900 dark:text-neutral-100"
           style={{
             top: Math.min(shortcutContextMenu.y, window.innerHeight - 260),
             left: Math.min(shortcutContextMenu.x, window.innerWidth - 240),

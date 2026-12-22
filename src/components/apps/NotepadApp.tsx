@@ -450,12 +450,12 @@ export const NotepadApp: React.FC<NotepadAppProps> = ({
       onKeyDown={handleEditorShortcut}
       className={`flex flex-col h-full w-full select-none text-xs font-sans relative ${chromeBg}`}
     >
-      {/* Windows 11 24H2 Integrated Mica Titlebar + Curved Tab Strip */}
+      {/* Windows 11 24H2 Integrated Mica-Alt Titlebar + Curved Tab Strip */}
       <div
         data-testid="notepad-tab-strip"
         onPointerDown={startWindowDrag}
         onDoubleClick={toggleMaximize}
-        className={`flex items-end pl-2.5 pr-[144px] pt-1.5 gap-1 relative ${chromeBg} h-[38px] shrink-0`}
+        className={`flex items-end pl-2.5 pr-[144px] pt-1.5 gap-1 relative win11-mica-alt h-[38px] shrink-0`}
       >
         <div className="pointer-events-none absolute inset-x-0 bottom-0 h-px bg-black/[0.06] dark:bg-white/[0.06]" />
         <div className="flex items-center pb-1.5 pr-1 shrink-0 pointer-events-none">
@@ -558,7 +558,7 @@ export const NotepadApp: React.FC<NotepadAppProps> = ({
             </button>
             {openMenu === 'file' && (
               <div
-                className={`absolute left-0 top-8 w-56 p-1 rounded-[8px] border win11-acrylic shadow-2xl flex flex-col gap-0.5 win11-menu-pop ${menuPanelBg}`}
+                className={`absolute left-0 top-8 w-56 p-1 rounded-[8px] border win11-context-surface shadow-2xl flex flex-col gap-0.5 win11-menu-pop ${menuPanelBg}`}
               >
                 <button
                   type="button"
@@ -631,7 +631,7 @@ export const NotepadApp: React.FC<NotepadAppProps> = ({
             </button>
             {openMenu === 'edit' && (
               <div
-                className={`absolute left-0 top-8 w-56 p-1 rounded-[8px] border win11-acrylic shadow-2xl flex flex-col gap-0.5 win11-menu-pop ${menuPanelBg}`}
+                className={`absolute left-0 top-8 w-56 p-1 rounded-[8px] border win11-context-surface shadow-2xl flex flex-col gap-0.5 win11-menu-pop ${menuPanelBg}`}
               >
                 <button
                   type="button"
@@ -731,7 +731,7 @@ export const NotepadApp: React.FC<NotepadAppProps> = ({
             </button>
             {openMenu === 'view' && (
               <div
-                className={`absolute left-0 top-8 w-56 p-1 rounded-[8px] border win11-acrylic shadow-2xl flex flex-col gap-0.5 win11-menu-pop ${menuPanelBg}`}
+                className={`absolute left-0 top-8 w-56 p-1 rounded-[8px] border win11-context-surface shadow-2xl flex flex-col gap-0.5 win11-menu-pop ${menuPanelBg}`}
               >
                 <button
                   type="button"

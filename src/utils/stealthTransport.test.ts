@@ -53,8 +53,10 @@ test('decodeStealthProxyUrl rejects invalid tokens and non-http/https schemes', 
 
 test('mapApiPathToStealthPath rewrites /api routes to neutral /s aliases and preserves queries', () => {
   assert.equal(mapApiPathToStealthPath('/api/search?q=win11&page=1'), '/s/q?q=win11&page=1');
+  assert.equal(mapApiPathToStealthPath('/api/yt-stream?v=dQw4w9WgXcQ'), '/s/vinfo?v=dQw4w9WgXcQ');
   assert.equal(mapApiPathToStealthPath('/api/yt-video?v=dQw4w9WgXcQ'), '/s/vplay?v=dQw4w9WgXcQ');
   assert.equal(mapApiPathToStealthPath('/api/yt-video-info?v=dQw4w9WgXcQ'), '/s/vmeta?v=dQw4w9WgXcQ');
+  assert.equal(mapApiPathToStealthPath('/api/yt-shorts-feed?page=0'), '/s/yts?page=0');
   assert.equal(mapApiPathToStealthPath('/api/linwize-config'), '/s/cfg');
   assert.equal(mapApiPathToStealthPath('/api/favicon?domain=youtube.com'), '/s/icon?domain=youtube.com');
 

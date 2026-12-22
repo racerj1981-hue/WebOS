@@ -87,34 +87,34 @@ export function resolveDwmWindowChrome(
   if (isActive) {
     if (isDark) {
       return {
-        borderColor: accentBorder ? normalizedAccent : 'rgba(255, 255, 255, 0.145)',
-        innerHighlight: 'inset 0 1px 0 rgba(255, 255, 255, 0.085), inset 0 0 0 1px rgba(255, 255, 255, 0.03)',
+        borderColor: accentBorder ? normalizedAccent : 'rgba(255, 255, 255, 0.165)',
+        innerHighlight: 'inset 0 1px 0 rgba(255, 255, 255, 0.09), inset 0 0 0 1px rgba(255, 255, 255, 0.035)',
         boxShadow:
-          '0 32px 68px -12px rgba(0, 0, 0, 0.84), 0 8px 22px -4px rgba(0, 0, 0, 0.56), 0 2px 6px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.085)',
+          '0 32px 68px -10px rgba(0, 0, 0, 0.86), 0 10px 24px -4px rgba(0, 0, 0, 0.60), 0 2px 6px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.09)',
       };
     }
     return {
-      borderColor: accentBorder ? normalizedAccent : 'rgba(0, 0, 0, 0.165)',
-      innerHighlight: 'inset 0 1px 0 rgba(255, 255, 255, 0.72), inset 0 0 0 1px rgba(255, 255, 255, 0.25)',
+      borderColor: accentBorder ? normalizedAccent : 'rgba(0, 0, 0, 0.21)',
+      innerHighlight: 'inset 0 1px 0 rgba(255, 255, 255, 0.78), inset 0 0 0 1px rgba(255, 255, 255, 0.28)',
       boxShadow:
-        '0 30px 64px -12px rgba(0, 0, 0, 0.28), 0 8px 20px -4px rgba(0, 0, 0, 0.13), 0 2px 6px rgba(0, 0, 0, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.72)',
+        '0 30px 64px -10px rgba(0, 0, 0, 0.30), 0 10px 22px -4px rgba(0, 0, 0, 0.16), 0 2px 6px rgba(0, 0, 0, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.78)',
     };
   }
 
   // Inactive Windows 11 DWM windows have noticeably softer, flatter ambient shadow
   if (isDark) {
     return {
-      borderColor: 'rgba(255, 255, 255, 0.085)',
+      borderColor: 'rgba(255, 255, 255, 0.095)',
       innerHighlight: 'inset 0 1px 0 rgba(255, 255, 255, 0.04)',
       boxShadow:
-        '0 14px 30px -8px rgba(0, 0, 0, 0.54), 0 3px 10px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.04)',
+        '0 14px 30px -8px rgba(0, 0, 0, 0.56), 0 3px 10px rgba(0, 0, 0, 0.30), inset 0 1px 0 rgba(255, 255, 255, 0.04)',
     };
   }
   return {
-    borderColor: 'rgba(0, 0, 0, 0.11)',
-    innerHighlight: 'inset 0 1px 0 rgba(255, 255, 255, 0.5)',
+    borderColor: 'rgba(0, 0, 0, 0.135)',
+    innerHighlight: 'inset 0 1px 0 rgba(255, 255, 255, 0.55)',
     boxShadow:
-      '0 14px 28px -8px rgba(0, 0, 0, 0.15), 0 3px 9px rgba(0, 0, 0, 0.07), inset 0 1px 0 rgba(255, 255, 255, 0.5)',
+      '0 14px 28px -8px rgba(0, 0, 0, 0.16), 0 3px 9px rgba(0, 0, 0, 0.09), inset 0 1px 0 rgba(255, 255, 255, 0.55)',
   };
 }
 

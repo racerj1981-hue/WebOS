@@ -37,7 +37,11 @@ import {
   shouldTriggerProxyHandshakeFallback,
   subscribeBackendAvailability,
 } from './githubHosting';
-import { extractTopicFromUrl } from './serverlessWeb';
+import {
+  canUseSameOriginStealthReader,
+  extractTopicFromUrl,
+  mapServerReaderPayloadToWebPage,
+} from './serverlessWeb';
 import {
   resolveBrowserDestination,
   sanitizeWikipediaHtml,
@@ -229,7 +233,9 @@ test('sanitizeWikipediaHtml uses direct HTTPS Wikimedia URLs in static GitHub Pa
   assert.ok(staticOut.includes('data-wikilink="Windows_11"'));
 
   const proxiedOut = sanitizeWikipediaHtml(raw, true);
-  assert.ok(proxiedOut.includes('/proxy/https/upload.wikimedia.org/'));
+  assert.ok(!proxiedOut.includes('/proxy/'), 'Proxied Wikipedia HTML must use stealth /c/ instead of cleartext /proxy/');
+  assert.ok(proxiedOut.includes('src="/c/'));
+  assert.ok(proxiedOut.includes('srcset="/c/'));
 });
 
 test('resolveStaticSiteAppMode and GitHub repo parser route YouTube and GitHub to interactive static views', () => {
@@ -405,16 +411,27 @@ test('decideBackendProbeTransition keeps GitHub Pages Chrome in real waking mode
     nextConsecutiveBlockedCount: 0,
   });
 
-  // Same-origin backend falls back cleanly once all attempts are exhausted
-  const localFail = decideBackendProbeTransition({
+  // Same-origin Node backend stays in real Proxy Mode across transient slow-Wi-Fi timeouts
+  const localTimeoutExhausted = decideBackendProbeTransition({
     hasRemoteBackend: false,
     probe: { ok: false, blockedOrOffline: false, coldStartLikely: true },
     attemptIndex: 1,
     maxWakeAttempts: 2,
     consecutiveBlockedCount: 0,
   });
-  assert.equal(localFail.nextState, 'unavailable');
-  assert.equal(localFail.shouldContinueWaking, false);
+  assert.equal(localTimeoutExhausted.nextState, 'ready');
+  assert.equal(localTimeoutExhausted.shouldContinueWaking, false);
+
+  // Same-origin static host with confirmed consecutive hard blocks falls back cleanly
+  const localHardBlock = decideBackendProbeTransition({
+    hasRemoteBackend: false,
+    probe: { ok: false, blockedOrOffline: true, coldStartLikely: false },
+    attemptIndex: 1,
+    maxWakeAttempts: 2,
+    consecutiveBlockedCount: 1,
+  });
+  assert.equal(localHardBlock.nextState, 'unavailable');
+  assert.equal(localHardBlock.shouldContinueWaking, false);
 });
 
 test('resolveBrowserDestination stays in real proxied web mode while Render companion backend is waking', () => {
@@ -787,6 +804,44 @@ test('canUseProxyBackend returns true on localhost, Cloud Run, Render, and GitHu
   assert.equal(canUseProxyBackend('webos-v4ud.onrender.com'), true);
   assert.equal(canUseProxyBackend('racerj.github.io'), true);
 });
+
+test('canUseSameOriginStealthReader enables Tier 0 same-origin reader on Node hosts and disables on static hosts', () => {
+  assert.equal(canUseSameOriginStealthReader('ais-pre-xyz.run.app'), true);
+  assert.equal(canUseSameOriginStealthReader('localhost'), true);
+  assert.equal(canUseSameOriginStealthReader('webos-v4ud.onrender.com'), true);
+  assert.equal(canUseSameOriginStealthReader('racerj.github.io'), false);
+  assert.equal(canUseSameOriginStealthReader('win11.pages.dev'), false);
+});
+
+test('mapServerReaderPayloadToWebPage maps server reader JSON cleanly and strips unsafe links', () => {
+  const page = mapServerReaderPayloadToWebPage(
+    {
+      title: 'Example Domain',
+      description: 'Official example page',
+      url: 'https://example.com/',
+      blocks: [
+        { type: 'h1', text: 'Example Domain' },
+        { type: 'p', text: 'This domain is for use in illustrative examples in documents.' },
+        { type: 'li', text: 'Item one' },
+      ],
+      links: [
+        { label: 'More information', url: 'https://www.iana.org/domains/example' },
+        { label: 'Bad link', url: 'javascript:alert(1)' },
+        { label: 'Local leak', url: 'http://127.0.0.1:3000/secret' },
+      ],
+    },
+    'https://example.com/'
+  );
+  assert.ok(page);
+  assert.equal(page.provider, 'server');
+  assert.equal(page.title, 'Example Domain');
+  assert.equal(page.blocks.length, 3);
+  assert.deepEqual(page.links, [
+    { label: 'More information', url: 'https://www.iana.org/domains/example' },
+  ]);
+  assert.equal(mapServerReaderPayloadToWebPage({ blocks: [] }, 'https://example.com/'), null);
+});
+
 
 
 

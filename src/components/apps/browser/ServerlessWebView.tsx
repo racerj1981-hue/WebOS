@@ -145,7 +145,7 @@ export const ServerlessWebView: React.FC<ServerlessWebViewProps> = ({
                 : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
             }`}
           >
-            Serverless Live View
+            {page?.provider === 'server' ? 'Live Reader' : 'Serverless Live View'}
           </span>
         </div>
 
@@ -318,7 +318,7 @@ export const ServerlessWebView: React.FC<ServerlessWebViewProps> = ({
                 })}
               </div>
 
-              {page?.waybackUrl && page.provider !== 'jina' && (
+              {page?.waybackUrl && page.provider !== 'jina' && page.provider !== 'server' && (
                 <div className="pt-3 flex flex-wrap gap-2">
                   <button
                     type="button"

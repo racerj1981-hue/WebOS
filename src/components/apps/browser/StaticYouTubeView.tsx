@@ -17,6 +17,9 @@ import {
   canUseProxyBackend,
   clearManualDirectMode,
   extractYouTubeVideoId,
+  isExplicitStaticModeQuery,
+  isStaticHostingHostname,
+  resolveStealthBackendUrl,
 } from '../../../utils/githubHosting';
 import {
   fetchServerlessYouTubeVideos,
@@ -69,8 +72,12 @@ export const StaticYouTubeView: React.FC<StaticYouTubeViewProps> = ({
   const [sourceKind, setSourceKind] = useState<'live' | 'fallback'>('live');
   const [reloadTick, setReloadTick] = useState<number>(0);
   const [useNoCookie, setUseNoCookie] = useState<boolean>(false);
+  const [streamAvailable, setStreamAvailable] = useState<boolean>(false);
+  const [streamProbing, setStreamProbing] = useState<boolean>(false);
+  const [playerMode, setPlayerMode] = useState<'stream' | 'embed'>('embed');
 
   const hasConfiguredBackend = canUseProxyBackend();
+  const hasSameOriginServer = !isStaticHostingHostname() && !isExplicitStaticModeQuery();
 
   useEffect(() => {
     setActiveVideoId(initialVideoId);
@@ -80,6 +87,68 @@ export const StaticYouTubeView: React.FC<StaticYouTubeViewProps> = ({
       setActiveChip('');
     }
   }, [initialVideoId, initialQuery]);
+
+  // When hosted on a same-origin Node server, probe same-origin school-safe video streaming
+  // (/s/vinfo -> /s/vplay) BEFORE mounting an external embed so videos play on school networks
+  // where youtube.com/embed is blocked.
+  useEffect(() => {
+    setStreamAvailable(false);
+    if (!activeVideoId || !hasSameOriginServer) {
+      setStreamProbing(false);
+      setPlayerMode('embed');
+      return;
+    }
+    let cancelled = false;
+    setStreamProbing(true);
+    setPlayerMode('stream');
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 5000);
+    fetch(resolveStealthBackendUrl(`/api/yt-stream?v=${encodeURIComponent(activeVideoId)}`, ''), {
+      signal: controller.signal,
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((info) => {
+        window.clearTimeout(timer);
+        if (cancelled) return;
+        setStreamProbing(false);
+        if (info?.available && !info?.isHls) {
+          setStreamAvailable(true);
+          setPlayerMode('stream');
+        } else {
+          setStreamAvailable(false);
+          setPlayerMode('embed');
+        }
+        if (info?.title) {
+          setActiveVideoMeta((prev) =>
+            prev
+              ? { ...prev, title: prev.title.startsWith('YouTube Video (') ? info.title : prev.title }
+              : {
+                  videoId: activeVideoId,
+                  title: String(info.title),
+                  channel: String(info.author || 'YouTube'),
+                  durationText: '',
+                  viewsText: '',
+                  uploadedDate: '',
+                  thumbnailUrl: `https://i.ytimg.com/vi/${activeVideoId}/hqdefault.jpg`,
+                  url: `https://www.youtube.com/watch?v=${activeVideoId}`,
+                }
+          );
+          onTitleChange?.(`${info.title} - YouTube`);
+        }
+      })
+      .catch(() => {
+        window.clearTimeout(timer);
+        if (cancelled) return;
+        setStreamProbing(false);
+        setStreamAvailable(false);
+        setPlayerMode('embed');
+      });
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [activeVideoId, hasSameOriginServer]);
 
   useEffect(() => {
     let cancelled = false;
@@ -148,6 +217,10 @@ export const StaticYouTubeView: React.FC<StaticYouTubeViewProps> = ({
   const embedUrl = activeVideoId
     ? `https://${embedHost}/embed/${activeVideoId}?autoplay=1&controls=1&rel=0&playsinline=1&fs=1&modestbranding=1`
     : '';
+  const streamUrl =
+    activeVideoId && hasSameOriginServer
+      ? resolveStealthBackendUrl(`/api/yt-video?v=${encodeURIComponent(activeVideoId)}`, '')
+      : '';
 
   return (
     <div
@@ -294,20 +367,39 @@ export const StaticYouTubeView: React.FC<StaticYouTubeViewProps> = ({
         </div>
       )}
 
-      {/* Watch View (Official YouTube Embed + Up Next Sidebar) */}
+      {/* Watch View (School-Safe Stream or Official YouTube Embed + Up Next Sidebar) */}
       {activeVideoId ? (
         <div className="flex-1 overflow-y-auto p-4 grid grid-cols-1 lg:grid-cols-3 gap-5">
           <div className="lg:col-span-2 flex flex-col gap-3">
             <div className="w-full aspect-video rounded-xl overflow-hidden bg-black shadow-md">
-              <iframe
-                key={activeVideoId}
-                src={embedUrl}
-                title={activeVideoMeta?.title || 'YouTube Video Player'}
-                className="w-full h-full border-none"
-                allow={PLAYABLE_IFRAME_ALLOW_POLICY}
-                allowFullScreen
-                referrerPolicy="strict-origin-when-cross-origin"
-              />
+              {playerMode === 'stream' && streamProbing ? (
+                <div className="w-full h-full flex flex-col items-center justify-center gap-2 text-white/80 text-xs">
+                  <Loader2 size={24} className="animate-spin text-white" />
+                  <span>Loading school-safe video stream…</span>
+                </div>
+              ) : playerMode === 'stream' && streamAvailable && streamUrl ? (
+                <video
+                  key={`stream-${activeVideoId}`}
+                  src={streamUrl}
+                  controls
+                  autoPlay
+                  playsInline
+                  className="w-full h-full bg-black"
+                  onError={() => {
+                    setStreamAvailable(false);
+                    setPlayerMode('embed');
+                  }}
+                />
+              ) : (
+                <iframe
+                  key={`embed-${activeVideoId}-${useNoCookie ? 'nc' : 'std'}`}
+                  src={embedUrl}
+                  title={activeVideoMeta?.title || 'YouTube Video Player'}
+                  className="w-full h-full border-none"
+                  allow={PLAYABLE_IFRAME_ALLOW_POLICY}
+                  referrerPolicy="strict-origin-when-cross-origin"
+                />
+              )}
             </div>
 
             <div className="flex flex-wrap items-start justify-between gap-2">
@@ -321,17 +413,37 @@ export const StaticYouTubeView: React.FC<StaticYouTubeViewProps> = ({
                   {activeVideoMeta?.uploadedDate ? ` • ${activeVideoMeta.uploadedDate}` : ''}
                 </p>
               </div>
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {streamAvailable && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setPlayerMode((prev) => (prev === 'stream' ? 'embed' : 'stream'))
+                    }
+                    className={`px-3 py-1.5 rounded-full border text-[12px] font-medium cursor-pointer transition ${
+                      playerMode === 'stream'
+                        ? 'bg-emerald-600 border-emerald-600 text-white hover:bg-emerald-700'
+                        : isDark
+                        ? 'border-white/[0.14] hover:bg-white/[0.08] text-[#e8eaed]'
+                        : 'border-black/[0.12] hover:bg-black/[0.04] text-[#0f0f0f]'
+                    }`}
+                  >
+                    {playerMode === 'stream' ? 'School-Safe Stream' : 'Use School-Safe Stream'}
+                  </button>
+                )}
                 <button
                   type="button"
-                  onClick={() => setUseNoCookie((prev) => !prev)}
+                  onClick={() => {
+                    setPlayerMode('embed');
+                    setUseNoCookie((prev) => !prev);
+                  }}
                   className={`px-3 py-1.5 rounded-full border text-[12px] font-medium cursor-pointer transition ${
                     isDark
                       ? 'border-white/[0.14] hover:bg-white/[0.08] text-[#e8eaed]'
                       : 'border-black/[0.12] hover:bg-black/[0.04] text-[#0f0f0f]'
                   }`}
                 >
-                  {useNoCookie ? 'Standard Player' : 'No-Cookie Player'}
+                  {useNoCookie ? 'Standard Embed' : 'No-Cookie Embed'}
                 </button>
                 <a
                   href={`https://www.youtube.com/watch?v=${activeVideoId}`}

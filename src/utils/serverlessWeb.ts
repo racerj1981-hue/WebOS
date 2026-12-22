@@ -3,7 +3,13 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { extractYouTubeVideoId } from './githubHosting';
+import {
+  extractYouTubeVideoId,
+  isExplicitStaticModeQuery,
+  isStaticHostingHostname,
+  resolveStealthBackendUrl,
+} from './githubHosting';
+import { encodeStealthProxyUrl } from './stealthTransport';
 
 export type ServerlessInlineToken =
   | { type: 'text'; text: string }
@@ -28,7 +34,7 @@ export interface ServerlessWebPage {
   title: string;
   url: string;
   publishedTime?: string;
-  provider: 'jina' | 'wikipedia' | 'wayback' | 'fallback';
+  provider: 'server' | 'jina' | 'wikipedia' | 'wayback' | 'fallback';
   blocks: ServerlessPageBlock[];
   links: ServerlessPageLink[];
   waybackUrl?: string;
@@ -503,10 +509,77 @@ async function fetchWithTimeout(url: string, timeoutMs = 8000): Promise<Response
   }
 }
 
+export function canUseSameOriginStealthReader(hostname?: string): boolean {
+  if (hostname !== undefined) {
+    return !isStaticHostingHostname(hostname);
+  }
+  if (typeof window === 'undefined') return false;
+  if (isExplicitStaticModeQuery()) return false;
+  return !isStaticHostingHostname();
+}
+
+export function mapServerReaderPayloadToWebPage(
+  data: any,
+  safeUrl: string
+): ServerlessWebPage | null {
+  if (!data || typeof data !== 'object' || !Array.isArray(data.blocks)) return null;
+  const blocks: ServerlessPageBlock[] = [];
+  for (const rawBlock of data.blocks) {
+    const text = String(rawBlock?.text || '').trim();
+    if (!text) continue;
+    if (rawBlock.type === 'h1') {
+      blocks.push({ type: 'h1', text });
+    } else if (rawBlock.type === 'h2') {
+      blocks.push({ type: 'h2', text });
+    } else if (rawBlock.type === 'li') {
+      blocks.push({
+        type: 'li',
+        tokens: [{ type: 'text', text }],
+        plainText: text,
+      });
+    } else {
+      blocks.push({
+        type: 'p',
+        tokens: [{ type: 'text', text }],
+        plainText: text,
+      });
+    }
+  }
+  if (blocks.length === 0) return null;
+
+  const links: ServerlessPageLink[] = [];
+  const seen = new Set<string>();
+  if (Array.isArray(data.links)) {
+    for (const lnk of data.links) {
+      const validUrl = sanitizePublicWebUrl(String(lnk?.url || ''), safeUrl);
+      const label = String(lnk?.label || '').trim();
+      if (!validUrl || !label || seen.has(validUrl)) continue;
+      seen.add(validUrl);
+      links.push({ label: label.slice(0, 120), url: validUrl });
+      if (links.length >= 24) break;
+    }
+  }
+
+  let fallbackTitle = safeUrl;
+  try {
+    fallbackTitle = new URL(safeUrl).hostname.replace(/^www\./, '');
+  } catch {}
+
+  return {
+    title: String(data.title || '').trim() || fallbackTitle,
+    url: sanitizePublicWebUrl(String(data.url || '')) || safeUrl,
+    publishedTime: String(data.description || '').trim() || 'Live Reader View',
+    provider: 'server',
+    blocks,
+    links,
+  };
+}
+
 /**
- * Fetches live YouTube trending or search videos directly from the browser using
- * CORS-enabled Piped mirrors, falling back to Jina Reader YouTube search extraction,
- * and finally curated playable embeds if all third-party APIs are firewalled.
+ * Fetches live YouTube trending or search videos.
+ * Tier 0 (on same-origin Node hosts): uses same-origin stealth `/s/vsearch` so school
+ * filters blocking Piped/YouTube/Jina never break YouTube search in Direct Mode.
+ * Tier 1/2 (static hosts): uses CORS-enabled Piped mirrors -> Jina Reader -> curated embeds.
  */
 export async function fetchServerlessYouTubeVideos(
   query?: string,
@@ -514,12 +587,58 @@ export async function fetchServerlessYouTubeVideos(
 ): Promise<{ videos: ServerlessYouTubeVideo[]; source: 'live' | 'fallback' }> {
   const cleanQuery = String(query || '').trim();
 
+  // Tier 0: Same-origin stealth video search (works on school computers even when external APIs are blocked)
+  if (canUseSameOriginStealthReader()) {
+    try {
+      const qParam = cleanQuery || 'trending videos';
+      const endpoint = resolveStealthBackendUrl(
+        `/api/yt-search?q=${encodeURIComponent(qParam)}`,
+        ''
+      );
+      const res = await fetchWithTimeout(endpoint, 4500);
+      if (res.ok) {
+        const data = await res.json();
+        const rawList = Array.isArray(data?.videos)
+          ? data.videos
+          : Array.isArray(data?.results)
+          ? data.results
+          : [];
+        const videos: ServerlessYouTubeVideo[] = [];
+        const seen = new Set<string>();
+        for (const item of rawList) {
+          const videoId = String(item?.videoId || item?.id || '').trim();
+          if (!VIDEO_ID_RE.test(videoId) || seen.has(videoId)) continue;
+          seen.add(videoId);
+          const rawThumb =
+            sanitizePublicWebUrl(String(item?.thumbnail || item?.thumbnailUrl || '')) ||
+            `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
+          videos.push({
+            videoId,
+            title: String(item?.title || `YouTube Video (${videoId})`).trim(),
+            channel: String(item?.channel || item?.author || 'YouTube').trim(),
+            durationText: String(item?.duration || item?.durationText || '').trim(),
+            viewsText: String(item?.views || item?.viewsText || '').trim(),
+            uploadedDate: String(item?.publishedTime || item?.uploadedDate || '').trim(),
+            thumbnailUrl: encodeStealthProxyUrl(rawThumb),
+            url: `https://www.youtube.com/watch?v=${videoId}`,
+          });
+          if (videos.length >= limit) break;
+        }
+        if (videos.length > 0) {
+          return { videos, source: 'live' };
+        }
+      }
+    } catch {
+      // fall through to public mirrors
+    }
+  }
+
   for (const base of PIPED_CORS_ENDPOINTS) {
     try {
       const endpoint = cleanQuery
         ? `${base}/search?q=${encodeURIComponent(cleanQuery)}&filter=videos`
         : `${base}/trending?region=US`;
-      const res = await fetchWithTimeout(endpoint, 6500);
+      const res = await fetchWithTimeout(endpoint, 4000);
       if (res.ok) {
         const data = await res.json();
         const videos = parsePipedVideoItems(data, limit);
@@ -537,7 +656,7 @@ export async function fetchServerlessYouTubeVideos(
     const ytSearchUrl = cleanQuery
       ? `https://www.youtube.com/results?search_query=${encodeURIComponent(cleanQuery)}`
       : 'https://www.youtube.com/results?search_query=trending+videos+2026';
-    const res = await fetchWithTimeout(`https://r.jina.ai/${ytSearchUrl}`, 8500);
+    const res = await fetchWithTimeout(`https://r.jina.ai/${ytSearchUrl}`, 5000);
     if (res.ok) {
       const md = await res.text();
       const videos = extractYouTubeVideosFromMarkdown(md, limit);
@@ -861,10 +980,85 @@ async function fetchWikipediaFallbackForUrl(
   }
 }
 
+async function fetchAlgoliaFallbackForUrl(
+  safeUrl: string,
+  waybackUrl?: string
+): Promise<ServerlessWebPage | null> {
+  const topic = extractTopicFromUrl(safeUrl);
+  if (!topic) return null;
+
+  let host = safeUrl;
+  try {
+    host = new URL(safeUrl).hostname.replace(/^www\./, '');
+  } catch {}
+
+  try {
+    const res = await fetchWithTimeout(
+      `https://hn.algolia.com/api/v1/search?query=${encodeURIComponent(topic)}&tags=story&hitsPerPage=6`,
+      3500
+    );
+    if (!res.ok) return null;
+    const data = await res.json();
+    const hits = Array.isArray(data?.hits) ? data.hits : [];
+    const validHits = hits.filter((h: any) => h?.title);
+    if (validHits.length === 0) return null;
+
+    const blocks: ServerlessPageBlock[] = [
+      {
+        type: 'p',
+        tokens: [
+          {
+            type: 'text',
+            text: `${host} could not be fetched directly on this network. Showing related live web discussions and links for `,
+          },
+          { type: 'strong', text: topic },
+          { type: 'text', text: '.' },
+        ],
+        plainText: `${host} could not be fetched directly. Showing related live discussions for ${topic}.`,
+      },
+      { type: 'h2', text: `Related Web Results for ${host}` },
+    ];
+
+    const links: ServerlessPageLink[] = [{ label: `Open ${host} directly`, url: safeUrl }];
+
+    for (const h of validHits.slice(0, 6)) {
+      const title = String(h.title || '').trim();
+      const targetUrl =
+        sanitizePublicWebUrl(String(h.url || '')) ||
+        `https://news.ycombinator.com/item?id=${encodeURIComponent(String(h.objectID || ''))}`;
+      if (!title || !targetUrl) continue;
+      links.push({ label: title.slice(0, 110), url: targetUrl });
+      blocks.push({
+        type: 'li',
+        tokens: [
+          { type: 'link', label: title, url: targetUrl },
+          ...(h.points ? [{ type: 'text' as const, text: ` (${h.points} points)` }] : []),
+        ],
+        plainText: title,
+      });
+    }
+
+    return {
+      title: `${host} — Related Web Results`,
+      url: safeUrl,
+      publishedTime: 'Live Web Index (Direct Mode)',
+      provider: 'fallback',
+      blocks,
+      links,
+      waybackUrl,
+    };
+  } catch {
+    return null;
+  }
+}
+
 /**
- * Fetches any public webpage directly in the browser without a proxy server using
- * Jina Reader (CORS-enabled Markdown extraction), falling back to a live Wikipedia
- * CORS overview + Wayback Machine availability check so Direct Mode never renders blank.
+ * Fetches any public webpage in Direct / Serverless Mode:
+ * - Tier 0 (same-origin Node hosts like Cloud Run/localhost/Render): uses same-origin
+ *   stealth `/s/read` FIRST so school filters blocking `r.jina.ai` and `archive.org`
+ *   never produce blank or empty pages.
+ * - Tier 1 (static hosts): Jina Reader (4.5s timeout) -> Wikipedia live overview ->
+ *   HN Algolia web index -> Wayback Machine snapshot.
  */
 export async function fetchServerlessWebPage(rawUrl: string): Promise<ServerlessWebPage> {
   const safeUrl = sanitizePublicWebUrl(rawUrl);
@@ -884,10 +1078,30 @@ export async function fetchServerlessWebPage(rawUrl: string): Promise<Serverless
     };
   }
 
+  // Tier 0: Same-origin stealth reader (never blocked by school filters when the app itself loads)
+  if (canUseSameOriginStealthReader()) {
+    try {
+      const readerUrl = resolveStealthBackendUrl(
+        `/api/reader?url=${encodeURIComponent(safeUrl)}`,
+        ''
+      );
+      const res = await fetchWithTimeout(readerUrl, 5000);
+      if (res.ok) {
+        const data = await res.json();
+        const mapped = mapServerReaderPayloadToWebPage(data, safeUrl);
+        if (mapped) {
+          return mapped;
+        }
+      }
+    } catch {
+      // fall through to client-side extractors
+    }
+  }
+
   let waybackUrl: string | undefined;
   const waybackPromise = fetchWithTimeout(
     `https://archive.org/wayback/available?url=${encodeURIComponent(safeUrl)}`,
-    4000
+    3500
   )
     .then((r) => (r.ok ? r.json() : null))
     .then((d) => {
@@ -897,7 +1111,7 @@ export async function fetchServerlessWebPage(rawUrl: string): Promise<Serverless
     .catch(() => undefined);
 
   try {
-    const jinaRes = await fetchWithTimeout(`https://r.jina.ai/${safeUrl}`, 6500);
+    const jinaRes = await fetchWithTimeout(`https://r.jina.ai/${safeUrl}`, 4500);
     if (jinaRes.ok) {
       const mdText = await jinaRes.text();
       if (mdText && mdText.trim().length > 40) {
@@ -909,7 +1123,7 @@ export async function fetchServerlessWebPage(rawUrl: string): Promise<Serverless
       }
     }
   } catch {
-    // fall through to Wikipedia / Wayback fallback
+    // fall through to Wikipedia / Algolia / Wayback fallback
   }
 
   waybackUrl = await waybackPromise;
@@ -917,6 +1131,11 @@ export async function fetchServerlessWebPage(rawUrl: string): Promise<Serverless
   const wikiFallback = await fetchWikipediaFallbackForUrl(safeUrl, waybackUrl);
   if (wikiFallback) {
     return wikiFallback;
+  }
+
+  const algoliaFallback = await fetchAlgoliaFallbackForUrl(safeUrl, waybackUrl);
+  if (algoliaFallback) {
+    return algoliaFallback;
   }
 
   let host = safeUrl;
@@ -937,7 +1156,7 @@ export async function fetchServerlessWebPage(rawUrl: string): Promise<Serverless
             type: 'text',
             text: waybackUrl
               ? `${host} could not be extracted directly on this network, but a live Wayback Machine snapshot is available below.`
-              : `${host} could not be loaded inside this embedded frame on this network. You can open it in a new browser tab, search about ${host} using the built-in search, or try the Wayback Machine snapshot.`,
+              : `${host} could not be loaded inside this embedded frame on this network. Switch back to Proxy Mode, open it in a new browser tab, or search about ${host} using the built-in search.`,
           },
         ],
         plainText: `${host} could not be loaded directly in Direct Mode.`,

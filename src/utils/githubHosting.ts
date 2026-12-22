@@ -9,12 +9,32 @@ const BACKEND_STORAGE_KEY = 'win11_backend_url_v1';
 const DIRECT_MODE_STORAGE_KEY = 'win11_browser_direct_mode_v1';
 export type BackendConnectionState = 'ready' | 'waking' | 'unavailable';
 
+function isCurrentHostStatic(): boolean {
+  if (typeof window === 'undefined') return false;
+  const host = String(window.location?.hostname || '').trim().toLowerCase();
+  if (!host) return false;
+  return ['.github.io', '.pages.dev', '.netlify.app', '.surge.sh', '.gitlab.io'].some((s) =>
+    host.endsWith(s)
+  );
+}
+
 function readDirectModePreference(): boolean {
   if (typeof window === 'undefined') return false;
-  try {
-    if (window.localStorage?.getItem(DIRECT_MODE_STORAGE_KEY) === '1') return true;
-  } catch {
-    // ignore restricted storage
+  const staticHost = isCurrentHostStatic();
+  if (!staticHost) {
+    // On same-origin Node hosts (Cloud Run / Render / localhost), clear any stale localStorage
+    // Direct Mode lock from older sessions so Proxy Mode works cleanly on reload.
+    try {
+      window.localStorage?.removeItem(DIRECT_MODE_STORAGE_KEY);
+    } catch {
+      // ignore restricted storage
+    }
+  } else {
+    try {
+      if (window.localStorage?.getItem(DIRECT_MODE_STORAGE_KEY) === '1') return true;
+    } catch {
+      // ignore restricted storage
+    }
   }
   try {
     if (window.sessionStorage?.getItem(DIRECT_MODE_STORAGE_KEY) === '1') return true;
@@ -26,8 +46,9 @@ function readDirectModePreference(): boolean {
 
 function writeDirectModePreference(enabled: boolean): void {
   if (typeof window === 'undefined') return;
+  const staticHost = isCurrentHostStatic();
   try {
-    if (enabled) {
+    if (enabled && staticHost) {
       window.localStorage?.setItem(DIRECT_MODE_STORAGE_KEY, '1');
     } else {
       window.localStorage?.removeItem(DIRECT_MODE_STORAGE_KEY);
@@ -290,13 +311,18 @@ export function getConfiguredBackendBaseUrl(hostname?: string): string {
     }
     const queryOverride = syncQueryBackendOverrideOnce();
     if (queryOverride) return queryOverride;
-    try {
-      if (typeof window !== 'undefined' && window.localStorage) {
-        const saved = normalizeBackendBaseUrl(window.localStorage.getItem(BACKEND_STORAGE_KEY));
-        if (saved && isAllowedForCurrentPageProtocol(saved)) return saved;
+    // Only honor saved remote companion backends on static hosts (GitHub Pages/Netlify);
+    // on same-origin Node deployments (Cloud Run/Render/localhost), always stay same-origin
+    // so stale localStorage entries never bounce school traffic to a blocked third-party host.
+    if (isStaticHostingHostname(hostname)) {
+      try {
+        if (typeof window !== 'undefined' && window.localStorage) {
+          const saved = normalizeBackendBaseUrl(window.localStorage.getItem(BACKEND_STORAGE_KEY));
+          if (saved && isAllowedForCurrentPageProtocol(saved)) return saved;
+        }
+      } catch {
+        // ignore blocked third-party/Chromebook storage errors
       }
-    } catch {
-      // ignore blocked third-party/Chromebook storage errors
     }
   }
   if (isStaticHostingHostname(hostname)) {
@@ -394,7 +420,23 @@ export function decideBackendProbeTransition(
   const hasMoreAttempts = attemptIndex + 1 < Math.max(1, maxWakeAttempts);
 
   if (!hasRemoteBackend) {
-    const nextBlocked = probe.blockedOrOffline ? consecutiveBlockedCount + 1 : consecutiveBlockedCount;
+    // On a same-origin Node host, transient timeouts/slow Wi-Fi must NEVER kick the user out of
+    // real Proxy Mode; only confirmed consecutive hard 403/404 blocks indicate a static-only host.
+    if (!probe.blockedOrOffline) {
+      if (hasMoreAttempts) {
+        return {
+          nextState: 'waking',
+          shouldContinueWaking: true,
+          nextConsecutiveBlockedCount: 0,
+        };
+      }
+      return {
+        nextState: 'ready',
+        shouldContinueWaking: false,
+        nextConsecutiveBlockedCount: 0,
+      };
+    }
+    const nextBlocked = consecutiveBlockedCount + 1;
     if (hasMoreAttempts && nextBlocked < 2) {
       return {
         nextState: 'waking',
@@ -405,7 +447,7 @@ export function decideBackendProbeTransition(
     return {
       nextState: 'unavailable',
       shouldContinueWaking: false,
-      nextConsecutiveBlockedCount: nextBlocked || consecutiveBlockedCount + 1,
+      nextConsecutiveBlockedCount: nextBlocked,
     };
   }
 

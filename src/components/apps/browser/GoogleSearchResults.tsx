@@ -16,6 +16,8 @@ import { toLinwizeProxyPath, buildYouTubeEmbedUrl, buildYouTubeSearchUrl } from 
 import { isAdOrTrackerSearchUrl, type NewsResultItem } from '../../../utils/searchParsers';
 import { prioritizeOfficialSearchResults } from '../../../utils/siteCompatibility';
 import {
+  isExplicitStaticModeQuery,
+  isStaticHostingHostname,
   isStaticHostingWithoutBackend,
   resolveBackendUrl,
   resolveStealthBackendUrl,
@@ -1110,23 +1112,35 @@ export const GoogleSearchResults: React.FC<GoogleSearchResultsProps> = ({
       return { results: mergedLive };
     };
 
-    const searchPromise = staticMode
-      ? fetchDirectMultiEngineSearch()
-      : fetchJsonWithTimeout(
-          resolveStealthBackendUrl(
-            `/api/search?q=${encodeURIComponent(searchTerm)}&page=${encodeURIComponent(String(pageNum))}`
-          ),
-          5500
-        ).then((data) => (data && Array.isArray(data.results) ? data : fetchDirectMultiEngineSearch()));
+    const canUseSameOriginStealthApi =
+      !isStaticHostingHostname() && !isExplicitStaticModeQuery();
+
+    const searchPromise =
+      staticMode && !canUseSameOriginStealthApi
+        ? fetchDirectMultiEngineSearch()
+        : fetchJsonWithTimeout(
+            resolveStealthBackendUrl(
+              `/api/search?q=${encodeURIComponent(searchTerm)}&page=${encodeURIComponent(String(pageNum))}`,
+              staticMode ? '' : undefined
+            ),
+            5000
+          ).then((data) =>
+            data && Array.isArray(data.results) && data.results.length > 0
+              ? data
+              : fetchDirectMultiEngineSearch()
+          );
 
     const cleanWikiQuery = searchTerm.trim();
     const wikiPromise =
       pageNum === 1 && cleanWikiQuery && !/[<>"]/g.test(cleanWikiQuery)
-        ? staticMode
+        ? staticMode && !canUseSameOriginStealthApi
           ? fetchDirectWikiSummary(cleanWikiQuery)
           : fetchJsonWithTimeout(
-              resolveStealthBackendUrl(`/api/wiki-summary?q=${encodeURIComponent(cleanWikiQuery)}`),
-              5500
+              resolveStealthBackendUrl(
+                `/api/wiki-summary?q=${encodeURIComponent(cleanWikiQuery)}`,
+                staticMode ? '' : undefined
+              ),
+              4500
             ).then((data) => {
               if (!data) return fetchDirectWikiSummary(cleanWikiQuery);
               return data?.found && data?.summary ? data.summary : null;

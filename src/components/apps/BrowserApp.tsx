@@ -118,7 +118,6 @@ import {
   stepTabHistory,
   buildDownloadFilename,
   buildYouTubeSearchUrl,
-  toLinwizeProxyPath,
   unwrapLinwizeProxyUrl,
   getCanonicalOmniboxUrl,
   formatOmniboxFullDisplayParts,
@@ -662,8 +661,7 @@ export const BrowserApp: React.FC<{
     Array.isArray(initialProfile.downloads) && initialProfile.downloads.length > 0
       ? initialProfile.downloads
       : [
-          { id: 'dl-1', fileName: 'linwize_rewrite_tunnel_v4.crx', size: '420 KB', progress: 100, completed: true, date: 'Today' },
-          { id: 'dl-2', fileName: 'chrome_bookmarks_backup.html', size: '18 KB', progress: 100, completed: true, date: 'Today' },
+          { id: 'dl-1', fileName: 'chrome_bookmarks_backup.html', size: '18 KB', progress: 100, completed: true, date: 'Today' },
         ]
   );
 
@@ -3807,22 +3805,22 @@ export const BrowserApp: React.FC<{
                     />
                   </div>
 
-                  {/* Universal Site Render Engine Switcher (always accessible on web tabs and Direct Mode fallback tabs) */}
+                  {/* Universal Site Render Engine Switcher (always accessible on web tabs and Direct Mode fallback search/wiki tabs) */}
                   {(isProxiedSite ||
-                    (isStaticHostingWithoutBackend() &&
-                      (activeTab.type === 'search' || activeTab.type === 'wiki'))) && (() => {
+                    ((activeTab.type === 'search' || activeTab.type === 'wiki') &&
+                      /^https?:\/\//i.test(activeTab.url))) && (() => {
                     const effectiveDirectBadge =
-                      isManualDirectMode() ||
-                      activeViewMode === 'direct' ||
-                      (isStaticHostingWithoutBackend() && activeViewMode === 'proxy');
+                      (isManualDirectMode() ||
+                        activeViewMode === 'direct' ||
+                        (isStaticHostingWithoutBackend() && activeViewMode === 'proxy')) &&
+                      activeViewMode !== 'reader' &&
+                      activeViewMode !== 'source';
                     const badgeLabel = effectiveDirectBadge
                       ? 'Direct'
                       : activeViewMode !== 'proxy'
                       ? BROWSER_RENDER_ENGINES.find((e) => e.id === activeViewMode)?.shortLabel
                       : '';
-                    const availableEngines = isProxiedSite
-                      ? BROWSER_RENDER_ENGINES
-                      : BROWSER_RENDER_ENGINES.filter((e) => e.id === 'proxy' || e.id === 'direct');
+                    const availableEngines = BROWSER_RENDER_ENGINES;
                     return (
                     <div className="relative shrink-0">
                       <button
@@ -3868,7 +3866,9 @@ export const BrowserApp: React.FC<{
                             const manualDirect = isManualDirectMode() || isStaticHostingWithoutBackend();
                             const selected =
                               eng.id === 'direct'
-                                ? manualDirect || activeViewMode === 'direct'
+                                ? (manualDirect || activeViewMode === 'direct') &&
+                                  activeViewMode !== 'reader' &&
+                                  activeViewMode !== 'source'
                                 : eng.id === 'proxy'
                                 ? !manualDirect && activeViewMode === 'proxy'
                                 : activeViewMode === eng.id;
@@ -3881,12 +3881,31 @@ export const BrowserApp: React.FC<{
                                   if (eng.id === 'direct') {
                                     markManualDirectMode();
                                     setActiveViewMode('direct');
-                                  } else if (eng.id === 'proxy') {
+                                    setTabs((prev) => {
+                                      const downgraded = downgradeWebTabsForClientFallback(prev);
+                                      return downgraded.changed ? downgraded.tabs : prev;
+                                    });
+                                  } else if (eng.id === 'proxy' || eng.id === 'mobile' || eng.id === 'archive') {
                                     clearManualDirectMode();
-                                    setActiveViewMode('proxy');
-                                    void fetchLinwizeEngineConfig({ forceProbe: true });
+                                    setTabs((prev) => {
+                                      const upgraded = upgradeFallbackTabsForLiveProxy(prev);
+                                      return upgraded.changed ? upgraded.tabs : prev;
+                                    });
+                                    setActiveViewMode(eng.id);
+                                    if (eng.id === 'proxy') {
+                                      void fetchLinwizeEngineConfig({ forceProbe: true });
+                                    }
                                   } else {
                                     const safe = resolveSafeRenderEngine(activeTab.url, eng.id);
+                                    if (activeTab.type === 'search' || activeTab.type === 'wiki') {
+                                      setTabs((prev) =>
+                                        prev.map((t) =>
+                                          t.id === activeTab.id && /^https?:\/\//i.test(t.url)
+                                            ? { ...t, type: 'web', navVersion: (t.navVersion ?? 0) + 1 }
+                                            : t
+                                        )
+                                      );
+                                    }
                                     setActiveViewMode(safe.effectiveEngine);
                                   }
                                   setShowEngineMenu(false);

@@ -29,6 +29,7 @@ export const STEALTH_API_ROUTE_MAP: Record<string, string> = {
   '/s/vinfo': '/api/yt-stream',
   '/s/vplay': '/api/yt-video',
   '/s/vmeta': '/api/yt-video-info',
+  '/s/yts': '/api/yt-shorts-feed',
   '/s/icon': '/api/favicon',
   '/s/read': '/api/reader',
   '/s/ck': '/api/proxy-cookies',

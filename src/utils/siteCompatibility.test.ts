@@ -1084,6 +1084,12 @@ test('neutralizeBingClientReloadScript disables Bing dmreloadlight, ajaxserp, an
   assert.equal(cleanedVis.includes('visibility="visible"'), true);
   assert.equal(cleanedVis.includes('visibility="hidden"'), false);
 
+  const bingRdrScript =
+    'var u="/search?q=minecraft&rdr=1&rdrig=ABC999";if(u)window.location.replace(u);';
+  const cleanedRdr = neutralizeBingClientReloadScript(bingRdrScript);
+  assert.equal(cleanedRdr.includes('location.replace'), false);
+  assert.equal(cleanedRdr.includes('void 0'), true);
+
   const normalScript = 'console.log("hello world");';
   assert.equal(neutralizeBingClientReloadScript(normalScript), normalScript);
 });
@@ -1213,5 +1219,85 @@ test('extractHtmlFaviconUrls extracts and ranks public raster link icons while s
     'https://example.com/icons/icon-32.png',
     'https://example.com/favicon.ico?v=1&fmt=ico',
   ]);
-  assert.deepEqual(extractHtmlFaviconUrls('', 'https://example.com/'), []);
+  assert.equal(extractHtmlFaviconUrls('', 'https://example.com/').length, 0);
 });
+
+test('school-network stealth hardening: worker bootstrap uses /c/ and /w/ with zero cleartext /proxy/ or /ws-proxy/', () => {
+  const classic = buildWorkerProxyBootstrap('https://cdn.games.example/worker.js', false);
+  assert.equal(classic.includes("'/c/'"), true);
+  assert.equal(classic.includes("'/w/'"), true);
+  assert.equal(classic.includes('/proxy/'), false);
+  assert.equal(classic.includes('/ws-proxy/'), false);
+
+  const mod = buildWorkerProxyBootstrap('https://cdn.games.example/worker.mjs', true);
+  assert.equal(mod.includes("'/c/'"), true);
+  assert.equal(mod.includes('/proxy/'), false);
+  assert.equal(mod.includes('/ws-proxy/'), false);
+});
+
+test('school-network stealth hardening: buildOriginCookieHeader emits neutral __app_ctx cookie without linwize signature', () => {
+  const httpsCookie = buildOriginCookieHeader('https://en.wikipedia.org', true);
+  assert.equal(httpsCookie.startsWith('__app_ctx='), true);
+  assert.equal(httpsCookie.toLowerCase().includes('linwize'), false);
+  assert.equal(httpsCookie.includes('HttpOnly'), true);
+  assert.equal(httpsCookie.includes('Secure'), true);
+  assert.equal(httpsCookie.includes('SameSite=None'), true);
+  assert.equal(httpsCookie.includes('Partitioned'), true);
+});
+
+test('school-network stealth hardening: shouldInterceptProxyNavigation allows /c/ and /s/ paths without re-intercepting', () => {
+  assert.deepEqual(
+    shouldInterceptProxyNavigation({
+      destUrl: 'https://ais-pre-example.run.app/c/opaqueToken123',
+      localOrigin: 'https://ais-pre-example.run.app',
+      currentProxyUrl: 'https://en.wikipedia.org/wiki/Windows_11',
+      navigationType: 'push',
+      isInsideHistoryHook: false,
+      cancelable: true,
+      hashChange: false,
+      downloadRequest: false,
+    }),
+    { intercept: false, isCrossOriginEscape: false }
+  );
+  assert.deepEqual(
+    shouldInterceptProxyNavigation({
+      destUrl: 'https://ais-pre-example.run.app/s/q?t=abc',
+      localOrigin: 'https://ais-pre-example.run.app',
+      currentProxyUrl: 'https://www.google.com/',
+      navigationType: 'push',
+      isInsideHistoryHook: false,
+      cancelable: true,
+      hashChange: false,
+      downloadRequest: false,
+    }),
+    { intercept: false, isCrossOriginEscape: false }
+  );
+});
+
+test('isRealSearchPageBlocked catches Bing empty rdr=1 JS-redirect stubs and DuckDuckGo anomaly walls', () => {
+  const bingRdrStub =
+    '<!doctype html><html><head><title></title><script>var u="/search?q=windows+11&rdr=1&rdrig=ABC123";window.location.replace(u);</script></head><body></body></html>';
+  assert.equal(
+    isRealSearchPageBlocked('https://www.bing.com/search?q=windows+11', 200, bingRdrStub),
+    true
+  );
+
+  const bingNoResultsShell =
+    '<!doctype html><html><head><title>Search</title></head><body><script>' +
+    'x'.repeat(2500) +
+    '</script></body></html>';
+  assert.equal(
+    isRealSearchPageBlocked('https://www.bing.com/search?q=windows+11', 200, bingNoResultsShell),
+    true
+  );
+
+  const ddgAnomaly =
+    '<!doctype html><html><body><div class="anomaly-modal">Unfortunately, bots use DuckDuckGo too.</div>' +
+    ' '.repeat(500) +
+    '</body></html>';
+  assert.equal(
+    isRealSearchPageBlocked('https://duckduckgo.com/?q=windows+11', 200, ddgAnomaly),
+    true
+  );
+});
+

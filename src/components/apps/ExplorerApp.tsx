@@ -923,11 +923,11 @@ export const ExplorerApp: React.FC<ExplorerAppProps> = ({
   };
 
   const themeBg = isDark ? 'bg-transparent text-neutral-100' : 'bg-transparent text-neutral-900';
-  const sidebarBg = isDark ? 'bg-white/[0.025] border-white/[0.06]' : 'bg-white/32 border-black/[0.06]';
-  const navBarBg = isDark ? 'bg-[#282b30] border-white/[0.07]' : 'bg-[#f7fafe] border-black/[0.06]';
-  const commandBarBg = isDark ? 'bg-[#202227]/94 border-white/[0.065]' : 'bg-[#f7fafe]/92 border-black/[0.06]';
-  const tabStripBg = 'bg-transparent';
-  const statusBarBg = isDark ? 'bg-white/[0.02] border-white/[0.06]' : 'bg-white/35 border-black/[0.06]';
+  const sidebarBg = isDark ? 'bg-white/[0.02] border-white/[0.065]' : 'bg-white/46 border-black/[0.065]';
+  const navBarBg = isDark ? 'bg-[#2c2c2c] border-white/[0.07]' : 'bg-[#ffffff] border-black/[0.065]';
+  const commandBarBg = isDark ? 'bg-[#202020]/95 border-white/[0.065]' : 'bg-[#f9f9f9] border-black/[0.065]';
+  const tabStripBg = 'win11-mica-alt';
+  const statusBarBg = isDark ? 'bg-[#202020]/90 border-white/[0.065]' : 'bg-[#f3f3f3]/92 border-black/[0.065]';
   const cardBorder = isDark
     ? 'border-transparent hover:bg-white/[0.075] hover:border-white/[0.12] transition-[background-color,border-color] duration-100'
     : 'border-transparent hover:bg-[#e5f3ff] hover:border-[#b8dcff] transition-[background-color,border-color] duration-100';
@@ -1058,8 +1058,8 @@ export const ExplorerApp: React.FC<ExplorerAppProps> = ({
               className={`group flex items-center gap-2 h-[33px] min-w-[164px] max-w-[240px] px-3 rounded-t-[8px] text-[12px] cursor-default transition-colors ${focusRingClass} ${
                 isTabActive
                   ? isDark
-                    ? 'bg-[#282b30] text-neutral-100 font-normal relative z-10 shadow-[0_-1px_4px_rgba(0,0,0,0.28)]'
-                    : 'bg-[#f7fafe] text-neutral-900 font-normal relative z-10 shadow-[0_-1px_3px_rgba(0,0,0,0.04)]'
+                    ? 'bg-[#2c2c2c] text-neutral-100 font-medium relative z-10 shadow-[0_-1px_4px_rgba(0,0,0,0.28)]'
+                    : 'bg-[#ffffff] text-neutral-900 font-medium relative z-10 shadow-[0_-1px_3px_rgba(0,0,0,0.05)]'
                   : isDark
                   ? 'bg-transparent text-neutral-400 hover:bg-white/[0.075] mb-1 h-[29px] rounded-[6px]'
                   : 'bg-transparent text-neutral-700 hover:bg-black/[0.055] mb-1 h-[29px] rounded-[6px]'
@@ -1074,7 +1074,7 @@ export const ExplorerApp: React.FC<ExplorerAppProps> = ({
                     className="pointer-events-none absolute -left-[8px] bottom-0"
                     aria-hidden="true"
                   >
-                    <path d="M8 0V8H0C4.42 8 8 4.42 8 0Z" fill={isDark ? '#282b30' : '#f7fafe'} />
+                    <path d="M8 0V8H0C4.42 8 8 4.42 8 0Z" fill={isDark ? '#2c2c2c' : '#ffffff'} />
                   </svg>
                   <svg
                     width="8"
@@ -1083,7 +1083,7 @@ export const ExplorerApp: React.FC<ExplorerAppProps> = ({
                     className="pointer-events-none absolute -right-[8px] bottom-0"
                     aria-hidden="true"
                   >
-                    <path d="M0 0V8H8C3.58 8 0 4.42 0 0Z" fill={isDark ? '#282b30' : '#f7fafe'} />
+                    <path d="M0 0V8H8C3.58 8 0 4.42 0 0Z" fill={isDark ? '#2c2c2c' : '#ffffff'} />
                   </svg>
                 </>
               )}
@@ -1173,8 +1173,8 @@ export const ExplorerApp: React.FC<ExplorerAppProps> = ({
           }}
           className={`flex-1 flex items-center gap-1.5 h-[32px] pl-2.5 pr-1 rounded-[5px] border text-[12px] overflow-hidden cursor-text win11-input-focus ${
             isDark
-              ? 'bg-[#32353b] border-white/[0.08] border-t-white/[0.11] text-neutral-100'
-              : 'bg-white border-black/[0.08] border-b-black/[0.16] text-neutral-900 shadow-[0_1px_1px_rgba(0,0,0,0.03)]'
+              ? 'bg-[#383838] border-white/[0.08] border-t-white/[0.11] text-neutral-100'
+              : 'bg-[#f9f9f9] border-black/[0.08] border-b-black/[0.16] text-neutral-900 shadow-[0_1px_1px_rgba(0,0,0,0.025)]'
           }`}
         >
           {renderFolderOrVirtualIcon(currentFolder.id, 15)}
@@ -1236,8 +1236,8 @@ export const ExplorerApp: React.FC<ExplorerAppProps> = ({
             onChange={(e) => setSearchQuery(e.target.value)}
             className={`w-full h-[32px] pl-3 pr-8 rounded-[5px] border text-[12px] outline-none win11-input-focus ${
               isDark
-                ? 'bg-[#32353b] border-white/[0.08] border-t-white/[0.11] text-neutral-100 placeholder:text-neutral-400'
-                : 'bg-white border-black/[0.08] border-b-black/[0.16] text-neutral-900 placeholder:text-neutral-500 shadow-[0_1px_1px_rgba(0,0,0,0.03)]'
+                ? 'bg-[#383838] border-white/[0.08] border-t-white/[0.11] text-neutral-100 placeholder:text-neutral-400'
+                : 'bg-[#f9f9f9] border-black/[0.08] border-b-black/[0.16] text-neutral-900 placeholder:text-neutral-500 shadow-[0_1px_1px_rgba(0,0,0,0.025)]'
             }`}
           />
           {searchQuery ? (
@@ -1345,7 +1345,7 @@ export const ExplorerApp: React.FC<ExplorerAppProps> = ({
               <div
                 role="menu"
                 onClick={(e) => e.stopPropagation()}
-                className="absolute top-9 left-0 w-52 p-1 rounded-[8px] border border-black/[0.09] dark:border-white/[0.1] bg-[#f9f9f9]/96 dark:bg-[#2c2c2c]/96 win11-acrylic shadow-xl z-40 flex flex-col gap-0.5 win11-menu-pop"
+                className="absolute top-9 left-0 w-52 p-1 rounded-[8px] border border-black/[0.10] dark:border-white/[0.11] win11-context-surface shadow-xl z-40 flex flex-col gap-0.5 win11-menu-pop"
               >
                 <button
                   type="button"
@@ -1509,7 +1509,7 @@ export const ExplorerApp: React.FC<ExplorerAppProps> = ({
               <div
                 role="menu"
                 onClick={(e) => e.stopPropagation()}
-                className="absolute top-9 left-0 w-44 p-1 rounded-[8px] border border-black/[0.09] dark:border-white/[0.1] bg-[#f9f9f9]/96 dark:bg-[#2c2c2c]/96 win11-acrylic shadow-xl z-40 flex flex-col gap-0.5 win11-menu-pop"
+                className="absolute top-9 left-0 w-44 p-1 rounded-[8px] border border-black/[0.10] dark:border-white/[0.11] win11-context-surface shadow-xl z-40 flex flex-col gap-0.5 win11-menu-pop"
               >
                 {[
                   { key: 'name' as SortKey, label: 'Name' },

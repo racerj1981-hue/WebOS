@@ -351,7 +351,7 @@ export const QuickSettings: React.FC<QuickSettingsProps> = ({
     ? 'text-[#111111] hover:brightness-[1.07] active:scale-[0.985] shadow-[0_1px_2px_rgba(0,0,0,0.22)]'
     : 'text-white hover:brightness-[1.08] active:scale-[0.985] shadow-[0_1px_2px_rgba(0,103,192,0.26)]';
   const inactiveTileBtn =
-    'bg-white/82 dark:bg-white/[0.065] text-neutral-900 dark:text-neutral-100 border-black/[0.075] border-b-black/[0.13] dark:border-white/[0.075] dark:border-t-white/[0.12] shadow-[0_1px_2px_rgba(0,0,0,0.04)] hover:bg-white/96 hover:border-black/[0.11] hover:shadow-[0_2px_6px_rgba(0,0,0,0.07)] dark:hover:bg-white/[0.10] dark:hover:border-white/[0.14] active:scale-[0.985]';
+    'bg-white/94 dark:bg-white/[0.065] text-neutral-900 dark:text-neutral-100 border-black/[0.08] border-b-black/[0.15] dark:border-white/[0.08] dark:border-t-white/[0.13] shadow-[0_1px_2px_rgba(0,0,0,0.045)] hover:bg-white hover:border-black/[0.12] hover:shadow-[0_2px_6px_rgba(0,0,0,0.07)] dark:hover:bg-white/[0.10] dark:hover:border-white/[0.14] active:scale-[0.985]';
 
   return (
     <div
@@ -425,7 +425,7 @@ export const QuickSettings: React.FC<QuickSettingsProps> = ({
       {/* Main Windows 11 Quick Settings Acrylic Panel */}
       <div
         data-testid="qs-main-panel"
-        className="rounded-[8px] border border-black/[0.085] dark:border-white/[0.10] win11-acrylic shadow-[0_24px_56px_rgba(0,0,0,0.20),0_4px_14px_rgba(0,0,0,0.08)] dark:shadow-[0_26px_60px_rgba(0,0,0,0.68)] overflow-hidden"
+        className="rounded-[8px] border border-black/[0.10] dark:border-white/[0.11] win11-acrylic shadow-[0_24px_56px_rgba(0,0,0,0.22),0_4px_14px_rgba(0,0,0,0.09)] dark:shadow-[0_26px_60px_rgba(0,0,0,0.70)] overflow-hidden"
       >
       {subPanel === 'main' ? (
         <>
@@ -453,7 +453,7 @@ export const QuickSettings: React.FC<QuickSettingsProps> = ({
                           ? isDarkTheme
                             ? 'text-[#111111] hover:bg-black/10'
                             : 'text-white hover:bg-white/14'
-                          : 'bg-white/82 dark:bg-white/[0.065] text-neutral-900 dark:text-neutral-100 hover:bg-white/96 dark:hover:bg-white/[0.10]'
+                          : 'bg-white/94 dark:bg-white/[0.065] text-neutral-900 dark:text-neutral-100 hover:bg-white dark:hover:bg-white/[0.10]'
                       }`}
                       title="Toggle Wi-Fi"
                     >
@@ -469,7 +469,7 @@ export const QuickSettings: React.FC<QuickSettingsProps> = ({
                           ? isDarkTheme
                             ? 'text-[#111111] border-black/15 hover:bg-black/10'
                             : 'text-white border-white/25 hover:bg-white/16'
-                          : 'bg-white/82 dark:bg-white/[0.065] text-neutral-700 dark:text-neutral-300 border-black/[0.07] dark:border-white/[0.08] hover:bg-white/96 dark:hover:bg-white/[0.10]'
+                          : 'bg-white/94 dark:bg-white/[0.065] text-neutral-700 dark:text-neutral-300 border-black/[0.075] dark:border-white/[0.08] hover:bg-white dark:hover:bg-white/[0.10]'
                       }`}
                       title="Manage Wi-Fi connections"
                     >
@@ -501,7 +501,7 @@ export const QuickSettings: React.FC<QuickSettingsProps> = ({
                           ? isDarkTheme
                             ? 'text-[#111111] hover:bg-black/10'
                             : 'text-white hover:bg-white/14'
-                          : 'bg-white/82 dark:bg-white/[0.065] text-neutral-900 dark:text-neutral-100 hover:bg-white/96 dark:hover:bg-white/[0.10]'
+                          : 'bg-white/94 dark:bg-white/[0.065] text-neutral-900 dark:text-neutral-100 hover:bg-white dark:hover:bg-white/[0.10]'
                       }`}
                       title="Toggle Bluetooth"
                     >
@@ -517,7 +517,7 @@ export const QuickSettings: React.FC<QuickSettingsProps> = ({
                           ? isDarkTheme
                             ? 'text-[#111111] border-black/15 hover:bg-black/10'
                             : 'text-white border-white/25 hover:bg-white/16'
-                          : 'bg-white/82 dark:bg-white/[0.065] text-neutral-700 dark:text-neutral-300 border-black/[0.07] dark:border-white/[0.08] hover:bg-white/96 dark:hover:bg-white/[0.10]'
+                          : 'bg-white/94 dark:bg-white/[0.065] text-neutral-700 dark:text-neutral-300 border-black/[0.075] dark:border-white/[0.08] hover:bg-white dark:hover:bg-white/[0.10]'
                       }`}
                       title="Manage Bluetooth devices"
                     >
@@ -802,7 +802,7 @@ export const QuickSettings: React.FC<QuickSettingsProps> = ({
           </div>
 
           {/* 3. Authentic Windows 11 Footer Bar (Live Battery % on laptops/portable devices, omitted on Desktop PCs) */}
-          <div className="h-[48px] px-4 win11-flyout-footer border-t border-black/[0.065] dark:border-white/[0.07] flex items-center justify-between">
+          <div className="h-[48px] px-4 win11-flyout-footer border-t border-black/[0.075] dark:border-white/[0.08] flex items-center justify-between">
             {battery.hasBattery && battery.levelPercent !== null ? (
               <button
                 type="button"

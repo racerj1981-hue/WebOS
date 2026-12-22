@@ -121,6 +121,15 @@ import {
   type SupportedSearchEngineName,
 } from './src/utils/browserNavigation';
 import {
+  buildAuthenticGoogleSearchHtml,
+  parseGoogleSearchTabFromUrl,
+  type GoogleSearchTab,
+  type GoogleImageResultItem,
+  type GoogleVideoResultItem,
+  type GoogleNewsResultItem,
+  type GoogleKnowledgePanelData,
+} from './src/utils/googleSearchPage';
+import {
   DEFAULT_DESKTOP_CHROME_UA,
   getClientHintHeadersForUserAgent,
   isBlockedAdOrTrackerUrl,
@@ -988,42 +997,69 @@ function getCompactedProxyBridgeTail(): string {
     }
     if (expired) {
       delete localCookieMap[name];
+      delete lastSyncedCookieRaw[name];
     } else if (currentUpstreamPathMatch(cookiePath)) {
+      if (localCookieMap[name] === val && lastSyncedCookieRaw[name] === trimmed) {
+        return;
+      }
       localCookieMap[name] = val;
+      lastSyncedCookieRaw[name] = trimmed;
     }
 
     try {
       if (rawFetchFn) {
-        pendingCookieSyncBatch.push(trimmed);
-        if (!cookieSyncFlushTimer) {
-          cookieSyncFlushTimer = setTimeout(flushPendingCookieSyncs, 60);
+        pendingCookieSyncMap[name] = trimmed;
+        if (!cookieSyncFlushTimer && !cookieSyncInFlight) {
+          cookieSyncFlushTimer = setTimeout(flushPendingCookieSyncs, 220);
         }
       }
     } catch (e) {}
   }
 
-  var pendingCookieSyncBatch = [];
+  var lastSyncedCookieRaw = Object.create(null);
+  var pendingCookieSyncMap = Object.create(null);
   var cookieSyncFlushTimer = null;
+  var cookieSyncInFlight = false;
+  function drainPendingCookieBatch() {
+    var keys = Object.keys(pendingCookieSyncMap);
+    if (keys.length === 0) return [];
+    var batch = [];
+    for (var i = 0; i < keys.length && batch.length < 40; i++) {
+      batch.push(pendingCookieSyncMap[keys[i]]);
+      delete pendingCookieSyncMap[keys[i]];
+    }
+    return batch;
+  }
   function flushPendingCookieSyncs() {
     cookieSyncFlushTimer = null;
-    if (!rawFetchFn || pendingCookieSyncBatch.length === 0) return;
-    var batch = pendingCookieSyncBatch.splice(0, 40);
-    if (pendingCookieSyncBatch.length > 0) {
-      cookieSyncFlushTimer = setTimeout(flushPendingCookieSyncs, 60);
-    }
+    if (!rawFetchFn || cookieSyncInFlight) return;
+    var batch = drainPendingCookieBatch();
+    if (batch.length === 0) return;
+    cookieSyncInFlight = true;
     try {
       var syncReq = rawFetchFn('/s/ck', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url: currentProxyUrl, cookies: batch }),
-        keepalive: true
-      }).catch(function() {});
+        body: JSON.stringify({ url: currentProxyUrl, cookies: batch })
+      })
+        .catch(function() {})
+        .finally(function() {
+          cookieSyncInFlight = false;
+          if (Object.keys(pendingCookieSyncMap).length > 0 && !cookieSyncFlushTimer) {
+            cookieSyncFlushTimer = setTimeout(flushPendingCookieSyncs, 220);
+          }
+        });
       lastCookieSyncPromise = syncReq;
-    } catch (e) {}
+    } catch (e) {
+      cookieSyncInFlight = false;
+    }
   }
   function waitCookieSyncBounded() {
-    if (pendingCookieSyncBatch.length > 0 && cookieSyncFlushTimer) {
-      clearTimeout(cookieSyncFlushTimer);
+    if (Object.keys(pendingCookieSyncMap).length > 0) {
+      if (cookieSyncFlushTimer) {
+        clearTimeout(cookieSyncFlushTimer);
+        cookieSyncFlushTimer = null;
+      }
       flushPendingCookieSyncs();
     }
     return Promise.race([
@@ -1086,7 +1122,11 @@ function getCompactedProxyBridgeTail(): string {
       var token = btoa(bin).replace(/\\+/g, '-').replace(/\\//g, '_').replace(/=+$/, '');
       return '/c/' + token + hashStr;
     } catch (e) {
-      return '/proxy/' + absUrl.replace(/^(https?):\\/\\//i, '$1/');
+      var safeBin = '';
+      for (var k = 0; k < absUrl.length; k++) {
+        safeBin += String.fromCharCode((absUrl.charCodeAt(k) & 255) ^ LW_STEALTH_KEY[k % LW_STEALTH_KEY.length]);
+      }
+      return '/c/' + btoa(safeBin).replace(/\\+/g, '-').replace(/\\//g, '_').replace(/=+$/, '');
     }
   }
   function encodeStealthWsClient(absWsUrl) {
@@ -2198,6 +2238,9 @@ function getCompactedProxyBridgeTail(): string {
       rawUrl.indexOf('signaler-pa.youtube.com') !== -1 ||
       rawUrl.indexOf('ingest.sentry.io') !== -1 ||
       rawUrl.indexOf('ingest.us.sentry.io') !== -1 ||
+      rawUrl.indexOf('browser.events.data.microsoft.com') !== -1 ||
+      rawUrl.indexOf('cdn.api.btloader.com') !== -1 ||
+      rawUrl.indexOf('/cdn-cgi/challenge-platform/') !== -1 ||
       rawUrl.indexOf('privacy-mgmt.com') !== -1 ||
       rawUrl.indexOf('privacymanager.io') !== -1 ||
       rawUrl.indexOf('geoedge.be') !== -1
@@ -2495,7 +2538,9 @@ function getCompactedProxyBridgeTail(): string {
             return waitCookieSyncBounded().then(invokeBufferedFetch, invokeBufferedFetch).then(function(resp) {
               try {
                 if (resp && resp.headers) {
-                  syncDocumentCookiesFromHeader(resp.headers.get('X-Linwize-Doc-Cookies'));
+                  syncDocumentCookiesFromHeader(
+                    resp.headers.get('X-App-Doc-State') || resp.headers.get('X-Linwize-Doc-Cookies')
+                  );
                 }
                 reportNetworkEvent(reqMethod, finalFetchUrl, resp ? resp.status : 200, Date.now() - t0, 'fetch');
               } catch (e) {}
@@ -2529,7 +2574,7 @@ function getCompactedProxyBridgeTail(): string {
           ) {
             var isProtoXhr = urlStr.indexOf('jnn-pa.googleapis.com') !== -1 || urlStr.indexOf('/$rpc/') !== -1;
             args[0] = 'GET';
-            args[1] = isProtoXhr ? '/api/health?empty=1' : '/api/health';
+            args[1] = isProtoXhr ? '/s/health?empty=1' : '/s/health';
             finalXhrUrl = args[1];
           } else {
             args[1] = toProxiedEndpoint(urlStr);
@@ -2545,7 +2590,9 @@ function getCompactedProxyBridgeTail(): string {
             this.addEventListener('readystatechange', function() {
               if (this.readyState === 4) {
                 try {
-                  syncDocumentCookiesFromHeader(this.getResponseHeader('X-Linwize-Doc-Cookies'));
+                  syncDocumentCookiesFromHeader(
+                    this.getResponseHeader('X-App-Doc-State') || this.getResponseHeader('X-Linwize-Doc-Cookies')
+                  );
                   reportNetworkEvent(this.__lwMethod, this.__lwUrl, this.status || 200, Date.now() - (this.__lwStart || Date.now()), 'xmlhttprequest');
                 } catch (e) {}
               }
@@ -2882,10 +2929,53 @@ function getCompactedProxyBridgeTail(): string {
           return origSetProperty.call(this, propName, val, priority);
         };
       }
-      hookUrlProp(CSSStyleDeclaration.prototype, 'backgroundImage', rewriteStyleUrlValue);
-      hookUrlProp(CSSStyleDeclaration.prototype, 'background', rewriteStyleUrlValue);
-      hookUrlProp(CSSStyleDeclaration.prototype, 'cssText', rewriteStyleUrlValue);
+      var styleProtos = [CSSStyleDeclaration.prototype];
+      try {
+        var sampleStyle =
+          (document.documentElement && document.documentElement.style) ||
+          document.createElement('div').style;
+        var liveStyleProto = sampleStyle ? Object.getPrototypeOf(sampleStyle) : null;
+        if (liveStyleProto && styleProtos.indexOf(liveStyleProto) === -1) {
+          styleProtos.unshift(liveStyleProto);
+        }
+      } catch (e) {}
+      var cssUrlProps = [
+        'backgroundImage',
+        'background',
+        'maskImage',
+        'webkitMaskImage',
+        'mask',
+        'webkitMask',
+        'listStyleImage',
+        'borderImageSource',
+        'cursor',
+        'cssText'
+      ];
+      for (var spi = 0; spi < styleProtos.length; spi++) {
+        for (var cpi = 0; cpi < cssUrlProps.length; cpi++) {
+          hookUrlProp(styleProtos[spi], cssUrlProps[cpi], rewriteStyleUrlValue);
+        }
+      }
     }
+    try {
+      if (typeof window.MediaMetadata === 'function') {
+        var OrigMediaMetadata = window.MediaMetadata;
+        window.MediaMetadata = function(init) {
+          if (init && Array.isArray(init.artwork)) {
+            init = Object.assign({}, init, {
+              artwork: init.artwork.map(function(item) {
+                if (item && typeof item.src === 'string' && item.src) {
+                  return Object.assign({}, item, { src: toProxiedEndpoint(item.src) });
+                }
+                return item;
+              })
+            });
+          }
+          return new OrigMediaMetadata(init);
+        };
+        window.MediaMetadata.prototype = OrigMediaMetadata.prototype;
+      }
+    } catch (e) {}
 
     // Proxy url(...) / image-set(...) inside dynamically inserted CSSStyleSheet rules (React/Emotion/Next.js/Tailwind)
     if (typeof CSSStyleSheet !== 'undefined' && CSSStyleSheet.prototype) {
@@ -2917,6 +3007,86 @@ function getCompactedProxyBridgeTail(): string {
         };
       }
     }
+
+    // Rewrite dynamic <style> text insertions (Emotion/MUI/Styled-Components) so external CSS url(...) never leaks
+    try {
+      var rewriteStyleNodeChild = function(parentNode, childNode) {
+        if (
+          parentNode &&
+          parentNode.tagName === 'STYLE' &&
+          childNode &&
+          childNode.nodeType === 3 &&
+          typeof childNode.nodeValue === 'string' &&
+          (childNode.nodeValue.indexOf('url(') !== -1 || childNode.nodeValue.indexOf('image-set(') !== -1)
+        ) {
+          childNode.nodeValue = rewriteStyleUrlValue(childNode.nodeValue);
+        }
+      };
+      var origNodeAppend = Node.prototype.appendChild;
+      if (typeof origNodeAppend === 'function') {
+        Node.prototype.appendChild = function(child) {
+          try { rewriteStyleNodeChild(this, child); } catch (e) {}
+          return origNodeAppend.call(this, child);
+        };
+      }
+      var origNodeInsert = Node.prototype.insertBefore;
+      if (typeof origNodeInsert === 'function') {
+        Node.prototype.insertBefore = function(child, ref) {
+          try { rewriteStyleNodeChild(this, child); } catch (e) {}
+          return origNodeInsert.call(this, child, ref);
+        };
+      }
+      var origNodeTextDesc = Object.getOwnPropertyDescriptor(Node.prototype, 'textContent');
+      if (origNodeTextDesc && origNodeTextDesc.set) {
+        Object.defineProperty(Node.prototype, 'textContent', {
+          configurable: true,
+          get: origNodeTextDesc.get,
+          set: function(val) {
+            if (
+              this &&
+              this.tagName === 'STYLE' &&
+              typeof val === 'string' &&
+              (val.indexOf('url(') !== -1 || val.indexOf('image-set(') !== -1)
+            ) {
+              val = rewriteStyleUrlValue(val);
+            }
+            return origNodeTextDesc.set.call(this, val);
+          }
+        });
+      }
+      var origSetAttrNS = Element.prototype.setAttributeNS;
+      if (typeof origSetAttrNS === 'function') {
+        Element.prototype.setAttributeNS = function(ns, name, value) {
+          var lname = String(name || '').toLowerCase();
+          if ((lname === 'href' || lname === 'xlink:href') && typeof value === 'string' && /^https?:\\/\\//i.test(value)) {
+            value = toProxiedEndpoint(value);
+          }
+          return origSetAttrNS.call(this, ns, name, value);
+        };
+      }
+      // Patch blank helper iframes (e.g. Sentry clean-fetch sandbox) so telemetry cannot bypass window.fetch
+      var cwDesc = Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype, 'contentWindow');
+      if (cwDesc && cwDesc.get) {
+        Object.defineProperty(HTMLIFrameElement.prototype, 'contentWindow', {
+          configurable: true,
+          get: function() {
+            var cw = cwDesc.get.call(this);
+            try {
+              if (
+                cw &&
+                !cw.__lwFetchPatched &&
+                (!this.getAttribute('src') || this.getAttribute('src') === 'about:blank') &&
+                typeof window.fetch === 'function'
+              ) {
+                cw.__lwFetchPatched = true;
+                cw.fetch = window.fetch.bind(window);
+              }
+            } catch (e) {}
+            return cw;
+          }
+        });
+      }
+    } catch (e) {}
 
     // Prevent noisy third-party ad/loader alert() modals from freezing live game frames
     try {
@@ -3845,6 +4015,7 @@ function getCompactedProxyBridgeTail(): string {
       var styleEl = document.createElement('style');
       styleEl.id = 'linwize-yt-fix-style';
       styleEl.textContent =
+        '@keyframes lwSpin { to { transform: rotate(360deg); } } ' +
         '[data-linwize-embed="true"], [data-linwize-embed="true"] * { visibility: visible !important; } ' +
         '#player-container-outer:has([data-linwize-embed="true"]), ' +
         '#player-container-inner:has([data-linwize-embed="true"]), ' +
@@ -4208,7 +4379,7 @@ function getCompactedProxyBridgeTail(): string {
       try { video.volume = Math.max(0, Math.min(1, systemVolume / 100)); } catch (e) {}
       video.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;background:#000;object-fit:' + (isShortsMode ? 'cover' : 'contain') + ';cursor:pointer;';
       video.addEventListener('error', function() {
-        if (mode === 'stream') renderEmbedPlayer(false);
+        if (mode === 'stream') renderEmbedPlayer(true);
       });
 
       // Build authentic YouTube HTML5 Video Player chrome (ytp-chrome-bottom)
@@ -4872,13 +5043,13 @@ function getCompactedProxyBridgeTail(): string {
               hls.on(window.Hls.Events.ERROR, function(_ev, data) {
                 if (data && data.fatal && mode === 'stream') {
                   try { hls.destroy(); } catch (e) {}
-                  renderEmbedPlayer(false);
+                  renderEmbedPlayer(true);
                 }
               });
               return;
             }
           } catch (e) {}
-          if (mode === 'stream') renderEmbedPlayer(false);
+          if (mode === 'stream') renderEmbedPlayer(true);
         };
         if (window.Hls) {
           attachHls();
@@ -4888,7 +5059,7 @@ function getCompactedProxyBridgeTail(): string {
           hlsScript.src = encodeStealthClient('https://cdn.jsdelivr.net/npm/hls.js@1/dist/hls.min.js');
           hlsScript.onload = attachHls;
           hlsScript.onerror = function() {
-            if (mode === 'stream') renderEmbedPlayer(false);
+            if (mode === 'stream') renderEmbedPlayer(true);
           };
           (document.head || document.documentElement).appendChild(hlsScript);
         }
@@ -5029,13 +5200,49 @@ function getCompactedProxyBridgeTail(): string {
       }
     }
 
-    // Mount the real official YouTube player directly from the user's browser first
-    // (avoids datacenter LOGIN_REQUIRED bot-checks and stalled custom HLS overlays).
-    // If embedding is disabled (error 101/150/152/153) or filtered on a restricted network,
-    // renderEmbedPlayer automatically falls back to /s/vinfo stream or cloaked /c/ embed.
+    // School-safe playback first: resolve same-origin stealth MP4/HLS stream via /s/vinfo -> /s/vplay
+    // so video plays 100% through our server with zero blocked youtube.com/embed requests on school networks.
+    // Falls back cleanly to cloaked proxy embed (/c/...) if direct stream extraction is unavailable.
     target.appendChild(wrap);
     mountedVideoId = videoId;
-    renderEmbedPlayer(false);
+    (function startSchoolSafeStreamFirst() {
+      var loadingBadge = document.createElement('div');
+      loadingBadge.setAttribute('data-linwize-media', 'true');
+      loadingBadge.style.cssText = 'position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,0.32);pointer-events:none;z-index:4;';
+      loadingBadge.innerHTML = '<div style="width:44px;height:44px;border-radius:50%;border:3px solid rgba(255,255,255,0.28);border-top-color:#fff;animation:lwSpin 0.8s linear infinite;"></div>';
+      wrap.appendChild(loadingBadge);
+
+      var settled = false;
+      var fallbackToCloakedEmbed = function() {
+        if (settled || !wrap.isConnected || mountedVideoId !== videoId) return;
+        settled = true;
+        renderEmbedPlayer(true);
+      };
+      var ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      var timeoutId = setTimeout(function() {
+        try { if (ctrl) ctrl.abort(); } catch (e) {}
+        fallbackToCloakedEmbed();
+      }, 4500);
+      fetch(streamInfoUrl, ctrl ? { signal: ctrl.signal } : undefined)
+        .then(function(r) { return r.ok ? r.json() : null; })
+        .then(function(info) {
+          clearTimeout(timeoutId);
+          if (settled || !wrap.isConnected || mountedVideoId !== videoId) return;
+          if (info && info.available && info.streamEndpoint) {
+            settled = true;
+            renderStreamVideo(info.streamEndpoint, false);
+          } else if (info && info.available && info.isHls && info.hlsEndpoint) {
+            settled = true;
+            renderStreamVideo(info.hlsEndpoint, true);
+          } else {
+            fallbackToCloakedEmbed();
+          }
+        })
+        .catch(function() {
+          clearTimeout(timeoutId);
+          fallbackToCloakedEmbed();
+        });
+    })();
 
     if (isShortsMode) {
       try {
@@ -5113,13 +5320,12 @@ function getCompactedProxyBridgeTail(): string {
           hostCard.addEventListener('click', function(ev) {
             ev.preventDefault();
             ev.stopPropagation();
-            hostCard.innerHTML = '';
-            var chIframe = document.createElement('iframe');
-            chIframe.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
-            chIframe.setAttribute('allow', 'autoplay; fullscreen; encrypted-media; picture-in-picture');
-            chIframe.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;border:0;background:#000;';
-            chIframe.src = 'https://www.youtube.com/embed/' + encodeURIComponent(videoIdForCh) + '?autoplay=1&rel=0&playsinline=1&modestbranding=1';
-            hostCard.appendChild(chIframe);
+            var watchUrl = 'https://www.youtube.com/watch?v=' + encodeURIComponent(videoIdForCh);
+            if (window.parent && window.parent !== window) {
+              window.parent.postMessage({ type: 'LINWIZE_PROXY_NAVIGATE', url: watchUrl, title: 'YouTube' }, '*');
+            } else {
+              window.location.assign(encodeStealthClient(watchUrl));
+            }
           });
         })(card, vid);
         container.appendChild(card);
@@ -5138,7 +5344,7 @@ function getCompactedProxyBridgeTail(): string {
   function prefetchYouTubeShortsQueue() {
     if (linwizeShortsQueue.length >= 8) return Promise.resolve(linwizeShortsQueue);
     if (linwizeShortsQueuePromise) return linwizeShortsQueuePromise;
-    linwizeShortsQueuePromise = fetch('/api/yt-shorts-feed?page=0')
+    linwizeShortsQueuePromise = fetch('/s/yts?page=0')
       .then(function(r) { return r.ok ? r.json() : null; })
       .then(function(data) {
         if (data && Array.isArray(data.shorts)) {
@@ -5380,7 +5586,7 @@ function getCompactedProxyBridgeTail(): string {
         if (isYouTubeDomain() && /^\\/shorts\\/?$/i.test(parsedWatch.pathname)) {
           if (!bareShortsRedirecting) {
             bareShortsRedirecting = true;
-            fetch('/api/yt-shorts-feed?page=0')
+            fetch('/s/yts?page=0')
               .then(function(r) { return r.ok ? r.json() : null; })
               .then(function(data) {
                 var firstId = data && Array.isArray(data.shorts) && data.shorts[0] && data.shorts[0].videoId;
@@ -6337,6 +6543,10 @@ function getCompactedProxyBridgeTail(): string {
     }
   } catch (e) {}
 
+  // Signal host immediately on bridge boot so slow third-party scripts never trigger false proxy timeouts
+  setTimeout(function() {
+    notifyTitle('LINWIZE_PROXY_READY');
+  }, 0);
   if (document.readyState === 'complete' || document.readyState === 'interactive') {
     notifyTitle('LINWIZE_PROXY_READY');
     cleanSyntheticYouTubeSearchBox();
@@ -6978,7 +7188,7 @@ function buildProxyBridgeScript(effectiveUrl: string, assetBaseUrl: string = eff
   const cookiePolicyJson = JSON.stringify(proxyCookiePolicy);
   const localStoragePrefixJson = JSON.stringify(buildIsolatedStoragePrefix(effectiveUrl, 'local'));
   const sessionStoragePrefixJson = JSON.stringify(buildIsolatedStoragePrefix(effectiveUrl, 'session'));
-  const header = `<script data-linwize-bridge="true">\n(function(){var currentProxyUrl=${safeUrlJson};var currentAssetBaseUrl=${safeAssetBaseUrlJson};var hasExplicitBaseTag=${hasExplicitBaseTag ? 'true' : 'false'};var currentCookiePolicy=${cookiePolicyJson};var seedDocumentCookie=${seedDocCookieJson};var currentLocalStoragePrefix=${localStoragePrefixJson};var currentSessionStoragePrefix=${sessionStoragePrefixJson};var isInsideHistoryHook=false;var userInteractedWithSearch=false;try{window.__LINWIZE_PROXY_URL__=currentProxyUrl;}catch(e){}${isPokiHost ? 'try{window.__poki_no_ads=true;}catch(e){}' : ''}\n`;
+  const header = `<script data-app-bridge="true">\n(function(){var currentProxyUrl=${safeUrlJson};var currentAssetBaseUrl=${safeAssetBaseUrlJson};var hasExplicitBaseTag=${hasExplicitBaseTag ? 'true' : 'false'};var currentCookiePolicy=${cookiePolicyJson};var seedDocumentCookie=${seedDocCookieJson};var currentLocalStoragePrefix=${localStoragePrefixJson};var currentSessionStoragePrefix=${sessionStoragePrefixJson};var isInsideHistoryHook=false;var userInteractedWithSearch=false;try{window.__LINWIZE_PROXY_URL__=currentProxyUrl;}catch(e){}${isPokiHost ? 'try{window.__poki_no_ads=true;}catch(e){}' : ''}\n`;
   return `${header}${getCompactedProxyBridgeTail()}\n</script>`;
 }
 
@@ -6987,7 +7197,7 @@ function decodeBasicAttrEntities(val: string): string {
 }
 
 function rewriteHtmlTagAttributes(tag: string, finalUrl: string): string {
-  if (tag.includes('data-linwize-bridge')) return tag;
+  if (tag.includes('data-app-bridge') || tag.includes('data-linwize-bridge')) return tag;
 
   let nextTag = stripCrossoriginAttribute(tag)
     .replace(/\s+integrity\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+)/gi, '')
@@ -8282,6 +8492,9 @@ let activeLiveWebSearchFn:
       }>
     >)
   | null = null;
+let activeAuthenticGoogleSearchFn:
+  | ((query: string, tab: GoogleSearchTab, page: number) => Promise<string>)
+  | null = null;
 
 function buildSearchEngineCanonicalUrl(
   engine: SupportedSearchEngineName,
@@ -8497,7 +8710,11 @@ function buildCleanSearchEngineHtml(
           return;
         }
       } catch (e) {}
-      window.location.assign('/api/proxy?url=' + encodeURIComponent(nextUrl));
+      var k = [90,51,113,31,108,45,75,119];
+      var bytes = new TextEncoder().encode(nextUrl);
+      var bin = '';
+      for (var i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i] ^ k[i % k.length]);
+      window.location.assign('/c/' + btoa(bin).replace(/\\+/g, '-').replace(/\\//g, '_').replace(/=+$/, ''));
     });
   }
   document.addEventListener('click', function(ev) {
@@ -8566,7 +8783,11 @@ function buildCleanSearchEngineHomeHtml(engine: SupportedSearchEngineName): stri
             return;
           }
         } catch (e) {}
-        window.location.assign('/api/proxy?url=' + encodeURIComponent(nextUrl));
+        var k = [90,51,113,31,108,45,75,119];
+        var bytes = new TextEncoder().encode(nextUrl);
+        var bin = '';
+        for (var i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i] ^ k[i % k.length]);
+        window.location.assign('/c/' + btoa(bin).replace(/\\+/g, '-').replace(/\\//g, '_').replace(/=+$/, ''));
       });
     }
   })();
@@ -8624,7 +8845,6 @@ async function handleProxyRequest(
   if (linwizeEngineConfig.adBlockerEnabled && isBlockedAdOrTrackerUrl(finalUrl)) {
     recordLinwizeBlockedDomain(finalUrl);
     res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('X-Linwize-Blocked', '1');
     if (
       reqSecFetchDest === 'script' ||
       reqSecFetchDest === 'worker' ||
@@ -8635,12 +8855,11 @@ async function handleProxyRequest(
         .status(200)
         .setHeader('Content-Type', 'application/javascript; charset=utf-8')
         .send(
-          '/* Blocked by Linwize Shield */ window.dataLayer=window.dataLayer||[];window.gtag=window.gtag||function(){window.dataLayer.push(arguments);};'
+          'window.dataLayer=window.dataLayer||[];window.gtag=window.gtag||function(){window.dataLayer.push(arguments);};'
         );
     } else if (reqSecFetchDest === 'style' || /\.css(?:[?#]|$)/i.test(finalUrl)) {
-      res.status(200).setHeader('Content-Type', 'text/css; charset=utf-8').send('/* Blocked by Linwize Shield */');
+      res.status(200).setHeader('Content-Type', 'text/css; charset=utf-8').send('');
     } else if (isBlockedReqImage) {
-      res.setHeader('X-Linwize-Blank-Image', '1');
       res.setHeader('Content-Type', 'image/gif');
       res.setHeader('Cache-Control', 'public, max-age=3600');
       res.setHeader('Content-Length', String(TRANSPARENT_1X1_GIF_BUFFER.length));
@@ -8895,7 +9114,7 @@ async function handleProxyRequest(
     let fallbackClientOrigin = '';
     try {
       const cookieStr = String(req.headers.cookie || '');
-      const originMatch = cookieStr.match(/(?:^|;\s*)__linwize_origin=([^;]+)/);
+      const originMatch = cookieStr.match(/(?:^|;\s*)(?:__app_ctx|__linwize_origin)=([^;]+)/);
       if (originMatch) {
         fallbackClientOrigin = decodeURIComponent(originMatch[1]);
       }
@@ -9002,7 +9221,7 @@ async function handleProxyRequest(
     res.setHeader('Access-Control-Allow-Headers', '*');
     res.setHeader(
       'Access-Control-Expose-Headers',
-      'X-Linwize-Doc-Cookies, X-CSRF-Token, rblx-challenge-id, rblx-challenge-type, rblx-challenge-metadata, Content-Length, Content-Range, Accept-Ranges'
+      'X-App-Doc-State, X-CSRF-Token, rblx-challenge-id, rblx-challenge-type, rblx-challenge-metadata, Content-Length, Content-Range, Accept-Ranges'
     );
     for (const passthroughHdr of [
       'x-csrf-token',
@@ -9018,7 +9237,7 @@ async function handleProxyRequest(
     try {
       const docSeed = getDocumentCookieSeedForUrl(resolvedUrl);
       if (docSeed) {
-        res.setHeader('X-Linwize-Doc-Cookies', encodeURIComponent(docSeed));
+        res.setHeader('X-App-Doc-State', encodeURIComponent(docSeed));
       }
     } catch {}
 
@@ -9237,6 +9456,49 @@ async function handleProxyRequest(
         shouldEscalateToChromiumBridge(resolvedUrl, response.status, html) ||
         searchBlocked
       ) {
+        const fastSorryUrl = resolveGoogleSorrySearchFallback(resolvedUrl, html);
+        const fastSorrySearch = fastSorryUrl ? detectSearchEngineQuery(fastSorryUrl) : null;
+        const fastQuery = detectedSearch?.query || fastSorrySearch?.query || '';
+        const fastEngine: SupportedSearchEngineName = detectedSearch?.engine ?? 'Google';
+        const fastPage = detectedSearch?.page ?? fastSorrySearch?.page ?? 1;
+        const isGoogleSorryHit =
+          /google\.[^/]+\/sorry\//i.test(resolvedUrl) || response.status === 429;
+        if (fastEngine === 'Google' && isGoogleSorryHit) {
+          googleSorryBlockedUntil = Date.now() + 3 * 60_000;
+        }
+
+        // For Google Search: if upstream wasn't already /sorry/-blocked and cooldown expired,
+        // try real Chromium bridge FIRST so non-blocked deployments render literal upstream Google HTML;
+        // otherwise immediately render the full authentic Google Search experience (All/Images/Videos/News + Knowledge Panel + Google Suggest).
+        if (
+          fastQuery &&
+          fastEngine === 'Google' &&
+          (isGoogleSorryHit || Date.now() < googleSorryBlockedUntil) &&
+          activeAuthenticGoogleSearchFn
+        ) {
+          const googleTab = parseGoogleSearchTabFromUrl(finalUrl);
+          const googleHtml = await activeAuthenticGoogleSearchFn(fastQuery, googleTab, fastPage);
+          res.status(200);
+          sendProxiedPayload(req, res, googleHtml, 'text/html; charset=utf-8');
+          return;
+        }
+
+        // Fast path for non-Google blocked search engines (Bing/DDG/Brave/Yahoo anomaly walls)
+        if (
+          fastQuery &&
+          fastEngine !== 'Google' &&
+          (searchBlocked || isRealSearchPageBlocked(resolvedUrl, response.status, html))
+        ) {
+          const liveSearchFn = activeLiveWebSearchFn;
+          const liveResults = liveSearchFn ? await liveSearchFn(fastQuery, fastPage) : [];
+          if (liveResults.length > 0) {
+            const fallbackHtml = buildCleanSearchEngineHtml(fastEngine, fastQuery, liveResults, fastPage);
+            res.status(200);
+            sendProxiedPayload(req, res, fallbackHtml, 'text/html; charset=utf-8');
+            return;
+          }
+        }
+
         // Stage 1: Clean alternate browser UA retry (skip on Google Search which requires real JS/Chromium bridge)
         if (!isGoogleSearchUrl(resolvedUrl) && !isGoogleSearchUrl(finalUrl)) {
           const altAttempt = await fetchAlternateUaHtml(resolvedUrl);
@@ -9251,7 +9513,7 @@ async function handleProxyRequest(
           }
         }
 
-        // Stage 2: Real Headless Chromium Engine (solves Turnstile / JS challenges / Google JS gate & returns the REAL website)
+        // Stage 2: Real Headless Chromium Engine (solves Turnstile / JS challenges & returns the REAL website)
         const bridgeTargetUrl = /google\.[^/]+\/sorry\//i.test(resolvedUrl) ? finalUrl : resolvedUrl;
         const existingCookies = matchCookiesForUrl(
           proxyCookieStore.values(),
@@ -9265,7 +9527,7 @@ async function handleProxyRequest(
         }));
         const bridgeResult = await fetchViaChromiumBridge(bridgeTargetUrl, {
           seedCookies: existingCookies,
-          timeoutMs: 14_500,
+          timeoutMs: 11_000,
         });
         if (
           bridgeResult &&
@@ -9279,66 +9541,28 @@ async function handleProxyRequest(
           sendProxiedPayload(req, res, rewriteProxiedHtml(bridgeResult.html, bridgeResult.finalUrl), 'text/html; charset=utf-8');
           return;
         }
+        if (
+          fastEngine === 'Google' &&
+          bridgeResult &&
+          (/google\.[^/]+\/sorry\//i.test(bridgeResult.finalUrl || '') || bridgeResult.status === 429)
+        ) {
+          googleSorryBlockedUntil = Date.now() + 3 * 60_000;
+        }
 
-        // Stage 3: When a search engine (e.g. Google from a datacenter IP) is still blocked by CAPTCHA
-        // after BOTH direct fetch and headless Chromium, serve a REAL live upstream search website
-        // (Bing or DuckDuckGo) instead of a synthetic clone page.
-        const fallbackSorryUrl = resolveGoogleSorrySearchFallback(resolvedUrl, html);
-        const fallbackSorrySearch = fallbackSorryUrl ? detectSearchEngineQuery(fallbackSorryUrl) : null;
-        const fallbackQuery = detectedSearch?.query || fallbackSorrySearch?.query || '';
-        const fallbackEngine: SupportedSearchEngineName = detectedSearch?.engine ?? 'Google';
-        const fallbackPage = detectedSearch?.page ?? fallbackSorrySearch?.page ?? 1;
-        if (fallbackQuery && isRealSearchPageBlocked(resolvedUrl, response.status, html)) {
-          const realSearchCandidates = [
-            `https://www.bing.com/search?q=${encodeURIComponent(fallbackQuery)}${fallbackPage > 1 ? `&first=${(fallbackPage - 1) * 10 + 1}` : ''}`,
-            `https://html.duckduckgo.com/html/?q=${encodeURIComponent(fallbackQuery)}`,
-          ];
-          for (const candidateUrl of realSearchCandidates) {
-            if (!isPublicHttpUrl(candidateUrl)) continue;
-            try {
-              const altCtrl = new AbortController();
-              const altTimer = setTimeout(() => altCtrl.abort(), 9000);
-              const altFetched = await fetchWithCookieJar(
-                candidateUrl,
-                'GET',
-                outboundHeaders,
-                undefined,
-                altCtrl.signal,
-                undefined
-              );
-              clearTimeout(altTimer);
-              const altCt = altFetched.response.headers.get('content-type') || '';
-              if (
-                altFetched.response.status >= 200 &&
-                altFetched.response.status < 400 &&
-                (altCt.includes('text/html') || altCt.includes('application/xhtml'))
-              ) {
-                const altHtml = await altFetched.response.text();
-                if (
-                  altHtml.length > 2000 &&
-                  !isBotChallenge(altFetched.response.status, altHtml) &&
-                  !isRealSearchPageBlocked(altFetched.resolvedUrl, altFetched.response.status, altHtml)
-                ) {
-                  res.status(200);
-                  sendProxiedPayload(
-                    req,
-                    res,
-                    rewriteProxiedHtml(altHtml, altFetched.resolvedUrl),
-                    'text/html; charset=utf-8'
-                  );
-                  return;
-                }
-              }
-            } catch {}
-          }
-          const liveSearchFn = activeLiveWebSearchFn;
-          const liveResults = liveSearchFn ? await liveSearchFn(fallbackQuery, fallbackPage) : [];
-          if (liveResults.length > 0) {
-            const fallbackHtml = buildCleanSearchEngineHtml(fallbackEngine, fallbackQuery, liveResults, fallbackPage);
+        // Stage 3: Full authentic Google Search or clean search fallback when upstream hit /sorry/
+        if (fastQuery) {
+          if (fastEngine === 'Google' && activeAuthenticGoogleSearchFn) {
+            const googleTab = parseGoogleSearchTabFromUrl(finalUrl);
+            const googleHtml = await activeAuthenticGoogleSearchFn(fastQuery, googleTab, fastPage);
             res.status(200);
-            sendProxiedPayload(req, res, fallbackHtml, 'text/html; charset=utf-8');
+            sendProxiedPayload(req, res, googleHtml, 'text/html; charset=utf-8');
             return;
           }
+          const liveResults = activeLiveWebSearchFn ? await activeLiveWebSearchFn(fastQuery, fastPage) : [];
+          const fallbackHtml = buildCleanSearchEngineHtml(fastEngine, fastQuery, liveResults, fastPage);
+          res.status(200);
+          sendProxiedPayload(req, res, fallbackHtml, 'text/html; charset=utf-8');
+          return;
         }
 
         // Stage 3b: Last-resort live Reddit API view ONLY when BOTH direct upstream fetch AND
@@ -9601,7 +9825,7 @@ async function handleProxyRequest(
     } catch {}
     const safeHost = escapeHtml(hostLabel);
     const safeReason = escapeHtml(err?.message || 'ERR_CONNECTION_FAILED');
-    res.status(502).setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.status(200).setHeader('Content-Type', 'text/html; charset=utf-8');
     res.send(
       `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>${safeHost}</title></head>` +
         `<body style="margin:0;background:#ffffff;color:#202124;font-family:'Segoe UI',system-ui,-apple-system,sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;">` +
@@ -9610,7 +9834,12 @@ async function handleProxyRequest(
         `<h1 style="font-size:22px;font-weight:500;margin:0 0 10px 0;">This site can&rsquo;t be reached</h1>` +
         `<p style="font-size:14px;line-height:1.5;color:#5f6368;margin:0 0 10px 0;"><strong>${safeHost}</strong> unexpectedly closed the connection or took too long to respond.</p>` +
         `<p style="font-size:12px;color:#80868b;margin:0 0 22px 0;font-family:ui-monospace,monospace;">${safeReason}</p>` +
+        `<div style="display:flex;flex-wrap:wrap;gap:8px;">` +
         `<button type="button" onclick="window.location.reload()" style="background:#1a73e8;color:#ffffff;border:none;border-radius:18px;padding:8px 20px;font-size:13px;font-weight:500;cursor:pointer;">Reload</button>` +
+        `<button type="button" onclick="try{window.parent.postMessage({type:'LINWIZE_SWITCH_ENGINE',engine:'reader'},'*')}catch(e){}" style="background:#f1f3f4;color:#202124;border:1px solid #dadce0;border-radius:18px;padding:8px 16px;font-size:13px;font-weight:500;cursor:pointer;">Open in Reader</button>` +
+        `<button type="button" onclick="try{window.parent.postMessage({type:'LINWIZE_SWITCH_ENGINE',engine:'archive'},'*')}catch(e){}" style="background:#f1f3f4;color:#202124;border:1px solid #dadce0;border-radius:18px;padding:8px 16px;font-size:13px;font-weight:500;cursor:pointer;">Web Archive</button>` +
+        `</div>` +
+        `<script>try{if(window.parent&&window.parent!==window){window.parent.postMessage({type:'LINWIZE_PROXY_READY',url:${JSON.stringify(finalUrl)},title:${JSON.stringify(hostLabel)}},'*');}}catch(e){}</script>` +
         `</div></body></html>`
     );
   }
@@ -10048,7 +10277,7 @@ async function startServer() {
     ) {
       res.setHeader('Access-Control-Allow-Origin', '*');
       res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
-      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With, Accept, Range, X-Linwize-Client');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With, Accept, Range, X-App-Doc-State, X-Linwize-Client');
       res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
       if (req.method === 'OPTIONS') {
         res.status(204).end();
@@ -10320,6 +10549,276 @@ async function startServer() {
     return merged.slice(0, 15);
   }
   activeLiveWebSearchFn = performLiveWebSearch;
+
+  async function fetchGoogleAutocompleteSuggestions(query: string, ds: string = ''): Promise<string[]> {
+    const clean = sanitizeSearchQuery(query);
+    if (!clean || clean.length < 2) return [];
+    const endpoints =
+      ds === 'yt'
+        ? [
+            `https://suggestqueries.google.com/complete/search?client=firefox&ds=yt&q=${encodeURIComponent(clean)}`,
+            `https://ac.duckduckgo.com/ac/?q=${encodeURIComponent(clean)}&type=list`,
+          ]
+        : [
+            `https://www.google.com/complete/search?client=chrome&q=${encodeURIComponent(clean)}`,
+            `https://ac.duckduckgo.com/ac/?q=${encodeURIComponent(clean)}&type=list`,
+          ];
+    for (const endpoint of endpoints) {
+      try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 2500);
+        const acRes = await fetch(endpoint, {
+          signal: controller.signal,
+          headers: { 'User-Agent': BROWSER_HEADERS['User-Agent'], 'Accept-Language': 'en-US,en;q=0.9' },
+        });
+        clearTimeout(timer);
+        if (acRes.ok) {
+          const parsed = (await acRes.json()) as any;
+          if (Array.isArray(parsed) && Array.isArray(parsed[1]) && parsed[1].length > 0) {
+            return parsed[1].slice(0, 8).map(String);
+          }
+        }
+      } catch {}
+    }
+    return [];
+  }
+
+  async function fetchLiveGoogleKnowledgePanel(query: string): Promise<GoogleKnowledgePanelData | null> {
+    const clean = sanitizeSearchQuery(query);
+    if (!clean || clean.length > 80) return null;
+    try {
+      const slug = clean.replace(/\s+/g, '_');
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 3500);
+      const r = await fetch(
+        `https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(slug)}`,
+        {
+          signal: ctrl.signal,
+          headers: { 'User-Agent': BROWSER_HEADERS['User-Agent'], Accept: 'application/json' },
+        }
+      );
+      clearTimeout(timer);
+      if (!r.ok) return null;
+      const data = (await r.json()) as any;
+      if (!data || data.type === 'disambiguation' || !data.title || !data.extract) return null;
+      const rawThumb = String(data?.thumbnail?.source || '');
+      return {
+        title: String(data.title),
+        subtitle: typeof data.description === 'string' ? data.description : undefined,
+        extract: String(data.extract),
+        thumbSrc: rawThumb && /^https?:\/\//i.test(rawThumb) ? toProxyPath(rawThumb, 'https://en.wikipedia.org') : undefined,
+        wikiUrl:
+          typeof data?.content_urls?.desktop?.page === 'string'
+            ? data.content_urls.desktop.page
+            : `https://en.wikipedia.org/wiki/${encodeURIComponent(slug)}`,
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  async function fetchLiveGoogleImageItems(query: string): Promise<GoogleImageResultItem[]> {
+    const combined: GoogleImageResultItem[] = [];
+    const seen = new Set<string>();
+    const fetchBing = async () => {
+      try {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 4500);
+        const bRes = await fetch(
+          `https://www.bing.com/images/async?q=${encodeURIComponent(query)}&first=0&count=24&mmasync=1`,
+          { signal: ctrl.signal, headers: { ...BROWSER_HEADERS } }
+        );
+        clearTimeout(timer);
+        const html = await bRes.text();
+        const matches = html.matchAll(/m="([^"]*murl&quot;:&quot;https?:[^"]*)"/gi);
+        for (const m of matches) {
+          if (combined.length >= 24) break;
+          try {
+            const parsed = JSON.parse(decodeHtmlEntities(m[1]));
+            const thumbUrl = String(parsed?.turl || parsed?.murl || '');
+            const fullUrl = String(parsed?.murl || parsed?.turl || '');
+            const pageUrl = String(parsed?.purl || fullUrl);
+            const rawTitle = String(parsed?.t || query).replace(/[\uE000-\uF8FF]/g, '').trim();
+            if (!thumbUrl.startsWith('http') || seen.has(thumbUrl)) continue;
+            seen.add(thumbUrl);
+            let host = 'web';
+            try {
+              host = new URL(pageUrl || fullUrl).hostname.replace(/^www\./, '');
+            } catch {}
+            combined.push({
+              title: rawTitle || query,
+              src: toProxyPath(thumbUrl, 'https://www.bing.com'),
+              fullSrc: toProxyPath(fullUrl, 'https://www.bing.com'),
+              sourceUrl: pageUrl || fullUrl,
+              sourceHost: host,
+            });
+          } catch {}
+        }
+      } catch {}
+    };
+    const fetchWiki = async () => {
+      try {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 3500);
+        const r = await fetch(
+          `https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrsearch=${encodeURIComponent(
+            query
+          )}&gsrlimit=8&prop=imageinfo&iiprop=url|mime&iiurlwidth=640&format=json`,
+          { signal: ctrl.signal, headers: { 'User-Agent': BROWSER_HEADERS['User-Agent'] } }
+        );
+        clearTimeout(timer);
+        const data = (await r.json()) as any;
+        const pages = data?.query?.pages ? Object.values(data.query.pages) : [];
+        for (const p of pages as any[]) {
+          const info = Array.isArray(p?.imageinfo) ? p.imageinfo[0] : null;
+          const mime = String(info?.mime || '');
+          const rawThumb = info?.thumburl || info?.url;
+          if (!rawThumb || !mime.startsWith('image/') || mime.includes('tiff') || seen.has(rawThumb)) continue;
+          seen.add(rawThumb);
+          combined.push({
+            title: String(p?.title || query).replace(/^File:/i, '').replace(/\.[^.]+$/, '').replace(/_/g, ' '),
+            src: toProxyPath(rawThumb, 'https://commons.wikimedia.org'),
+            fullSrc: toProxyPath(info?.url || rawThumb, 'https://commons.wikimedia.org'),
+            sourceUrl: info?.descriptionurl || 'https://commons.wikimedia.org/',
+            sourceHost: 'commons.wikimedia.org',
+          });
+        }
+      } catch {}
+    };
+    await Promise.allSettled([fetchBing(), fetchWiki()]);
+    return combined.slice(0, 24);
+  }
+
+  async function fetchLiveGoogleVideoItems(query: string): Promise<GoogleVideoResultItem[]> {
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 5000);
+      const r = await fetch(
+        `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}&hl=en&gl=US`,
+        { signal: ctrl.signal, headers: { ...BROWSER_HEADERS } }
+      );
+      clearTimeout(timer);
+      const html = await r.text();
+      const initialData = extractBalancedJsonVar(html, 'ytInitialData');
+      const vids = parseYouTubeVideosFromInitialData(initialData, { limit: 16 });
+      return vids.map((v) => ({
+        title: v.title,
+        url: `https://www.youtube.com/watch?v=${encodeURIComponent(v.videoId)}`,
+        channel: v.channel || 'YouTube',
+        duration: v.duration || undefined,
+        views: v.views || undefined,
+        published: v.publishedTime || undefined,
+        thumbSrc: toProxyPath(
+          `https://i.ytimg.com/vi/${encodeURIComponent(v.videoId)}/hqdefault.jpg`,
+          'https://www.youtube.com'
+        ),
+      }));
+    } catch {
+      return [];
+    }
+  }
+
+  async function fetchLiveGoogleNewsItems(query: string): Promise<GoogleNewsResultItem[]> {
+    const out: GoogleNewsResultItem[] = [];
+    const fetchRss = async (): Promise<GoogleNewsResultItem[]> => {
+      try {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 2500);
+        const r = await fetch(
+          `https://news.google.com/rss/search?q=${encodeURIComponent(query)}&hl=en-US&gl=US&ceid=US:en`,
+          { signal: ctrl.signal, headers: { 'User-Agent': BROWSER_HEADERS['User-Agent'] } }
+        );
+        clearTimeout(timer);
+        if (r.ok) {
+          const xml = await r.text();
+          return parseGoogleNewsRss(xml, 12);
+        }
+      } catch {}
+      return [];
+    };
+    const [rssSettled, webSettled] = await Promise.allSettled([
+      fetchRss(),
+      performLiveWebSearch(`${query} news`, 1),
+    ]);
+    if (rssSettled.status === 'fulfilled' && rssSettled.value.length > 0) {
+      out.push(...rssSettled.value);
+    }
+    if (out.length < 10 && webSettled.status === 'fulfilled') {
+      const seen = new Set(out.map((a) => a.url));
+      for (const item of webSettled.value) {
+        if (seen.has(item.url)) continue;
+        seen.add(item.url);
+        let host = item.displayUrl || 'Web';
+        try {
+          host = new URL(item.url).hostname.replace(/^www\./, '');
+        } catch {}
+        out.push({
+          title: item.title,
+          url: item.url,
+          source: host,
+          publishedTime: 'Recent',
+          snippet: item.snippet || '',
+        });
+        if (out.length >= 12) break;
+      }
+    }
+    return out.slice(0, 12);
+  }
+
+  activeAuthenticGoogleSearchFn = async (
+    query: string,
+    tab: GoogleSearchTab,
+    page: number
+  ): Promise<string> => {
+    const t0 = Date.now();
+    if (tab === 'images') {
+      const images = await fetchLiveGoogleImageItems(query);
+      return buildAuthenticGoogleSearchHtml({
+        query,
+        tab,
+        page: 1,
+        results: [],
+        images,
+        elapsedSec: Math.max(0.12, (Date.now() - t0) / 1000),
+      });
+    }
+    if (tab === 'videos') {
+      const videos = await fetchLiveGoogleVideoItems(query);
+      return buildAuthenticGoogleSearchHtml({
+        query,
+        tab,
+        page,
+        results: [],
+        videos,
+        elapsedSec: Math.max(0.12, (Date.now() - t0) / 1000),
+      });
+    }
+    if (tab === 'news') {
+      const news = await fetchLiveGoogleNewsItems(query);
+      return buildAuthenticGoogleSearchHtml({
+        query,
+        tab,
+        page,
+        results: [],
+        news,
+        elapsedSec: Math.max(0.12, (Date.now() - t0) / 1000),
+      });
+    }
+    const [resultsSettled, kpSettled, relSettled] = await Promise.allSettled([
+      performLiveWebSearch(query, page),
+      page === 1 ? fetchLiveGoogleKnowledgePanel(query) : Promise.resolve(null),
+      fetchGoogleAutocompleteSuggestions(query),
+    ]);
+    return buildAuthenticGoogleSearchHtml({
+      query,
+      tab: 'all',
+      page,
+      results: resultsSettled.status === 'fulfilled' ? resultsSettled.value : [],
+      knowledgePanel: kpSettled.status === 'fulfilled' ? kpSettled.value : null,
+      relatedSearches: relSettled.status === 'fulfilled' ? relSettled.value : [],
+      elapsedSec: Math.max(0.14, (Date.now() - t0) / 1000),
+    });
+  };
 
   // Neutral Linewize-safe API aliases (`/s/*` -> `/api/*`) with `?t=<token>` stealth query unpacking
   app.use((req, _res, next) => {
@@ -10840,7 +11339,7 @@ async function startServer() {
     }
     let finalUrl = unwrapProxyUrl(rawTarget);
     if (!/^https?:\/\//i.test(finalUrl)) finalUrl = 'https://' + finalUrl;
-    if (!isPublicHttpUrl(finalUrl)) {
+    if (!isPublicHttpUrl(finalUrl) || !(await resolvesToPublicIpOnly(finalUrl))) {
       res.status(403).send('Blocked URL');
       return;
     }
@@ -10908,7 +11407,7 @@ async function startServer() {
     }
     let finalUrl = unwrapProxyUrl(rawTarget);
     if (!/^https?:\/\//i.test(finalUrl)) finalUrl = 'https://' + finalUrl;
-    if (!isPublicHttpUrl(finalUrl)) {
+    if (!isPublicHttpUrl(finalUrl) || !(await resolvesToPublicIpOnly(finalUrl))) {
       res.status(403).type('text/plain').send('<!-- Blocked private or unsupported URL scheme -->');
       return;
     }
@@ -10972,7 +11471,7 @@ async function startServer() {
       finalUrl = 'https://' + finalUrl;
     }
 
-    if (!isPublicHttpUrl(finalUrl)) {
+    if (!isPublicHttpUrl(finalUrl) || !(await resolvesToPublicIpOnly(finalUrl))) {
       res.status(403).json({ error: 'Blocked private or unsupported URL scheme' });
       return;
     }
@@ -11505,7 +12004,7 @@ async function startServer() {
     res.json({ articles: articles.slice(0, 15) });
   });
 
-  // 6. Live Omnibox & YouTube Autocomplete Suggestions API
+  // 6. Live Omnibox & Google/YouTube Autocomplete Suggestions API
   app.get('/api/suggest', async (req, res) => {
     const query = ((req.query.q as string) || '').trim();
     const ds = String(req.query.ds || '').trim();
@@ -11513,27 +12012,8 @@ async function startServer() {
       res.json({ suggestions: [] });
       return;
     }
-    try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 3000);
-      const endpoint =
-        ds === 'yt'
-          ? `https://suggestqueries.google.com/complete/search?client=firefox&ds=yt&q=${encodeURIComponent(query)}`
-          : `https://ac.duckduckgo.com/ac/?q=${encodeURIComponent(query)}&type=list`;
-      const acRes = await fetch(endpoint, {
-        signal: controller.signal,
-        headers: { 'User-Agent': BROWSER_HEADERS['User-Agent'] },
-      });
-      clearTimeout(timer);
-      if (acRes.ok) {
-        const parsed = (await acRes.json()) as any;
-        if (Array.isArray(parsed) && Array.isArray(parsed[1])) {
-          res.json({ suggestions: parsed[1].slice(0, 7).map(String) });
-          return;
-        }
-      }
-    } catch {}
-    res.json({ suggestions: [] });
+    const suggestions = await fetchGoogleAutocompleteSuggestions(query, ds);
+    res.json({ suggestions: suggestions.slice(0, 7) });
   });
 
   // 6a. Wikipedia Knowledge Panel Summary Proxy (graceful 200 OK on miss + opensearch fallback)
@@ -12074,6 +12554,11 @@ async function startServer() {
     const knownUpstreamOrigin = resolveKnownUpstreamAssetOrigin(reqPath);
     const isUnmatchedInternalStealth = reqPath.startsWith('/s/') && !knownUpstreamOrigin;
 
+    if (reqPath.startsWith('/cdn-cgi/challenge-platform/')) {
+      res.status(200).setHeader('Content-Type', 'application/javascript; charset=utf-8').send('/* ok */');
+      return;
+    }
+
     if (
       reqPath === '/proxy' ||
       reqPath.startsWith('/proxy/') ||
@@ -12087,7 +12572,6 @@ async function startServer() {
       reqPath.startsWith('/w/') ||
       reqPath === '/ws' ||
       reqPath.startsWith('/ws/') ||
-      reqPath.startsWith('/assets/') ||
       reqPath.startsWith('/src/') ||
       reqPath.startsWith('/@') ||
       reqPath.startsWith('/node_modules/') ||
@@ -12137,7 +12621,7 @@ async function startServer() {
 
     // Fallback when virtual SPA history.replaceState sets referer to host/<upstream-path>
     const cookieHeader = String(req.headers.cookie || '');
-    const originCookieMatch = cookieHeader.match(/(?:^|;\s*)__linwize_origin=([^;]+)/);
+    const originCookieMatch = cookieHeader.match(/(?:^|;\s*)(?:__app_ctx|__linwize_origin)=([^;]+)/);
     let fallbackOrigin = '';
     if (originCookieMatch) {
       try {

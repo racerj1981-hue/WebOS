@@ -269,8 +269,8 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({
     ? 'bg-transparent border-white/[0.06]'
     : 'bg-transparent border-black/[0.06]';
   const cardBg = isDark
-    ? 'bg-white/[0.055] border-white/[0.065] border-t-white/[0.11] shadow-[0_1px_3px_rgba(0,0,0,0.22)]'
-    : 'bg-white/78 border-black/[0.06] border-b-black/[0.11] shadow-[0_1px_2px_rgba(0,0,0,0.03)]';
+    ? 'bg-[#2b2b2b]/95 border-white/[0.075] border-t-white/[0.10] shadow-[0_1px_3px_rgba(0,0,0,0.22)]'
+    : 'bg-white/95 border-black/[0.07] border-b-black/[0.11] shadow-[0_1px_2px_rgba(0,0,0,0.035)]';
 
   return (
     <div className={`flex flex-col h-full w-full select-none text-xs font-sans ${themeBg}`}>
@@ -347,7 +347,7 @@ export const SettingsApp: React.FC<SettingsAppProps> = ({
             }}
             placeholder="Find a setting"
             aria-label="Find a setting"
-            className="w-full pl-8 pr-2.5 py-1.5 bg-white/88 dark:bg-white/[0.065] border border-black/[0.08] border-b-black/[0.22] dark:border-white/[0.08] dark:border-b-white/[0.22] rounded-[4px] text-xs outline-none win11-input-focus text-neutral-900 dark:text-neutral-100 placeholder:text-neutral-500 dark:placeholder:text-neutral-400"
+            className="w-full pl-8 pr-2.5 py-1.5 bg-white/95 dark:bg-[#2b2b2b]/95 border border-black/[0.085] border-b-black/[0.22] dark:border-white/[0.09] dark:border-b-white/[0.22] rounded-[4px] text-xs outline-none win11-input-focus text-neutral-900 dark:text-neutral-100 placeholder:text-neutral-500 dark:placeholder:text-neutral-400"
           />
         </div>
 

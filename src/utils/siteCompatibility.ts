@@ -413,9 +413,39 @@ export function buildWorkerProxyBootstrap(
   }`;
 
   return `(function(){
-  if (self.__LINWIZE_WORKER_PATCHED__) return;
-  self.__LINWIZE_WORKER_PATCHED__ = true;
+  if (self.__APP_WORKER_PATCHED__) return;
+  self.__APP_WORKER_PATCHED__ = true;
   var _lwBase = ${safeBase};
+  var _xorKey = [0x5a, 0x33, 0x71, 0x1f, 0x6c, 0x2d, 0x4b, 0x77];
+  function _b64UrlXor(str) {
+    try {
+      var bytes = typeof TextEncoder !== 'undefined' ? new TextEncoder().encode(str) : null;
+      if (!bytes) {
+        var enc = unescape(encodeURIComponent(str));
+        bytes = new Uint8Array(enc.length);
+        for (var j = 0; j < enc.length; j++) bytes[j] = enc.charCodeAt(j);
+      }
+      var bin = '';
+      for (var i = 0; i < bytes.length; i++) {
+        bin += String.fromCharCode(bytes[i] ^ _xorKey[i % _xorKey.length]);
+      }
+      return btoa(bin).replace(/\\+/g, '-').replace(/\\//g, '_').replace(/=+$/, '');
+    } catch (e) {
+      return '';
+    }
+  }
+  function _decodeStealthToken(tok) {
+    try {
+      var b64 = String(tok || '').replace(/-/g, '+').replace(/_/g, '/');
+      while (b64.length % 4) b64 += '=';
+      var bin = atob(b64);
+      var out = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i) ^ _xorKey[i % _xorKey.length];
+      return typeof TextDecoder !== 'undefined' ? new TextDecoder().decode(out) : '';
+    } catch (e) {
+      return '';
+    }
+  }
   function _extractUrl(v) {
     if (typeof v === 'string') return v;
     if (v && typeof v === 'object') {
@@ -429,17 +459,17 @@ export function buildWorkerProxyBootstrap(
     if (!s) return s;
     try {
       var loc = self.location;
-      if (s.indexOf('/proxy/') !== -1) {
-        var idx = s.indexOf('/proxy/');
-        var rest = s.slice(idx + 7);
-        var m = rest.match(/^(https?)\\/([^/?#]+)(.*)$/i);
-        if (m) return m[1].toLowerCase() + '://' + m[2] + (m[3] || '/');
+      var cMatch = s.match(/(?:^|\\/c\\/)([A-Za-z0-9_-]{8,})(?:[/?#].*)?$/);
+      if (s.indexOf('/c/') !== -1 && cMatch && cMatch[1]) {
+        var dec = _decodeStealthToken(cMatch[1]);
+        if (dec && /^https?:\\/\\//i.test(dec)) return dec;
       }
       var parsed = new URL(s, _lwBase);
       if (loc && loc.host && parsed.host === loc.host) {
-        if (parsed.pathname.indexOf('/proxy/') === 0) {
-          var pm = parsed.pathname.slice(7).match(/^(https?)\\/([^/?#]+)(.*)$/i);
-          if (pm) return pm[1].toLowerCase() + '://' + pm[2] + (pm[3] || '/') + parsed.search + parsed.hash;
+        if (parsed.pathname.indexOf('/c/') === 0) {
+          var seg = parsed.pathname.slice(3).split('/')[0];
+          var dec2 = _decodeStealthToken(seg);
+          if (dec2 && /^https?:\\/\\//i.test(dec2)) return dec2;
         }
         return new URL(parsed.pathname + parsed.search + parsed.hash, _lwBase).toString();
       }
@@ -454,30 +484,40 @@ export function buildWorkerProxyBootstrap(
     var t = s.trim();
     if (
       !t ||
-      t.indexOf('/proxy/') === 0 ||
+      t.indexOf('/c/') === 0 ||
+      t.indexOf('/s/') === 0 ||
+      t.indexOf('/w/') === 0 ||
       t.indexOf('/api/') === 0 ||
-      t.indexOf('/ws-proxy/') === 0 ||
       /^(?:data|blob|about):/i.test(t)
     ) {
       return v;
     }
     try {
       var loc = self.location;
-      if (loc && loc.origin && (t.indexOf(loc.origin + '/proxy/') === 0 || t.indexOf(loc.origin + '/api/') === 0)) {
+      if (
+        loc &&
+        loc.origin &&
+        (t.indexOf(loc.origin + '/c/') === 0 ||
+          t.indexOf(loc.origin + '/s/') === 0 ||
+          t.indexOf(loc.origin + '/api/') === 0)
+      ) {
         return v;
       }
       var abs = _resolveUp(t);
       var u = new URL(abs);
       if (u.protocol !== 'http:' && u.protocol !== 'https:') return v;
-      var proto = u.protocol.replace(':', '').toLowerCase();
-      return (loc && loc.origin ? loc.origin : '') + '/proxy/' + proto + '/' + u.host + u.pathname + u.search + u.hash;
+      var hash = u.hash || '';
+      var withoutHash = u.toString().slice(0, u.toString().length - hash.length);
+      var tok = _b64UrlXor(withoutHash);
+      if (!tok) return v;
+      return (loc && loc.origin ? loc.origin : '') + '/c/' + tok + hash;
     } catch (e) {
       return v;
     }
   }
   function _toWsProxy(v) {
     var s = _extractUrl(v);
-    if (!s || s.indexOf('/ws-proxy/') !== -1) return v;
+    if (!s || /\\/w\\/[A-Za-z0-9_-]{8,}/.test(s)) return v;
     try {
       var loc = self.location;
       var localProto = loc && loc.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -492,7 +532,9 @@ export function buildWorkerProxyBootstrap(
       }
       if (loc && u.host === loc.host) return v;
       var sc = u.protocol === 'ws:' ? 'ws' : 'wss';
-      return localOrigin + '/ws-proxy/' + sc + '/' + u.host + u.pathname + u.search;
+      var targetWs = sc + '://' + u.host + u.pathname + u.search;
+      var wsTok = _b64UrlXor(targetWs);
+      return wsTok ? localOrigin + '/w/' + wsTok : v;
     } catch (e) {
       return v;
     }
@@ -504,7 +546,7 @@ export function buildWorkerProxyBootstrap(
         if (typeof input === 'string' || (input && typeof input === 'object' && typeof input.href === 'string')) {
           return _origFetch(_toProxy(input), init);
         }
-        if (input && typeof input.url === 'string' && input.url.indexOf('/proxy/') === -1) {
+        if (input && typeof input.url === 'string' && input.url.indexOf('/c/') === -1 && input.url.indexOf('/s/') === -1) {
           var mapped = _toProxy(input.url);
           if (mapped !== input.url && typeof self.Request === 'function') {
             return _origFetch(new self.Request(mapped, input), init);
@@ -944,7 +986,8 @@ export function filterForwardableProxyHeaders(
       lower.startsWith('sec-ch-') ||
       lower.startsWith('x-forwarded-') ||
       lower.startsWith('cf-') ||
-      lower.startsWith('x-linwize-')
+      lower.startsWith('x-linwize-') ||
+      lower.startsWith('x-app-doc-')
     ) {
       continue;
     }
@@ -1008,9 +1051,9 @@ export function isCacheableStaticAsset(
 export function buildOriginCookieHeader(originValue: string, isHttps: boolean): string {
   const encoded = encodeURIComponent(originValue);
   if (isHttps) {
-    return `__linwize_origin=${encoded}; Path=/; HttpOnly; Secure; SameSite=None; Partitioned`;
+    return `__app_ctx=${encoded}; Path=/; HttpOnly; Secure; SameSite=None; Partitioned`;
   }
-  return `__linwize_origin=${encoded}; Path=/; HttpOnly; SameSite=Lax`;
+  return `__app_ctx=${encoded}; Path=/; HttpOnly; SameSite=Lax`;
 }
 
 /**
@@ -1130,8 +1173,13 @@ export function shouldInterceptProxyNavigation(params: {
     return { intercept: true, isCrossOriginEscape: true };
   }
 
-  // Same-origin navigation: already routed through /proxy/ or /api/
-  if (parsedDest.pathname.startsWith('/proxy/') || parsedDest.pathname.startsWith('/api/')) {
+  // Same-origin navigation: already routed through /c/, /s/, /proxy/, or /api/
+  if (
+    parsedDest.pathname.startsWith('/c/') ||
+    parsedDest.pathname.startsWith('/s/') ||
+    parsedDest.pathname.startsWith('/proxy/') ||
+    parsedDest.pathname.startsWith('/api/')
+  ) {
     return { intercept: false, isCrossOriginEscape: false };
   }
 
@@ -2285,15 +2333,28 @@ export function isRealSearchPageBlocked(
 ): boolean {
   if (status === 403 || status === 429 || status === 503 || status >= 500) return true;
   if (/google\.[^/]+\/sorry\//i.test(resolvedUrl)) return true;
-  const sample = String(html || '').slice(0, 24000);
+  const fullHtml = String(html || '');
+  const sample = fullHtml.slice(0, 24000);
   if (sample.length < 300) return true;
   if (
     /\/httpservice\/retry\/enablejs/i.test(sample) ||
     /Please click <a[^>]*>here<\/a> if you are not redirected within a few seconds/i.test(sample) ||
     /Our systems have detected unusual traffic/i.test(sample) ||
-    /g-recaptcha|cf-browser-verification|captcha-form/i.test(sample)
+    /g-recaptcha|cf-browser-verification|captcha-form/i.test(sample) ||
+    /anomaly-modal|Unfortunately,\s*bots use DuckDuckGo/i.test(sample)
   ) {
     return true;
+  }
+  // Bing frequently returns a blank JS-redirect shell (?rdr=1&rdrig=...) with no search results
+  if (/(?:^|\.)bing\.com\//i.test(resolvedUrl)) {
+    const hasBingResults = /id=["']?b_results["']?|class=["'][^"']*b_algo/i.test(fullHtml);
+    const hasRdrRedirect =
+      /[?&]rdr=1\b/i.test(resolvedUrl) ||
+      /rdr=1&(?:amp;)?rdrig=/i.test(sample) ||
+      (/location\.(?:replace|assign|href)\s*[=(]/i.test(sample) && !hasBingResults);
+    if (!hasBingResults && (hasRdrRedirect || fullHtml.length < 6000)) {
+      return true;
+    }
   }
   return false;
 }
@@ -2316,6 +2377,16 @@ export function neutralizeBingClientReloadScript(scriptBody: string): string {
   if (out.includes('dmreloadlight') || out.includes('location.replace("?"')) {
     out = out.replace(
       /\b(?:_w|window)\.location\.replace\(\s*["']\?["']\s*\+\s*[a-zA-Z_$][\w$]*\s*\)/g,
+      'void 0'
+    );
+  }
+  if (out.includes('rdrig=') || out.includes('rdr=1')) {
+    out = out.replace(
+      /\b(?:(?:_w|window)\.)?location\.(?:replace|assign)\([^)]*\)/g,
+      'void 0'
+    );
+    out = out.replace(
+      /\b(?:(?:_w|window)\.)?location\.href\s*=\s*[^;,\n}]+/g,
       'void 0'
     );
   }

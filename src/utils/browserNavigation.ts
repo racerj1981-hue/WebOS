@@ -4,7 +4,7 @@
  */
 
 import { isStaticHostingWithoutBackend, resolveBackendUrl } from './githubHosting';
-import { decodeStealthProxyUrl } from './stealthTransport';
+import { decodeStealthProxyUrl, encodeStealthProxyUrl } from './stealthTransport';
 import { sanitizeHtmlFragment } from './securityGuards';
 
 export type BrowserTabType = 'home' | 'search' | 'wiki' | 'game' | 'code' | 'web' | 'internal';
@@ -512,15 +512,20 @@ function rewriteSrcsetThroughProxy(rawSrcset: string, useProxy = true): string {
       const urlPart = spaceIdx === -1 ? trimmed : trimmed.slice(0, spaceIdx);
       const descriptor = spaceIdx === -1 ? '' : trimmed.slice(spaceIdx);
       const normalized = urlPart.startsWith('//') ? `https:${urlPart}` : urlPart;
-      if (normalized.startsWith('/proxy/') || normalized.startsWith('/api/proxy') || normalized.startsWith('data:')) {
+      if (
+        normalized.startsWith('/c/') ||
+        normalized.startsWith('/proxy/') ||
+        normalized.startsWith('/api/proxy') ||
+        normalized.startsWith('data:')
+      ) {
         return `${normalized}${descriptor}`;
       }
       if (/^https?:\/\//i.test(normalized)) {
-        return `${useProxy ? toLinwizeProxyPath(normalized) : normalized}${descriptor}`;
+        return `${useProxy ? encodeStealthProxyUrl(normalized) : normalized}${descriptor}`;
       }
       if (normalized.startsWith('/')) {
         const abs = `https://en.wikipedia.org${normalized}`;
-        return `${useProxy ? toLinwizeProxyPath(abs) : abs}${descriptor}`;
+        return `${useProxy ? encodeStealthProxyUrl(abs) : abs}${descriptor}`;
       }
       return trimmed;
     })
@@ -536,19 +541,25 @@ export function sanitizeWikipediaHtml(
     .replace(/href="\/wiki\//g, 'data-wikilink="')
     .replace(/\b(src|poster)\s*=\s*"([^"]*)"/gi, (_m, attr: string, rawVal: string) => {
       const val = rawVal.trim();
-      if (!val || val.startsWith('data:') || val.startsWith('/proxy/') || val.startsWith('/api/proxy')) {
+      if (
+        !val ||
+        val.startsWith('data:') ||
+        val.startsWith('/c/') ||
+        val.startsWith('/proxy/') ||
+        val.startsWith('/api/proxy')
+      ) {
         return `${attr}="${val}"`;
       }
       if (val.startsWith('//')) {
         const abs = `https:${val}`;
-        return `${attr}="${useProxy ? toLinwizeProxyPath(abs) : abs}"`;
+        return `${attr}="${useProxy ? encodeStealthProxyUrl(abs) : abs}"`;
       }
       if (/^https?:\/\//i.test(val)) {
-        return `${attr}="${useProxy ? toLinwizeProxyPath(val) : val}"`;
+        return `${attr}="${useProxy ? encodeStealthProxyUrl(val) : val}"`;
       }
       if (val.startsWith('/')) {
         const abs = `https://en.wikipedia.org${val}`;
-        return `${attr}="${useProxy ? toLinwizeProxyPath(abs) : abs}"`;
+        return `${attr}="${useProxy ? encodeStealthProxyUrl(abs) : abs}"`;
       }
       return `${attr}="${val}"`;
     })

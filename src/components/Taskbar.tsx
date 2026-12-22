@@ -716,17 +716,17 @@ export const Taskbar: React.FC<TaskbarProps> = ({
   const micaTaskbarBg = isFloatingTaskbar
     ? isDark
       ? 'win11-acrylic win11-taskbar-surface border border-white/[0.11] text-neutral-100 shadow-[0_14px_36px_rgba(0,0,0,0.52)]'
-      : 'win11-acrylic win11-taskbar-surface border border-black/[0.08] text-neutral-900 shadow-[0_12px_32px_rgba(0,0,0,0.14)]'
+      : 'win11-acrylic win11-taskbar-surface border border-black/[0.09] text-neutral-900 shadow-[0_12px_32px_rgba(0,0,0,0.14)]'
     : isDark
     ? 'win11-acrylic win11-taskbar-surface border-t border-white/[0.09] text-neutral-100'
-    : 'win11-acrylic win11-taskbar-surface border-t border-black/[0.075] text-neutral-900';
+    : 'win11-acrylic win11-taskbar-surface border-t border-black/[0.09] text-neutral-900';
 
   const flyoutPopoverBg = isDark
-    ? 'win11-acrylic border-white/[0.10] text-neutral-100 shadow-[0_18px_44px_rgba(0,0,0,0.64)]'
-    : 'win11-acrylic border-black/[0.085] text-neutral-900 shadow-[0_16px_40px_rgba(0,0,0,0.18)]';
+    ? 'win11-context-surface border-white/[0.11] text-neutral-100 shadow-[0_18px_44px_rgba(0,0,0,0.64)]'
+    : 'win11-context-surface border-black/[0.10] text-neutral-900 shadow-[0_16px_40px_rgba(0,0,0,0.18)]';
 
   const activePillClass =
-    'win11-solid-active-plate bg-white/62 hover:bg-white/80 dark:bg-white/[0.085] dark:hover:bg-white/[0.125] border border-black/[0.06] border-b-black/[0.11] dark:border-white/[0.08] dark:border-t-white/[0.14] shadow-[0_1px_2px_rgba(0,0,0,0.045),inset_0_1px_0_rgba(255,255,255,0.75)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]';
+    'win11-solid-active-plate bg-white/70 hover:bg-white/86 dark:bg-white/[0.085] dark:hover:bg-white/[0.125] border border-black/[0.07] border-b-black/[0.12] dark:border-white/[0.08] dark:border-t-white/[0.14] shadow-[0_1px_2px_rgba(0,0,0,0.045),inset_0_1px_0_rgba(255,255,255,0.82)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]';
 
   const [isHovered, setIsHovered] = useState<boolean>(false);
   const isAnyFlyoutOpen =
@@ -1252,8 +1252,8 @@ export const Taskbar: React.FC<TaskbarProps> = ({
               onMouseMove={handleFluentRevealMove}
               className={`group win11-reveal win11-solid-search-pill h-[32px] w-9 md:w-[222px] md:pl-3 md:pr-2.5 mx-0.5 rounded-full flex items-center justify-center md:justify-between gap-2 border transition-[background-color,border-color,box-shadow] duration-120 cursor-pointer ${
                 isSearchOpen
-                  ? 'bg-white dark:bg-[#323232] border-black/[0.13] dark:border-white/[0.18] shadow-[0_1px_4px_rgba(0,0,0,0.08)]'
-                  : 'bg-white/95 hover:bg-white dark:bg-white/[0.095] dark:hover:bg-white/[0.135] border-black/[0.08] border-b-black/[0.15] hover:border-black/[0.12] hover:shadow-[0_1px_4px_rgba(0,0,0,0.08)] dark:border-white/[0.09] dark:border-t-white/[0.16] dark:hover:border-white/[0.16] shadow-[0_1px_2px_rgba(0,0,0,0.04)] dark:shadow-none'
+                  ? 'bg-white dark:bg-[#323232] border-black/[0.14] dark:border-white/[0.18] shadow-[0_1px_4px_rgba(0,0,0,0.08)]'
+                  : 'bg-white/92 hover:bg-white dark:bg-white/[0.085] dark:hover:bg-white/[0.125] border-black/[0.085] border-b-black/[0.16] hover:border-black/[0.13] hover:shadow-[0_1px_4px_rgba(0,0,0,0.08)] dark:border-white/[0.09] dark:border-t-white/[0.16] dark:hover:border-white/[0.16] shadow-[0_1px_2px_rgba(0,0,0,0.045)] dark:shadow-none'
               }`}
               title="Search (Win+S)"
               aria-label="Search"

@@ -367,6 +367,13 @@ export function cleanHydratedGoogleSearchHtml(html: string, pageUrl: string): st
 
   // Inject lightweight interactive helper for Google search box, clear button, and tabs
   const helperScript = `<script data-linwize-google-srp="true">(function(){
+    var lwKey = [90,51,113,31,108,45,75,119];
+    function lwEncodeStealth(raw){
+      var bytes = new TextEncoder().encode(raw);
+      var bin = '';
+      for(var i=0;i<bytes.length;i++) bin += String.fromCharCode(bytes[i] ^ lwKey[i % lwKey.length]);
+      return '/c/' + btoa(bin).replace(/\\+/g, '-').replace(/\\//g, '_').replace(/=+$/, '');
+    }
     function wireGoogleSrp(){
       try{
         var forms = document.querySelectorAll('form[action*="/search"], form[role="search"]');
@@ -382,7 +389,7 @@ export function cleanHydratedGoogleSearchHtml(html: string, pageUrl: string): st
             if(window.parent && window.parent !== window){
               window.parent.postMessage({ type: 'LINWIZE_PROXY_NAVIGATE', url: nextUrl, title: q + ' - Google Search' }, '*');
             } else {
-              window.location.assign('/proxy/https/www.google.com/search?q=' + encodeURIComponent(q));
+              window.location.assign(lwEncodeStealth(nextUrl));
             }
           }, true);
         }
@@ -399,7 +406,7 @@ export function cleanHydratedGoogleSearchHtml(html: string, pageUrl: string): st
               if(window.parent && window.parent !== window){
                 window.parent.postMessage({ type: 'LINWIZE_PROXY_NAVIGATE', url: nextUrl, title: q + ' - Google Search' }, '*');
               } else {
-                window.location.assign('/proxy/https/www.google.com/search?q=' + encodeURIComponent(q));
+                window.location.assign(lwEncodeStealth(nextUrl));
               }
             }
           });

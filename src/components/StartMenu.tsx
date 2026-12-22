@@ -522,15 +522,15 @@ export const StartMenu: React.FC<StartMenuProps> = ({
   };
 
   const micaBg = isDark
-    ? 'win11-acrylic border-white/[0.10] text-neutral-100 shadow-[0_28px_68px_-12px_rgba(0,0,0,0.78),0_4px_16px_rgba(0,0,0,0.42)]'
-    : 'win11-acrylic border-black/[0.085] text-neutral-900 shadow-[0_28px_64px_-12px_rgba(0,0,0,0.22),0_4px_14px_rgba(0,0,0,0.08)]';
+    ? 'win11-acrylic border-white/[0.11] text-neutral-100 shadow-[0_28px_68px_-12px_rgba(0,0,0,0.80),0_4px_16px_rgba(0,0,0,0.44)]'
+    : 'win11-acrylic border-black/[0.10] text-neutral-900 shadow-[0_28px_64px_-12px_rgba(0,0,0,0.24),0_4px_14px_rgba(0,0,0,0.10)]';
 
   const bottomBg = isDark
-    ? 'win11-flyout-footer border-white/[0.07]'
-    : 'win11-flyout-footer border-black/[0.065]';
+    ? 'win11-flyout-footer border-white/[0.08]'
+    : 'win11-flyout-footer border-black/[0.075]';
   const popoverBg = isDark
-    ? 'win11-acrylic border-white/[0.10] text-neutral-100'
-    : 'win11-acrylic border-black/[0.085] text-neutral-900';
+    ? 'win11-context-surface border-white/[0.11] text-neutral-100'
+    : 'win11-context-surface border-black/[0.10] text-neutral-900';
 
   return (
     <div
@@ -554,7 +554,7 @@ export const StartMenu: React.FC<StartMenuProps> = ({
       >
       {/* Top Search Input (Authentic Windows 11 24H2 Pill Search Bar) */}
       <div className="px-8 pt-6 pb-4">
-        <div className="group relative flex items-center bg-white/94 dark:bg-[#1e2025]/92 rounded-full border border-black/[0.085] border-b-black/[0.20] dark:border-white/[0.09] dark:border-b-white/[0.20] shadow-[0_1px_2px_rgba(0,0,0,0.04),inset_0_1px_0_rgba(255,255,255,0.85)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] win11-start-search px-4 h-[34px] transition-colors">
+        <div className="group relative flex items-center bg-white/96 dark:bg-[#222327]/95 rounded-full border border-black/[0.09] border-b-black/[0.22] dark:border-white/[0.10] dark:border-b-white/[0.22] shadow-[0_1px_2px_rgba(0,0,0,0.045),inset_0_1px_0_rgba(255,255,255,0.9)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] win11-start-search px-4 h-[34px] transition-colors">
           <Search size={14} strokeWidth={2} className="-scale-x-100 text-neutral-600 dark:text-neutral-300 group-focus-within:text-[#0067c0] dark:group-focus-within:text-[#60cdff] mr-2.5 shrink-0 transition-colors" />
           <input
             type="text"
@@ -602,7 +602,7 @@ export const StartMenu: React.FC<StartMenuProps> = ({
                 type="button"
                 data-testid="start-all-apps-btn"
                 onClick={() => setViewMode('all')}
-                className="flex items-center gap-1 px-2.5 py-[3px] rounded-[4px] bg-white/82 dark:bg-white/[0.065] border border-black/[0.075] border-b-black/[0.13] dark:border-white/[0.08] dark:border-t-white/[0.13] hover:bg-white/96 dark:hover:bg-white/[0.10] active:scale-[0.98] shadow-[0_1px_1px_rgba(0,0,0,0.04)] text-[11.5px] font-medium text-neutral-800 dark:text-neutral-100 transition cursor-pointer"
+                className="flex items-center gap-1 px-2.5 py-[3px] rounded-[4px] bg-white/92 dark:bg-white/[0.065] border border-black/[0.08] border-b-black/[0.15] dark:border-white/[0.08] dark:border-t-white/[0.13] hover:bg-white dark:hover:bg-white/[0.10] active:scale-[0.98] shadow-[0_1px_2px_rgba(0,0,0,0.04)] text-[11.5px] font-medium text-neutral-800 dark:text-neutral-100 transition cursor-pointer"
               >
                 <span>All</span>
                 <ChevronRight size={12} strokeWidth={2} />
@@ -1002,7 +1002,7 @@ export const StartMenu: React.FC<StartMenuProps> = ({
                     onLaunchApp('explorer');
                     onClose();
                   }}
-                  className="flex items-center gap-1 px-2.5 py-[3px] rounded-[4px] bg-white/82 dark:bg-white/[0.065] border border-black/[0.075] border-b-black/[0.13] dark:border-white/[0.08] dark:border-t-white/[0.13] hover:bg-white/96 dark:hover:bg-white/[0.10] active:scale-[0.98] shadow-[0_1px_1px_rgba(0,0,0,0.04)] text-[11.5px] font-medium text-neutral-800 dark:text-neutral-100 transition cursor-pointer"
+                  className="flex items-center gap-1 px-2.5 py-[3px] rounded-[4px] bg-white/92 dark:bg-white/[0.065] border border-black/[0.08] border-b-black/[0.15] dark:border-white/[0.08] dark:border-t-white/[0.13] hover:bg-white dark:hover:bg-white/[0.10] active:scale-[0.98] shadow-[0_1px_2px_rgba(0,0,0,0.04)] text-[11.5px] font-medium text-neutral-800 dark:text-neutral-100 transition cursor-pointer"
                 >
                   <span>More</span>
                   <ChevronRight size={12} strokeWidth={2} />

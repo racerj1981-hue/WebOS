@@ -37,7 +37,9 @@ import {
   extractYouTubeVideoId,
   getBackendConnectionState,
   getConfiguredBackendBaseUrl,
+  isExplicitStaticModeQuery,
   isManualDirectMode,
+  isStaticHostingHostname,
   isStaticHostingWithoutBackend,
   isTrustedProxyMessageOrigin,
   isYouTubeHost,
@@ -186,11 +188,17 @@ export const UnblockedWebReader: React.FC<UnblockedWebReaderProps> = ({
     setStaticQuickInput('');
   }, [cleanUrl, navVersion]);
 
+  const prevManualDirectRef = useRef<boolean>(isManualDirectMode());
   useEffect(() => {
     return subscribeBackendAvailability(() => {
+      const nextManual = isManualDirectMode();
+      if (prevManualDirectRef.current && !nextManual && viewMode === 'direct') {
+        setViewMode('proxy');
+      }
+      prevManualDirectRef.current = nextManual;
       setBackendTick((t) => t + 1);
     });
-  }, []);
+  }, [viewMode]);
 
   const effectiveReload = reloadKey + localReloadCounter;
   const { effectiveEngine: staticSafeEngine, blockedDirect: staticallyBlockedDirect } =
@@ -212,13 +220,15 @@ export const UnblockedWebReader: React.FC<UnblockedWebReaderProps> = ({
     !forceStaticDirectFrame
       ? resolveStaticSiteAppMode(cleanUrl)
       : null;
+  const preferServerlessReaderInDirectMode =
+    staticNoBackend && !isStaticHostingHostname() && !isExplicitStaticModeQuery();
   const showStaticBlockedCard =
     staticNoBackend &&
     !staticSiteAppMode &&
     viewMode !== 'reader' &&
     viewMode !== 'source' &&
     viewMode !== 'archive' &&
-    staticStrategy === 'frame-blocked' &&
+    (staticStrategy === 'frame-blocked' || preferServerlessReaderInDirectMode) &&
     !forceStaticDirectFrame;
 
   // When Direct Frame is requested on an unknown host, verify via /api/frame-check before
@@ -281,9 +291,10 @@ export const UnblockedWebReader: React.FC<UnblockedWebReaderProps> = ({
   const proxyEndpoint = staticNoBackend
     ? staticTarget?.url || cleanUrl
     : resolveBackendUrl(encodeStealthProxyUrl(cleanUrl));
-  const rawSourceEndpoint = staticNoBackend
-    ? cleanUrl
-    : resolveStealthBackendUrl(`/api/raw-source?url=${encodeURIComponent(cleanUrl)}`);
+  const rawSourceEndpoint =
+    staticNoBackend && (isStaticHostingHostname() || isExplicitStaticModeQuery())
+      ? cleanUrl
+      : resolveStealthBackendUrl(`/api/raw-source?url=${encodeURIComponent(cleanUrl)}`, staticNoBackend ? '' : undefined);
   const rawFrameUrl = staticNoBackend
     ? resolvedEngine === 'archive'
       ? `https://web.archive.org/web/${cleanUrl}`
@@ -588,6 +599,28 @@ export const UnblockedWebReader: React.FC<UnblockedWebReaderProps> = ({
 
     if (isStaticHostingWithoutBackend()) {
       (async () => {
+        // When running on a real same-origin Node host (Cloud Run / localhost / Render),
+        // use the same-origin stealth reader first so school network blocks on external APIs never break Reader Mode.
+        if (!isStaticHostingHostname() && !isExplicitStaticModeQuery()) {
+          try {
+            const r = await fetch(
+              resolveStealthBackendUrl(`/api/reader?url=${encodeURIComponent(cleanUrl)}`, '')
+            );
+            if (r.ok) {
+              const data = (await r.json()) as ReaderResponse;
+              if (!cancelled && Array.isArray(data?.blocks) && data.blocks.length > 0) {
+                setReaderData(data);
+                if (data.title && onTitleChange) {
+                  onTitleChange(data.title);
+                }
+                setReaderLoading(false);
+                return;
+              }
+            }
+          } catch {
+            // fall through to client-side extractors
+          }
+        }
         try {
           const parsed = new URL(cleanUrl);
           const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
@@ -800,7 +833,7 @@ export const UnblockedWebReader: React.FC<UnblockedWebReaderProps> = ({
                 : viewMode === 'source'
                 ? `Page Source — ${domain}`
                 : viewMode === 'direct' && directAutoProtected
-                ? `Linwize Proxy Active — ${domain} blocks direct framing`
+                ? `Proxy Active — ${domain} blocks direct framing`
                 : viewMode === 'direct'
                 ? `Direct Frame — ${domain}`
                 : viewMode === 'mobile'
@@ -821,9 +854,11 @@ export const UnblockedWebReader: React.FC<UnblockedWebReaderProps> = ({
                     if (eng.id === 'direct') {
                       markManualDirectMode();
                       setViewMode('direct');
-                    } else if (eng.id === 'proxy') {
-                      clearManualDirectMode();
-                      setViewMode('proxy');
+                    } else if (eng.id === 'proxy' || eng.id === 'mobile' || eng.id === 'archive') {
+                      if (proxyBackendAvailable) {
+                        clearManualDirectMode();
+                      }
+                      setViewMode(eng.id);
                     } else {
                       setViewMode(eng.id);
                     }
@@ -992,7 +1027,10 @@ export const UnblockedWebReader: React.FC<UnblockedWebReaderProps> = ({
               <div className="flex items-center gap-1.5 shrink-0">
                 <button
                   type="button"
-                  onClick={() => markManualDirectMode()}
+                  onClick={() => {
+                    markManualDirectMode();
+                    setViewMode('direct');
+                  }}
                   data-testid="switch-direct-mode-btn"
                   className="px-2.5 py-0.5 rounded-full bg-black/[0.06] dark:bg-white/[0.1] hover:bg-black/[0.12] dark:hover:bg-white/[0.16] font-medium text-[11px] cursor-pointer transition"
                 >
@@ -1263,7 +1301,10 @@ export const UnblockedWebReader: React.FC<UnblockedWebReaderProps> = ({
                       <div className="flex flex-wrap items-center gap-2 pt-1">
                         <button
                           type="button"
-                          onClick={() => markManualDirectMode()}
+                          onClick={() => {
+                            markManualDirectMode();
+                            setViewMode('direct');
+                          }}
                           data-testid="proxy-error-direct-mode-btn"
                           className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer transition"
                         >

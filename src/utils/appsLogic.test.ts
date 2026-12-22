@@ -34,6 +34,7 @@ import {
   TAB_CLOAK_PRESETS,
   BrowserTabState,
 } from './browserNavigation';
+import { encodeStealthProxyUrl } from './stealthTransport';
 import {
   extractBalancedJsonVar,
   parseYouTubeVideosFromInitialData,
@@ -592,7 +593,7 @@ test('Browser search engines, youtu.be normalization, and Tab Cloak presets reso
   assert.ok(TAB_CLOAK_PRESETS.some((p) => p.id === 'classroom'));
 });
 
-test('sanitizeWikipediaHtml rewrites all Wikimedia and external image URLs through Linwize proxy', () => {
+test('sanitizeWikipediaHtml rewrites all Wikimedia and external image URLs through stealth proxy', () => {
   const raw = [
     '<a href="/wiki/Windows_11">Windows 11</a>',
     '<img src="//upload.wikimedia.org/wikipedia/commons/thumb/a/ab/Logo.png/220px-Logo.png" srcset="//upload.wikimedia.org/1.5x.png 1.5x, https://thumb.wikimedia.org/2x.png 2x" />',
@@ -601,12 +602,29 @@ test('sanitizeWikipediaHtml rewrites all Wikimedia and external image URLs throu
   ].join('');
   const sanitized = sanitizeWikipediaHtml(raw);
   assert.ok(sanitized.includes('data-wikilink="Windows_11"'));
-  assert.ok(sanitized.includes('src="/proxy/https/upload.wikimedia.org/wikipedia/commons/thumb/a/ab/Logo.png/220px-Logo.png"'));
-  assert.ok(sanitized.includes('/proxy/https/upload.wikimedia.org/1.5x.png 1.5x, /proxy/https/thumb.wikimedia.org/2x.png 2x'));
-  assert.ok(sanitized.includes('src="/proxy/https/upload.wikimedia.org/wikipedia/commons/direct.jpg"'));
-  assert.ok(sanitized.includes('src="/proxy/https/en.wikipedia.org/static/images/icon.svg"'));
+  assert.ok(
+    sanitized.includes(
+      `src="${encodeStealthProxyUrl('https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/Logo.png/220px-Logo.png')}"`
+    )
+  );
+  assert.ok(
+    sanitized.includes(
+      `${encodeStealthProxyUrl('https://upload.wikimedia.org/1.5x.png')} 1.5x, ${encodeStealthProxyUrl('https://thumb.wikimedia.org/2x.png')} 2x`
+    )
+  );
+  assert.ok(
+    sanitized.includes(
+      `src="${encodeStealthProxyUrl('https://upload.wikimedia.org/wikipedia/commons/direct.jpg')}"`
+    )
+  );
+  assert.ok(
+    sanitized.includes(
+      `src="${encodeStealthProxyUrl('https://en.wikipedia.org/static/images/icon.svg')}"`
+    )
+  );
   assert.equal(/src="https?:\/\//i.test(sanitized), false);
   assert.equal(/srcset="[^"]*https?:\/\//i.test(sanitized), false);
+  assert.equal(sanitized.includes('/proxy/'), false);
 });
 
 test('toLinwizeProxyPath unwraps accidental local proxy URLs and avoids double proxying', () => {
@@ -1137,8 +1155,17 @@ test('splitSrcsetCandidates preserves commas inside CDN transform URLs and data 
   const wikified = sanitizeWikipediaHtml(
     '<img srcset="https://substackcdn.com/image/fetch/w_424,f_auto/a.png 424w, //upload.wikimedia.org/b.png 848w" />'
   );
-  assert.ok(wikified.includes('/proxy/https/substackcdn.com/image/fetch/w_424,f_auto/a.png 424w'));
-  assert.ok(wikified.includes('/proxy/https/upload.wikimedia.org/b.png 848w'));
+  assert.ok(
+    wikified.includes(
+      `${encodeStealthProxyUrl('https://substackcdn.com/image/fetch/w_424,f_auto/a.png')} 424w`
+    )
+  );
+  assert.ok(
+    wikified.includes(
+      `${encodeStealthProxyUrl('https://upload.wikimedia.org/b.png')} 848w`
+    )
+  );
+  assert.equal(wikified.includes('/proxy/'), false);
 });
 
 test('youtubeHomeFeed sanitizes search clutter, builds Home filter chips and Shorts shelf, and serves category reload responses', () => {
